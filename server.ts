@@ -7,10 +7,19 @@ import crypto from 'crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   AuditLogItem,
+  BdrsBagStatus,
+  BdrsBloodBag,
+  BdrsComponentItem,
+  BdrsRequest,
+  BdrsRequestStatus,
+  BdrsRestock,
+  BdrsUtdSource,
+  BloodGroup,
   CrossUnitReferral,
   FeatureKey,
   NotificationItem,
   PeriodFilter,
+  RhesusType,
   RoleCode,
   RolePermissionsMap,
   ServiceRecord,
@@ -28,12 +37,26 @@ import {
 } from './src/shared/dateUtils.ts';
 import { UNIT_MAP } from './src/shared/unitsData.ts';
 import {
+  createInitialBdrsSeed,
   createInitialSeedState,
   hashPassword,
   PersistedState,
   StoredUser,
   verifyPassword,
 } from './server/seedData.ts';
+import {
+  BDRS_BAG_STATUSES,
+  BDRS_DEFAULT_CROSSMATCH_TEMPLATE,
+  BDRS_REQUEST_STATUSES,
+  BLOOD_GROUPS,
+  computeLowStockAlerts,
+  daysUntilExpiry,
+  generateBagNumbers,
+  getComponentVolumeDefault,
+  getTodayIsoLocal,
+  RHESUS_OPTIONS,
+  selectFefoBags,
+} from './src/shared/bdrs.ts';
 import { computeAnalytics } from './src/shared/analytics.ts';
 import {
   detectSlaAnomalies,
@@ -1647,6 +1670,571 @@ app.post('/api/ai/detect-anomalies', requireAuth, requireFeature('dashboard'), a
     const message = err instanceof Error ? err.message : 'Gagal menjalankan deteksi anomali SLA AI.';
     res.status(502).json({ error: message });
   }
+});
+
+// ===================== BANK DARAH (BDRS) =====================
+function ensureBdrsState() {
+  if (!state.bdrs) {
+    state.bdrs = createInitialBdrsSeed();
+    saveState(state);
+  }
+  return state.bdrs;
+}
+
+function canAccessBdrs(user: UserProfile): boolean {
+  return canCrossUnit(user) || user.unitCode === 'BDR';
+}
+
+function canManageBdrs(user: UserProfile): boolean {
+  return canCrossUnit(user) || (user.unitCode === 'BDR' && user.role === 'KEPALA_UNIT');
+}
+
+function releaseBagsForRequest(requestId: string, todayIso: string) {
+  const bdrs = ensureBdrsState();
+  for (const bag of bdrs.bags) {
+    if (bag.requestId === requestId && bag.statusKantong === 'Terpakai') {
+      bag.statusKantong = 'Tersedia';
+      bag.requestId = undefined;
+      bag.updatedAt = todayIso;
+    }
+  }
+}
+
+app.get('/api/bdrs/bootstrap', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessBdrs(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki akses ke modul BDRS.' });
+    return;
+  }
+  const bdrs = ensureBdrsState();
+  res.json({ bdrs, lowStockAlerts: computeLowStockAlerts(bdrs.bags, bdrs.settings) });
+});
+
+app.post('/api/bdrs/requests', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessBdrs(user)) {
+    res.status(403).json({ error: 'Akses BDRS ditolak.' });
+    return;
+  }
+  const bdrs = ensureBdrsState();
+  const body = req.body || {};
+  const todayIso = getTodayIsoLocal();
+  const nowIso = new Date().toISOString();
+
+  const namaPasien = String(body.namaPasien || '').trim();
+  if (!namaPasien) {
+    res.status(400).json({ error: 'Nama pasien wajib diisi.' });
+    return;
+  }
+  const golDarah = String(body.golDarah || 'O').toUpperCase() as BloodGroup;
+  if (!BLOOD_GROUPS.includes(golDarah)) {
+    res.status(400).json({ error: 'Golongan darah tidak valid.' });
+    return;
+  }
+  const rhesus = (String(body.rhesus || 'Positif (+)')) as RhesusType;
+  if (!RHESUS_OPTIONS.includes(rhesus)) {
+    res.status(400).json({ error: 'Rhesus tidak valid.' });
+    return;
+  }
+  const status = (String(body.status || 'Menunggu')) as BdrsRequestStatus;
+  if (!BDRS_REQUEST_STATUSES.includes(status)) {
+    res.status(400).json({ error: 'Status permintaan BDRS tidak valid.' });
+    return;
+  }
+  const komponen = String(body.komponen || 'PRC').trim().toUpperCase();
+  const jumlahKantong = Math.max(1, Math.min(50, Math.floor(Number(body.jumlahKantong) || 1)));
+  const manualBagNos: string[] = Array.isArray(body.selectedBagNumbers)
+    ? body.selectedBagNumbers.map((x: unknown) => String(x).trim().toUpperCase()).filter(Boolean)
+    : [];
+
+  const nextNum = bdrs.requests.length + 1;
+  const id = `PRM-${String(nextNum).padStart(3, '0')}-${Date.now().toString().slice(-3)}`;
+
+  let assignedBagNumbers: string[] = [];
+  let modeMsg = 'Permintaan darah berhasil ditambahkan.';
+
+  if (status === 'Terpenuhi' || manualBagNos.length > 0) {
+    if (manualBagNos.length > 0) {
+      const foundBags: BdrsBloodBag[] = [];
+      for (const no of manualBagNos) {
+        const bag = bdrs.bags.find((b) => b.noKantong.toUpperCase() === no);
+        if (!bag || bag.statusKantong !== 'Tersedia') {
+          res.status(409).json({ error: `Kantong ${no} tidak tersedia untuk dialokasikan.` });
+          return;
+        }
+        const diff = daysUntilExpiry(bag.tglKadaluarsa, todayIso);
+        if (diff === null || diff < 0) {
+          res.status(409).json({ error: `Kantong ${no} sudah kadaluarsa dan tidak dapat digunakan.` });
+          return;
+        }
+        foundBags.push(bag);
+      }
+      for (const bag of foundBags) {
+        bag.statusKantong = 'Terpakai';
+        bag.requestId = id;
+        bag.updatedAt = todayIso;
+      }
+      assignedBagNumbers = foundBags.map((b) => b.noKantong);
+      modeMsg = `Kantong pilihan (${assignedBagNumbers.join(', ')}) berhasil dialokasikan.`;
+    } else if (status === 'Terpenuhi') {
+      const chosen = selectFefoBags(bdrs.bags, golDarah, rhesus, komponen, jumlahKantong, todayIso);
+      if (chosen.length < jumlahKantong) {
+        res.status(409).json({
+          error: `Stok darah kompatibel (${golDarah} ${rhesus} - ${komponen}) belum kadaluarsa tidak mencukupi. Tersedia: ${chosen.length} kantong, dibutuhkan: ${jumlahKantong} kantong.`,
+        });
+        return;
+      }
+      for (const bag of chosen) {
+        bag.statusKantong = 'Terpakai';
+        bag.requestId = id;
+        bag.updatedAt = todayIso;
+      }
+      assignedBagNumbers = chosen.map((b) => b.noKantong);
+      modeMsg = `Permintaan terpenuhi! Stok dipotong otomatis (FEFO): ${assignedBagNumbers.join(', ')}.`;
+    }
+  }
+
+  const newReq: BdrsRequest = {
+    id,
+    tglPermintaan: normalizeIsoDate(String(body.tglPermintaan || todayIso)) || todayIso,
+    noRm: String(body.noRm || '').trim(),
+    namaPasien,
+    jenisKelamin: body.jenisKelamin === 'Perempuan' ? 'Perempuan' : 'Laki-laki',
+    golDarah,
+    rhesus,
+    komponen,
+    jumlahKantong,
+    ruangan: String(body.ruangan || '').trim(),
+    dokterPengirim: String(body.dokterPengirim || '').trim(),
+    diagnosa: String(body.diagnosa || '').trim(),
+    indikasiTransfusi: String(body.indikasiTransfusi || '').trim(),
+    hbPasien: String(body.hbPasien || '').trim(),
+    petugasPemeriksa: String(body.petugasPemeriksa || user.namaLengkap).trim(),
+    hasilCrossmatch: String(body.hasilCrossmatch || (status === 'Pemeriksaan Crossmatch' ? 'Sedang Proses Inkubasi' : status === 'Siap Diambil' || status === 'Terpenuhi' ? BDRS_DEFAULT_CROSSMATCH_TEMPLATE : 'Menunggu Pemeriksaan')).trim(),
+    kantongDiberikan: assignedBagNumbers.join(', '),
+    status,
+    tglSelesai: status === 'Terpenuhi' ? nowIso : undefined,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  bdrs.requests.unshift(newReq);
+  pushAudit(user, 'INSERT', 'bdrs_requests', newReq.id, 'BDR', `Permintaan darah ${newReq.id} (${newReq.namaPasien}) · ${golDarah} ${rhesus} · ${jumlahKantong} ${komponen} · Status: ${status}`, null, newReq as unknown as Record<string, unknown>);
+  saveState(state);
+  broadcastEvent('bdrs:updated', { action: 'request_created', id: newReq.id }, 'BDR');
+  res.status(201).json({
+    request: newReq,
+    bdrs,
+    lowStockAlerts: computeLowStockAlerts(bdrs.bags, bdrs.settings),
+    message: modeMsg,
+  });
+});
+
+app.put('/api/bdrs/requests/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessBdrs(user)) {
+    res.status(403).json({ error: 'Akses BDRS ditolak.' });
+    return;
+  }
+  const bdrs = ensureBdrsState();
+  const idx = bdrs.requests.findIndex((r) => r.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Data permintaan darah tidak ditemukan.' });
+    return;
+  }
+  const existing = bdrs.requests[idx];
+  const oldSnap = { ...existing } as unknown as Record<string, unknown>;
+  const body = req.body || {};
+  const todayIso = getTodayIsoLocal();
+  const nowIso = new Date().toISOString();
+
+  const golDarah = (String(body.golDarah || existing.golDarah).toUpperCase()) as BloodGroup;
+  if (!BLOOD_GROUPS.includes(golDarah)) {
+    res.status(400).json({ error: 'Golongan darah tidak valid.' });
+    return;
+  }
+  const rhesus = (String(body.rhesus || existing.rhesus)) as RhesusType;
+  if (!RHESUS_OPTIONS.includes(rhesus)) {
+    res.status(400).json({ error: 'Rhesus tidak valid.' });
+    return;
+  }
+  const status = (String(body.status || existing.status)) as BdrsRequestStatus;
+  if (!BDRS_REQUEST_STATUSES.includes(status)) {
+    res.status(400).json({ error: 'Status permintaan BDRS tidak valid.' });
+    return;
+  }
+  const komponen = String(body.komponen || existing.komponen).trim().toUpperCase();
+  const jumlahKantong = Math.max(1, Math.min(50, Math.floor(Number(body.jumlahKantong ?? existing.jumlahKantong) || 1)));
+  const manualBagNos: string[] | null = Array.isArray(body.selectedBagNumbers)
+    ? body.selectedBagNumbers.map((x: unknown) => String(x).trim().toUpperCase()).filter(Boolean)
+    : null;
+
+  let assignedBagNumbers = existing.kantongDiberikan
+    ? existing.kantongDiberikan.split(',').map((s) => s.trim()).filter(Boolean)
+    : [];
+  let modeMsg = 'Permintaan darah berhasil diperbarui.';
+
+  if (status === 'Dibatalkan' || status === 'Menunggu') {
+    if (assignedBagNumbers.length > 0) {
+      releaseBagsForRequest(existing.id, todayIso);
+      assignedBagNumbers = [];
+      modeMsg = 'Status diperbarui & kantong darah terkait otomatis dikembalikan ke stok Tersedia.';
+    }
+  } else if (manualBagNos && manualBagNos.length > 0) {
+    // Validate candidate manual bags (allowing bags already assigned to this same request)
+    const targetBags: BdrsBloodBag[] = [];
+    for (const no of manualBagNos) {
+      const bag = bdrs.bags.find((b) => b.noKantong.toUpperCase() === no);
+      if (!bag) {
+        res.status(409).json({ error: `Nomor kantong ${no} tidak ditemukan di inventaris.` });
+        return;
+      }
+      if (bag.statusKantong !== 'Tersedia' && bag.requestId !== existing.id) {
+        res.status(409).json({ error: `Kantong ${no} sedang berstatus ${bag.statusKantong}.` });
+        return;
+      }
+      if (bag.requestId !== existing.id) {
+        const diff = daysUntilExpiry(bag.tglKadaluarsa, todayIso);
+        if (diff === null || diff < 0) {
+          res.status(409).json({ error: `Kantong ${no} sudah kadaluarsa.` });
+          return;
+        }
+      }
+      targetBags.push(bag);
+    }
+    releaseBagsForRequest(existing.id, todayIso);
+    for (const bag of targetBags) {
+      bag.statusKantong = 'Terpakai';
+      bag.requestId = existing.id;
+      bag.updatedAt = todayIso;
+    }
+    assignedBagNumbers = targetBags.map((b) => b.noKantong);
+    modeMsg = `Alokasi kantong diperbarui: ${assignedBagNumbers.join(', ')}.`;
+  } else if (status === 'Terpenuhi' && assignedBagNumbers.length === 0) {
+    const chosen = selectFefoBags(bdrs.bags, golDarah, rhesus, komponen, jumlahKantong, todayIso);
+    if (chosen.length < jumlahKantong) {
+      res.status(409).json({
+        error: `Stok darah kompatibel (${golDarah} ${rhesus} - ${komponen}) belum kadaluarsa tidak mencukupi. Tersedia: ${chosen.length}, dibutuhkan: ${jumlahKantong}.`,
+      });
+      return;
+    }
+    for (const bag of chosen) {
+      bag.statusKantong = 'Terpakai';
+      bag.requestId = existing.id;
+      bag.updatedAt = todayIso;
+    }
+    assignedBagNumbers = chosen.map((b) => b.noKantong);
+    modeMsg = `Permintaan terpenuhi! Stok dipotong otomatis (FEFO): ${assignedBagNumbers.join(', ')}.`;
+  }
+
+  const updated: BdrsRequest = {
+    ...existing,
+    tglPermintaan: body.tglPermintaan ? normalizeIsoDate(String(body.tglPermintaan)) : existing.tglPermintaan,
+    noRm: body.noRm !== undefined ? String(body.noRm).trim() : existing.noRm,
+    namaPasien: body.namaPasien !== undefined ? String(body.namaPasien).trim() || existing.namaPasien : existing.namaPasien,
+    jenisKelamin: body.jenisKelamin === 'Perempuan' || body.jenisKelamin === 'Laki-laki' ? body.jenisKelamin : existing.jenisKelamin,
+    golDarah,
+    rhesus,
+    komponen,
+    jumlahKantong,
+    ruangan: body.ruangan !== undefined ? String(body.ruangan).trim() : existing.ruangan,
+    dokterPengirim: body.dokterPengirim !== undefined ? String(body.dokterPengirim).trim() : existing.dokterPengirim,
+    diagnosa: body.diagnosa !== undefined ? String(body.diagnosa).trim() : existing.diagnosa,
+    indikasiTransfusi: body.indikasiTransfusi !== undefined ? String(body.indikasiTransfusi).trim() : existing.indikasiTransfusi,
+    hbPasien: body.hbPasien !== undefined ? String(body.hbPasien).trim() : existing.hbPasien,
+    petugasPemeriksa: body.petugasPemeriksa !== undefined ? String(body.petugasPemeriksa).trim() : existing.petugasPemeriksa,
+    hasilCrossmatch: body.hasilCrossmatch !== undefined ? String(body.hasilCrossmatch).trim() : existing.hasilCrossmatch,
+    kantongDiberikan: assignedBagNumbers.join(', '),
+    status,
+    tglSelesai: status === 'Terpenuhi' ? existing.tglSelesai || nowIso : status === 'Dibatalkan' ? undefined : existing.tglSelesai,
+    updatedAt: nowIso,
+  };
+
+  bdrs.requests[idx] = updated;
+  pushAudit(user, 'UPDATE', 'bdrs_requests', updated.id, 'BDR', `Memperbarui permintaan darah ${updated.id} -> Status: ${status}${updated.kantongDiberikan ? ` [${updated.kantongDiberikan}]` : ''}`, oldSnap, updated as unknown as Record<string, unknown>);
+  saveState(state);
+  broadcastEvent('bdrs:updated', { action: 'request_updated', id: updated.id }, 'BDR');
+  res.json({
+    request: updated,
+    bdrs,
+    lowStockAlerts: computeLowStockAlerts(bdrs.bags, bdrs.settings),
+    message: modeMsg,
+  });
+});
+
+app.delete('/api/bdrs/requests/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageBdrs(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit BDRS / Manajemen / Admin yang dapat menghapus permintaan.' });
+    return;
+  }
+  const bdrs = ensureBdrsState();
+  const idx = bdrs.requests.findIndex((r) => r.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Permintaan tidak ditemukan.' });
+    return;
+  }
+  const [removed] = bdrs.requests.splice(idx, 1);
+  releaseBagsForRequest(removed.id, getTodayIsoLocal());
+  pushAudit(user, 'DELETE', 'bdrs_requests', removed.id, 'BDR', `Menghapus permintaan darah ${removed.id} (${removed.namaPasien}) & rollback stok bila ada`, removed as unknown as Record<string, unknown>, null);
+  saveState(state);
+  broadcastEvent('bdrs:updated', { action: 'request_deleted', id: removed.id }, 'BDR');
+  res.json({ bdrs, lowStockAlerts: computeLowStockAlerts(bdrs.bags, bdrs.settings), message: 'Permintaan dihapus & stok kantong dikembalikan.' });
+});
+
+app.post('/api/bdrs/restocks', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessBdrs(user)) {
+    res.status(403).json({ error: 'Akses BDRS ditolak.' });
+    return;
+  }
+  const bdrs = ensureBdrsState();
+  const body = req.body || {};
+  const todayIso = getTodayIsoLocal();
+  const nowIso = new Date().toISOString();
+
+  const golDarah = String(body.golDarah || 'O').toUpperCase() as BloodGroup;
+  const rhesus = String(body.rhesus || 'Positif (+)') as RhesusType;
+  if (!BLOOD_GROUPS.includes(golDarah) || !RHESUS_OPTIONS.includes(rhesus)) {
+    res.status(400).json({ error: 'Golongan darah atau rhesus tidak valid.' });
+    return;
+  }
+  const komponen = String(body.komponen || 'PRC').trim().toUpperCase();
+  const jumlahKantong = Math.max(1, Math.min(200, Math.floor(Number(body.jumlahKantong) || 1)));
+  const tglRestok = normalizeIsoDate(String(body.tglRestok || todayIso)) || todayIso;
+  const tglSadap = normalizeIsoDate(String(body.tglSadap || todayIso)) || todayIso;
+  const tglKadaluarsa = normalizeIsoDate(String(body.tglKadaluarsa || ''));
+  if (!tglKadaluarsa) {
+    res.status(400).json({ error: 'Tanggal kadaluarsa wajib diisi.' });
+    return;
+  }
+  const namaUtd = String(body.namaUtd || '').trim() || bdrs.utdSources[0]?.nama || 'UTD PMI Kabupaten Karawang';
+  const volumeMl = Math.max(10, Math.min(1000, Math.floor(Number(body.volumeMl) || getComponentVolumeDefault(komponen, bdrs.components))));
+
+  const bagNos = generateBagNumbers(golDarah, komponen, jumlahKantong, tglRestok, String(body.daftarNoKantong || ''));
+  const existingSet = new Set(bdrs.bags.map((b) => b.noKantong.toUpperCase()));
+  for (const no of bagNos) {
+    if (existingSet.has(no.toUpperCase())) {
+      res.status(409).json({ error: `Nomor kantong ${no} sudah terdaftar di stok.` });
+      return;
+    }
+  }
+
+  const restockId = `RST-${String(bdrs.restocks.length + 1).padStart(3, '0')}-${Date.now().toString().slice(-3)}`;
+  const newBags: BdrsBloodBag[] = bagNos.map((noKantong, i) => ({
+    id: `BAG-${Date.now().toString().slice(-6)}-${i + 1}`,
+    noKantong,
+    golDarah,
+    rhesus,
+    komponen,
+    volumeMl,
+    tglSadap,
+    tglKadaluarsa,
+    asalUtd: namaUtd,
+    statusKantong: 'Tersedia',
+    restockId,
+    updatedAt: todayIso,
+  }));
+
+  const newRestock: BdrsRestock = {
+    id: restockId,
+    tglRestok,
+    namaUtd,
+    noBeritaAcara: String(body.noBeritaAcara || '-').trim() || '-',
+    golDarah,
+    rhesus,
+    komponen,
+    jumlahKantong: newBags.length,
+    daftarNoKantong: bagNos.join(', '),
+    tglSadap,
+    tglKadaluarsa,
+    volumeMl,
+    petugasPenerima: String(body.petugasPenerima || user.namaLengkap).trim(),
+    keterangan: String(body.keterangan || 'Droping UTD PMI').trim(),
+    createdAt: nowIso,
+  };
+
+  bdrs.restocks.unshift(newRestock);
+  bdrs.bags.unshift(...newBags);
+  pushAudit(user, 'INSERT', 'bdrs_restocks', restockId, 'BDR', `Restok ${newBags.length} kantong ${golDarah} ${rhesus} (${komponen}) dari ${namaUtd}`, null, newRestock as unknown as Record<string, unknown>);
+  saveState(state);
+  broadcastEvent('bdrs:updated', { action: 'restock_created', id: restockId }, 'BDR');
+  res.status(201).json({
+    restock: newRestock,
+    bdrs,
+    lowStockAlerts: computeLowStockAlerts(bdrs.bags, bdrs.settings),
+    message: `Restok berhasil! ${newBags.length} kantong darah ditambahkan ke Stok FEFO.`,
+  });
+});
+
+app.post('/api/bdrs/bags', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessBdrs(user)) {
+    res.status(403).json({ error: 'Akses BDRS ditolak.' });
+    return;
+  }
+  const bdrs = ensureBdrsState();
+  const body = req.body || {};
+  const todayIso = getTodayIsoLocal();
+  const noKantong = String(body.noKantong || '').trim().toUpperCase();
+  if (!noKantong) {
+    res.status(400).json({ error: 'Nomor kantong wajib diisi.' });
+    return;
+  }
+  if (bdrs.bags.some((b) => b.noKantong.toUpperCase() === noKantong)) {
+    res.status(409).json({ error: `Nomor kantong ${noKantong} sudah ada.` });
+    return;
+  }
+  const golDarah = String(body.golDarah || 'O').toUpperCase() as BloodGroup;
+  const rhesus = String(body.rhesus || 'Positif (+)') as RhesusType;
+  const statusKantong = String(body.statusKantong || 'Tersedia') as BdrsBagStatus;
+  if (!BLOOD_GROUPS.includes(golDarah) || !RHESUS_OPTIONS.includes(rhesus) || !BDRS_BAG_STATUSES.includes(statusKantong)) {
+    res.status(400).json({ error: 'Parameter kantong darah tidak valid.' });
+    return;
+  }
+  const komponen = String(body.komponen || 'PRC').trim().toUpperCase();
+  const newBag: BdrsBloodBag = {
+    id: `BAG-${Date.now().toString().slice(-6)}`,
+    noKantong,
+    golDarah,
+    rhesus,
+    komponen,
+    volumeMl: Math.max(10, Math.min(1000, Math.floor(Number(body.volumeMl) || getComponentVolumeDefault(komponen, bdrs.components)))),
+    tglSadap: normalizeIsoDate(String(body.tglSadap || todayIso)) || todayIso,
+    tglKadaluarsa: normalizeIsoDate(String(body.tglKadaluarsa || todayIso)) || todayIso,
+    asalUtd: String(body.asalUtd || bdrs.utdSources[0]?.nama || 'UTD PMI Kabupaten Karawang').trim(),
+    statusKantong,
+    updatedAt: todayIso,
+  };
+  bdrs.bags.unshift(newBag);
+  pushAudit(user, 'INSERT', 'bdrs_blood_bags', newBag.id, 'BDR', `Tambah kantong manual ${noKantong} (${golDarah} ${rhesus} ${komponen})`, null, newBag as unknown as Record<string, unknown>);
+  saveState(state);
+  broadcastEvent('bdrs:updated', { action: 'bag_created', id: newBag.id }, 'BDR');
+  res.status(201).json({ bag: newBag, bdrs, lowStockAlerts: computeLowStockAlerts(bdrs.bags, bdrs.settings) });
+});
+
+app.put('/api/bdrs/bags/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessBdrs(user)) {
+    res.status(403).json({ error: 'Akses BDRS ditolak.' });
+    return;
+  }
+  const bdrs = ensureBdrsState();
+  const idx = bdrs.bags.findIndex((b) => b.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Kantong darah tidak ditemukan.' });
+    return;
+  }
+  const body = req.body || {};
+  const existing = bdrs.bags[idx];
+  const statusKantong = (body.statusKantong ? String(body.statusKantong) : existing.statusKantong) as BdrsBagStatus;
+  if (!BDRS_BAG_STATUSES.includes(statusKantong)) {
+    res.status(400).json({ error: 'Status kantong tidak valid.' });
+    return;
+  }
+  const updated: BdrsBloodBag = {
+    ...existing,
+    statusKantong,
+    tglKadaluarsa: body.tglKadaluarsa ? normalizeIsoDate(String(body.tglKadaluarsa)) : existing.tglKadaluarsa,
+    volumeMl: body.volumeMl ? Math.max(10, Math.min(1000, Math.floor(Number(body.volumeMl)))) : existing.volumeMl,
+    requestId: statusKantong === 'Tersedia' ? undefined : existing.requestId,
+    updatedAt: getTodayIsoLocal(),
+  };
+  bdrs.bags[idx] = updated;
+  pushAudit(user, 'UPDATE', 'bdrs_blood_bags', updated.id, 'BDR', `Koreksi kantong ${updated.noKantong} -> Status: ${statusKantong}`, existing as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
+  saveState(state);
+  broadcastEvent('bdrs:updated', { action: 'bag_updated', id: updated.id }, 'BDR');
+  res.json({ bag: updated, bdrs, lowStockAlerts: computeLowStockAlerts(bdrs.bags, bdrs.settings) });
+});
+
+app.delete('/api/bdrs/bags/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageBdrs(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit BDRS / Manajemen / Admin yang dapat menghapus stok kantong.' });
+    return;
+  }
+  const bdrs = ensureBdrsState();
+  const idx = bdrs.bags.findIndex((b) => b.id === req.params.id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Kantong darah tidak ditemukan.' });
+    return;
+  }
+  const [removed] = bdrs.bags.splice(idx, 1);
+  pushAudit(user, 'DELETE', 'bdrs_blood_bags', removed.id, 'BDR', `Menghapus kantong darah ${removed.noKantong}`, removed as unknown as Record<string, unknown>, null);
+  saveState(state);
+  broadcastEvent('bdrs:updated', { action: 'bag_deleted', id: removed.id }, 'BDR');
+  res.json({ bdrs, lowStockAlerts: computeLowStockAlerts(bdrs.bags, bdrs.settings) });
+});
+
+app.put('/api/bdrs/settings', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageBdrs(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit BDRS / Manajemen / Admin yang dapat mengubah pengaturan & harga.' });
+    return;
+  }
+  const bdrs = ensureBdrsState();
+  const body = req.body || {};
+  const clampInt = (val: unknown, fallback: number, min = 0, max = 100000000) => {
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : fallback;
+  };
+  bdrs.settings = {
+    minStokA: clampInt(body.minStokA, bdrs.settings.minStokA, 0, 500),
+    minStokB: clampInt(body.minStokB, bdrs.settings.minStokB, 0, 500),
+    minStokAb: clampInt(body.minStokAb, bdrs.settings.minStokAb, 0, 500),
+    minStokO: clampInt(body.minStokO, bdrs.settings.minStokO, 0, 500),
+    hargaPmiDefault: clampInt(body.hargaPmiDefault, bdrs.settings.hargaPmiDefault, 0, 50000000),
+    tarifRsDefault: clampInt(body.tarifRsDefault, bdrs.settings.tarifRsDefault, 0, 50000000),
+  };
+  if (Array.isArray(body.components)) {
+    for (const patch of body.components as Partial<BdrsComponentItem>[]) {
+      const target = bdrs.components.find((c) => c.id === patch.id || c.kode === patch.kode);
+      if (target) {
+        if (patch.hargaPengeluaranPmi !== undefined) {
+          target.hargaPengeluaranPmi = clampInt(patch.hargaPengeluaranPmi, target.hargaPengeluaranPmi, 0, 50000000);
+        }
+        if (patch.tarifPendapatanRs !== undefined) {
+          target.tarifPendapatanRs = clampInt(patch.tarifPendapatanRs, target.tarifPendapatanRs, 0, 50000000);
+        }
+      }
+    }
+  }
+  pushAudit(user, 'UPDATE', 'bdrs_settings', 'BDRS-SETTINGS', 'BDR', 'Memperbarui batas stok minimum & struktur harga BDRS', null, bdrs.settings as unknown as Record<string, unknown>);
+  saveState(state);
+  broadcastEvent('bdrs:updated', { action: 'settings_updated' }, 'BDR');
+  res.json({ bdrs, lowStockAlerts: computeLowStockAlerts(bdrs.bags, bdrs.settings), message: 'Pengaturan stok minimum & harga BDRS disimpan.' });
+});
+
+app.post('/api/bdrs/utd', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageBdrs(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit BDRS / Manajemen / Admin yang dapat mengubah data UTD PMI.' });
+    return;
+  }
+  const bdrs = ensureBdrsState();
+  const body = req.body || {};
+  const nama = String(body.nama || '').trim();
+  if (!nama) {
+    res.status(400).json({ error: 'Nama UTD PMI wajib diisi.' });
+    return;
+  }
+  const id = String(body.id || '').trim() || `UTD-${String(bdrs.utdSources.length + 1).padStart(3, '0')}`;
+  const item: BdrsUtdSource = {
+    id,
+    kode: String(body.kode || `UTD-${Date.now().toString().slice(-3)}`).trim().toUpperCase(),
+    nama,
+    kota: String(body.kota || '').trim(),
+    alamat: String(body.alamat || '').trim(),
+    telepon: String(body.telepon || '').trim(),
+    pic: String(body.pic || '').trim(),
+    statusAktif: true,
+  };
+  const existingIdx = bdrs.utdSources.findIndex((u) => u.id === id);
+  if (existingIdx >= 0) bdrs.utdSources[existingIdx] = item;
+  else bdrs.utdSources.push(item);
+  saveState(state);
+  broadcastEvent('bdrs:updated', { action: 'utd_updated', id }, 'BDR');
+  res.json({ utd: item, bdrs, message: 'Data UTD PMI berhasil disimpan.' });
 });
 
 // ===================== AUDIT LOGS =====================

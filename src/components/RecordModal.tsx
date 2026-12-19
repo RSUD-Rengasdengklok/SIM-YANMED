@@ -14,6 +14,14 @@ import { detectActiveShift, formatDmy, normalizeIsoDate } from '../shared/dateUt
 import { apiFetch } from '../lib/api';
 import { IndoDateInput } from './IndoDateInput';
 import { Time24Input } from './Time24Input';
+import {
+  BDRS_REQUEST_STATUSES,
+  BLOOD_COMPONENT_CODES,
+  BLOOD_GROUPS,
+  formatBdrsRecordSummary,
+  RHESUS_OPTIONS,
+} from '../shared/bdrs';
+import type { BdrsRequestStatus, BloodGroup, RhesusType } from '../shared/types';
 
 interface RecordModalProps {
   open: boolean;
@@ -70,6 +78,12 @@ export function RecordModal({
   const [waktuEkspertise, setWaktuEkspertise] = useState('');
   const [catatanKlinis, setCatatanKlinis] = useState('');
   const [nilaiTambahan, setNilaiTambahan] = useState('');
+  const [bdrsGol, setBdrsGol] = useState<BloodGroup>('O');
+  const [bdrsRhesus, setBdrsRhesus] = useState<RhesusType>('Positif (+)');
+  const [bdrsKomp, setBdrsKomp] = useState<string>('PRC');
+  const [bdrsQty, setBdrsQty] = useState<number>(1);
+  const [bdrsHb, setBdrsHb] = useState('');
+  const [bdrsStatus, setBdrsStatus] = useState<BdrsRequestStatus>('Menunggu');
   const [showDropdown, setShowDropdown] = useState(false);
 
   const [showAiBox, setShowAiBox] = useState(initialOpenAi);
@@ -276,7 +290,18 @@ export function RecordModal({
         waktuFotoSelesai,
         waktuEkspertise,
         catatanKlinis,
-        nilaiTambahan,
+        nilaiTambahan:
+          unitCode === 'BDR'
+            ? nilaiTambahan.trim() ||
+              formatBdrsRecordSummary({
+                golDarah: bdrsGol,
+                rhesus: bdrsRhesus,
+                komponen: bdrsKomp,
+                jumlahKantong: bdrsQty,
+                hbPasien: bdrsHb,
+                status: bdrsStatus,
+              })
+            : nilaiTambahan,
         referralId: fromReferral?.id,
       };
       if (editRecord) {
@@ -702,6 +727,84 @@ export function RecordModal({
                     )}
                   </>
                 )}
+              </>
+            )}
+
+            {unitCode === 'BDR' && (
+              <>
+                <div className="sm:col-span-3 pt-2 border-t border-[#E2E9E5] dark:border-[#22362D]">
+                  <p className="text-xs font-semibold text-[#064E3B] dark:text-emerald-300">
+                    Detail Permintaan Darah (BDRS)
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Golongan Darah</label>
+                  <select
+                    value={bdrsGol}
+                    onChange={(e) => setBdrsGol(e.target.value as BloodGroup)}
+                    className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
+                  >
+                    {BLOOD_GROUPS.map((g) => (
+                      <option key={g} value={g}>{g}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Rhesus</label>
+                  <select
+                    value={bdrsRhesus}
+                    onChange={(e) => setBdrsRhesus(e.target.value as RhesusType)}
+                    className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
+                  >
+                    {RHESUS_OPTIONS.map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Komponen Darah</label>
+                  <select
+                    value={bdrsKomp}
+                    onChange={(e) => setBdrsKomp(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
+                  >
+                    {BLOOD_COMPONENT_CODES.map((c) => (
+                      <option key={c} value={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Jumlah Kantong</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={bdrsQty}
+                    onChange={(e) => setBdrsQty(Math.max(1, Number(e.target.value) || 1))}
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Kadar Hb (g/dL)</label>
+                  <input
+                    value={bdrsHb}
+                    onChange={(e) => setBdrsHb(e.target.value)}
+                    placeholder="Contoh: 6.8"
+                    className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold mb-1">Status Permintaan BDRS</label>
+                  <select
+                    value={bdrsStatus}
+                    onChange={(e) => setBdrsStatus(e.target.value as BdrsRequestStatus)}
+                    className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
+                  >
+                    {BDRS_REQUEST_STATUSES.map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
               </>
             )}
 

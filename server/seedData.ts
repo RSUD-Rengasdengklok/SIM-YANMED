@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import {
   AuditLogItem,
+  BdrsBootstrapBundle,
   CrossUnitReferral,
   MasterDataBundle,
   NotificationItem,
@@ -12,6 +13,13 @@ import {
   UnitCode,
   UserProfile,
 } from '../src/shared/types.ts';
+import {
+  addDaysIso,
+  DEFAULT_BDRS_COMPONENTS,
+  DEFAULT_BDRS_SETTINGS,
+  DEFAULT_BDRS_UTD_SOURCES,
+  getTodayIsoLocal,
+} from '../src/shared/bdrs.ts';
 import {
   ALASAN_REJECT_DEFAULT,
   ASAL_PASIEN_DEFAULT,
@@ -49,6 +57,139 @@ export interface PersistedState {
   notifications: NotificationItem[];
   auditLogs: AuditLogItem[];
   reportLogs: ReportLogItem[];
+  bdrs?: BdrsBootstrapBundle;
+}
+
+export function createInitialBdrsSeed(): BdrsBootstrapBundle {
+  const todayIso = getTodayIsoLocal();
+  const nowIso = new Date().toISOString();
+  return {
+    components: DEFAULT_BDRS_COMPONENTS.map((c) => ({ ...c })),
+    utdSources: DEFAULT_BDRS_UTD_SOURCES.map((u) => ({ ...u })),
+    settings: { ...DEFAULT_BDRS_SETTINGS },
+    restocks: [
+      {
+        id: 'RST-001',
+        tglRestok: addDaysIso(todayIso, -10),
+        namaUtd: 'UTD PMI Kabupaten Karawang',
+        noBeritaAcara: 'BA/PMI-KRW/X/2026/081',
+        golDarah: 'O',
+        rhesus: 'Positif (+)',
+        komponen: 'PRC',
+        jumlahKantong: 6,
+        daftarNoKantong: 'KTG-O001, KTG-O002, KTG-O003, KTG-O004, KTG-O005, KTG-O006',
+        tglSadap: addDaysIso(todayIso, -12),
+        tglKadaluarsa: addDaysIso(todayIso, 20),
+        volumeMl: 250,
+        petugasPenerima: 'Budi Purnomo',
+        keterangan: 'Droping Rutin Mingguan',
+        createdAt: nowIso,
+      },
+      {
+        id: 'RST-002',
+        tglRestok: addDaysIso(todayIso, -5),
+        namaUtd: 'UTD PMI Kabupaten Karawang',
+        noBeritaAcara: 'BA/PMI-KRW/X/2026/094',
+        golDarah: 'A',
+        rhesus: 'Positif (+)',
+        komponen: 'PRC',
+        jumlahKantong: 5,
+        daftarNoKantong: 'KTG-A001, KTG-A002, KTG-A003, KTG-A004, KTG-A005',
+        tglSadap: addDaysIso(todayIso, -7),
+        tglKadaluarsa: addDaysIso(todayIso, 25),
+        volumeMl: 250,
+        petugasPenerima: 'Luthfiyah Rohadatul Aisy, Amd.AK',
+        keterangan: 'Droping Tambahan',
+        createdAt: nowIso,
+      },
+    ],
+    bags: [
+      { id: 'BAG-001', noKantong: 'KTG-O001', golDarah: 'O', rhesus: 'Positif (+)', komponen: 'PRC', volumeMl: 250, tglSadap: addDaysIso(todayIso, -25), tglKadaluarsa: addDaysIso(todayIso, 4), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-001', updatedAt: todayIso },
+      { id: 'BAG-002', noKantong: 'KTG-O002', golDarah: 'O', rhesus: 'Positif (+)', komponen: 'PRC', volumeMl: 250, tglSadap: addDaysIso(todayIso, -15), tglKadaluarsa: addDaysIso(todayIso, 18), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-001', updatedAt: todayIso },
+      { id: 'BAG-003', noKantong: 'KTG-O003', golDarah: 'O', rhesus: 'Positif (+)', komponen: 'WB', volumeMl: 350, tglSadap: addDaysIso(todayIso, -12), tglKadaluarsa: addDaysIso(todayIso, 22), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-001', updatedAt: todayIso },
+      { id: 'BAG-004', noKantong: 'KTG-O004', golDarah: 'O', rhesus: 'Negatif (-)', komponen: 'PRC', volumeMl: 250, tglSadap: addDaysIso(todayIso, -10), tglKadaluarsa: addDaysIso(todayIso, 24), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-001', updatedAt: todayIso },
+      { id: 'BAG-005', noKantong: 'KTG-O005', golDarah: 'O', rhesus: 'Positif (+)', komponen: 'FFP', volumeMl: 200, tglSadap: addDaysIso(todayIso, -10), tglKadaluarsa: addDaysIso(todayIso, 180), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-001', updatedAt: todayIso },
+      { id: 'BAG-006', noKantong: 'KTG-O006', golDarah: 'O', rhesus: 'Positif (+)', komponen: 'PRC', volumeMl: 250, tglSadap: addDaysIso(todayIso, -20), tglKadaluarsa: addDaysIso(todayIso, 12), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Terpakai', restockId: 'RST-001', requestId: 'PRM-001', updatedAt: todayIso },
+      { id: 'BAG-007', noKantong: 'KTG-A001', golDarah: 'A', rhesus: 'Positif (+)', komponen: 'PRC', volumeMl: 250, tglSadap: addDaysIso(todayIso, -22), tglKadaluarsa: addDaysIso(todayIso, 5), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-002', updatedAt: todayIso },
+      { id: 'BAG-008', noKantong: 'KTG-A002', golDarah: 'A', rhesus: 'Positif (+)', komponen: 'PRC', volumeMl: 250, tglSadap: addDaysIso(todayIso, -7), tglKadaluarsa: addDaysIso(todayIso, 26), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-002', updatedAt: todayIso },
+      { id: 'BAG-009', noKantong: 'KTG-A003', golDarah: 'A', rhesus: 'Positif (+)', komponen: 'WB', volumeMl: 350, tglSadap: addDaysIso(todayIso, -7), tglKadaluarsa: addDaysIso(todayIso, 26), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-002', updatedAt: todayIso },
+      { id: 'BAG-010', noKantong: 'KTG-A004', golDarah: 'A', rhesus: 'Positif (+)', komponen: 'TC', volumeMl: 60, tglSadap: addDaysIso(todayIso, -2), tglKadaluarsa: addDaysIso(todayIso, 3), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-002', updatedAt: todayIso },
+      { id: 'BAG-011', noKantong: 'KTG-B001', golDarah: 'B', rhesus: 'Positif (+)', komponen: 'PRC', volumeMl: 250, tglSadap: addDaysIso(todayIso, -14), tglKadaluarsa: addDaysIso(todayIso, 19), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-002', updatedAt: todayIso },
+      { id: 'BAG-012', noKantong: 'KTG-B002', golDarah: 'B', rhesus: 'Positif (+)', komponen: 'WB', volumeMl: 350, tglSadap: addDaysIso(todayIso, -14), tglKadaluarsa: addDaysIso(todayIso, 19), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-002', updatedAt: todayIso },
+      { id: 'BAG-013', noKantong: 'KTG-B003', golDarah: 'B', rhesus: 'Positif (+)', komponen: 'FFP', volumeMl: 200, tglSadap: addDaysIso(todayIso, -14), tglKadaluarsa: addDaysIso(todayIso, 210), asalUtd: 'UTD PMI Kabupaten Karawang', statusKantong: 'Tersedia', restockId: 'RST-002', updatedAt: todayIso },
+      { id: 'BAG-014', noKantong: 'KTG-AB01', golDarah: 'AB', rhesus: 'Positif (+)', komponen: 'PRC', volumeMl: 250, tglSadap: addDaysIso(todayIso, -8), tglKadaluarsa: addDaysIso(todayIso, 25), asalUtd: 'UTD PMI Kabupaten Bekasi', statusKantong: 'Tersedia', restockId: 'RST-002', updatedAt: todayIso },
+      { id: 'BAG-015', noKantong: 'KTG-AB02', golDarah: 'AB', rhesus: 'Positif (+)', komponen: 'TC', volumeMl: 60, tglSadap: addDaysIso(todayIso, -1), tglKadaluarsa: addDaysIso(todayIso, 4), asalUtd: 'UTD PMI Kabupaten Bekasi', statusKantong: 'Tersedia', restockId: 'RST-002', updatedAt: todayIso },
+    ],
+    requests: [
+      {
+        id: 'PRM-001',
+        tglPermintaan: todayIso,
+        noRm: 'RM-2026-00142',
+        namaPasien: 'Ny. Ratna Sari Dewi',
+        jenisKelamin: 'Perempuan',
+        golDarah: 'O',
+        rhesus: 'Positif (+)',
+        komponen: 'PRC',
+        jumlahKantong: 1,
+        ruangan: 'Ruang PONEK / VK Bersalin',
+        dokterPengirim: 'dr. Yandi Jayaprana, Sp.OG',
+        diagnosa: 'Perdarahan Post Partum (HPP) ec Atonia Uteri',
+        indikasiTransfusi: 'Hb 6.8 g/dL, Syok Hipovolemik',
+        hbPasien: '6.8',
+        petugasPemeriksa: 'Budi Purnomo',
+        hasilCrossmatch: 'Mayor (-) Minor (-) Auto Control (-) -> Kompatibel',
+        kantongDiberikan: 'KTG-O006',
+        status: 'Terpenuhi',
+        tglSelesai: nowIso,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'PRM-002',
+        tglPermintaan: todayIso,
+        noRm: 'RM-2026-00189',
+        namaPasien: 'Tn. Suhendar Atmaja',
+        jenisKelamin: 'Laki-laki',
+        golDarah: 'A',
+        rhesus: 'Positif (+)',
+        komponen: 'PRC',
+        jumlahKantong: 2,
+        ruangan: 'Instalasi Gawat Darurat (IGD)',
+        dokterPengirim: 'dr. Ryan Tresna Putra, Sp.PD',
+        diagnosa: 'Anemia Gravis ec Melena / Perdarahan Saluran Cerna',
+        indikasiTransfusi: 'Anemia Gravis Hb 5.4 g/dL',
+        hbPasien: '5.4',
+        petugasPemeriksa: 'Detia Eka Putri, A.Md.Kes',
+        hasilCrossmatch: 'Mayor (-) Minor (-) -> Kompatibel',
+        kantongDiberikan: '',
+        status: 'Siap Diambil',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: 'PRM-003',
+        tglPermintaan: todayIso,
+        noRm: 'RM-2026-00205',
+        namaPasien: 'Ny. Fitriani Kusuma',
+        jenisKelamin: 'Perempuan',
+        golDarah: 'B',
+        rhesus: 'Positif (+)',
+        komponen: 'PRC',
+        jumlahKantong: 1,
+        ruangan: 'Instalasi Bedah Sentral (Kamar Operasi)',
+        dokterPengirim: 'dr. Pasca Alfajra, Sp.OG',
+        diagnosa: 'Kista Ovarium Permagna Pro Laparotomi',
+        indikasiTransfusi: 'Persiapan Operasi Laparotomi',
+        hbPasien: '9.2',
+        petugasPemeriksa: 'Sultan Rahmat Kurniawan, A.Md.Kes',
+        hasilCrossmatch: 'Sedang Proses Inkubasi',
+        kantongDiberikan: '',
+        status: 'Pemeriksaan Crossmatch',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    ],
+  };
 }
 
 export function hashPassword(password: string, existingSalt?: string): { hash: string; salt: string } {
@@ -143,7 +284,7 @@ export function createInitialSeedState(): PersistedState {
     makeUser('USR-012', 'vk', 'Bd. Siti Aminah, S.Tr.Keb', 'Koordinator VK / Kebidanan', 'KEPALA_UNIT', 'VK', 'vk2026'),
     makeUser('USR-013', 'gizi', 'Fitria Lestari, S.Gz', 'Koordinator Gizi', 'KEPALA_UNIT', 'GIZ', 'gizi2026'),
     makeUser('USR-014', 'rehab', 'Arif Rahman, Ftr', 'Koordinator Rehab Medik', 'KEPALA_UNIT', 'REH', 'rehab2026'),
-    makeUser('USR-015', 'bdrs', 'Eko Prasetyo, A.Md.AK', 'Koordinator Bank Darah (BDRS)', 'KEPALA_UNIT', 'BDR', 'bdrs2026'),
+    makeUser('USR-015', 'bdrs', 'Budi Purnomo', 'Koordinator Teknis Bank Darah (BDRS)', 'KEPALA_UNIT', 'BDR', 'bdrs2026'),
     makeUser('USR-016', 'rm', 'Indra Gunawan, A.Md.RMIK', 'Koordinator Rekam Medis', 'KEPALA_UNIT', 'RM', 'rm2026'),
     makeUser('USR-017', 'cssd', 'Supriadi, A.Md.Kep', 'Koordinator CSSD', 'KEPALA_UNIT', 'CSSD', 'cssd2026'),
     makeUser('USR-018', 'jenazah', 'M. Ridwan, S.Kom', 'Koordinator Pemulasaraan Jenazah', 'KEPALA_UNIT', 'PJZ', 'pjz2026'),
@@ -517,5 +658,6 @@ export function createInitialSeedState(): PersistedState {
     notifications,
     auditLogs,
     reportLogs,
+    bdrs: createInitialBdrsSeed(),
   };
 }

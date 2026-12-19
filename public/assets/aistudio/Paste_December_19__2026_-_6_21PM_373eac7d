@@ -1,0 +1,1974 @@
+/**
+ * ============================================================================
+ * SISTEM INFORMASI MANAJEMEN BANK DARAH RUMAH SAKIT (SIM-BDRS)
+ * RSUD RENGASDENGKLOK - KABUPATEN KARAWANG
+ * File: Code.gs (Backend Server & Database Engine - Enterprise Edition v2.5)
+ * ============================================================================
+ */
+
+const DB_SCHEMA = {
+  Users: ['ID_User', 'Username', 'Password', 'Nama_Lengkap', 'Role', 'Status', 'Terakhir_Login'],
+  Master_Pasien: ['ID_Pasien', 'No_RM', 'NIK', 'Nama_Pasien', 'Tgl_Lahir', 'Jenis_Kelamin', 'Gol_Darah', 'Rhesus', 'Ruangan', 'Diagnosa', 'Tgl_Daftar'],
+  Master_Petugas: ['ID_Petugas', 'NIP', 'Nama_Petugas', 'Jabatan', 'Shift', 'Tugas_Harian', 'No_HP', 'Status'],
+  Master_UTD: ['ID_UTD', 'Kode_UTD', 'Nama_UTD', 'Kota', 'Alamat', 'Telepon', 'PIC'],
+  Master_Dokter_Ruangan: ['ID_DR', 'Kategori', 'Kode', 'Nama', 'Spesialis_Keterangan', 'Status'],
+  Master_Komponen: ['ID_Komponen', 'Kode_Komponen', 'Nama_Komponen', 'Suhu_Simpan', 'Masa_Simpan_Hari', 'Keterangan', 'Harga_Pengeluaran_PMI', 'Tarif_Pendapatan_RS'],
+  Stok_Kantong: ['ID_Kantong', 'No_Kantong', 'Gol_Darah', 'Rhesus', 'Komponen', 'Volume_ML', 'Tgl_Sadap', 'Tgl_Kadaluarsa', 'Asal_UTD', 'Status_Kantong', 'ID_Restok', 'ID_Permintaan', 'Tgl_Update'],
+  Permintaan_Darah: ['ID_Permintaan', 'Tgl_Permintaan', 'No_RM', 'Nama_Pasien', 'Gol_Darah', 'Rhesus', 'Komponen', 'Jumlah_Kantong', 'Ruangan', 'Dokter_Pengirim', 'Diagnosa', 'Indikasi_Transfusi', 'Hb_Pasien', 'Petugas_Pemeriksa', 'Hasil_Crossmatch', 'Kantong_Diberikan', 'Status', 'Tgl_Selesai'],
+  Restok_Darah: ['ID_Restok', 'Tgl_Restok', 'Nama_UTD', 'No_Berita_Acara', 'Gol_Darah', 'Rhesus', 'Komponen', 'Jumlah_Kantong', 'Daftar_No_Kantong', 'Tgl_Sadap', 'Tgl_Kadaluarsa', 'Petugas_Penerima', 'Keterangan'],
+  Master_Hak_Akses: ['ID_Fitur', 'Nama_Fitur', 'Kategori', 'Administrator', 'Koordinator_BDRS', 'Petugas_BDRS', 'Dokter_DPJP', 'Monitoring', 'Akses_Kustom_User'],
+  Pengaturan: ['Key', 'Value', 'Keterangan'],
+  Riwayat_Login: ['ID_Log', 'Waktu', 'Username', 'Nama_Lengkap', 'Role', 'Aktivitas', 'Status']
+};
+
+const RBAC_ROLES = ['Administrator', 'Koordinator BDRS', 'Petugas BDRS', 'Dokter / DPJP', 'Monitoring'];
+
+const RBAC_FEATURES = [
+  { id: 'view-dashboard', title: 'Akses Menu Dashboard Klinis', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': true, 'Monitoring': true } },
+  { id: 'view-permintaan', title: 'Akses Menu Permintaan Darah (FEFO)', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': true, 'Monitoring': false } },
+  { id: 'view-stok', title: 'Akses Menu Stok Kantong Darah', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': true, 'Monitoring': true } },
+  { id: 'view-restok', title: 'Akses Menu Restok Darah (UTD PMI)', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'view-pendaftaran', title: 'Akses Menu Pendaftaran Pasien', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'view-pasien', title: 'Akses Menu Rekam Medis & Riwayat', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': true, 'Monitoring': false } },
+  { id: 'view-petugas', title: 'Akses Menu Jadwal Shift Petugas', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'view-master', title: 'Akses Menu Data Master BDRS', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'view-cetak', title: 'Akses Menu Dokumen & Kop Resmi', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': true, 'Monitoring': true } },
+  { id: 'view-laporan', title: 'Akses Menu Laporan Komprehensif', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': true, 'Monitoring': true } },
+  { id: 'view-profil', title: 'Akses Menu Data Diri & Password', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': true, 'Monitoring': true } },
+  { id: 'view-users', title: 'Akses Menu Pengguna & Hak Akses', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': false, 'Petugas BDRS': false, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'view-pengaturan', title: 'Akses Menu Parameter & Stok Min', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': false, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'view-log', title: 'Akses Menu Audit Trail & Log', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': false, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'view-info', title: 'Akses Menu Panduan Pengisian & Info', category: 'Navigasi Tampilan', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': true, 'Monitoring': true } },
+  { id: 'act-create-permintaan', title: 'Input Permintaan Darah & Pemeriksaan Crossmatch (Create/Update)', category: 'Operasi CRUD & Klinis', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': true, 'Monitoring': false } },
+  { id: 'act-fefo-distribusi', title: 'Validasi Serah Terima & Potong Stok Otomatis FEFO (Terpenuhi)', category: 'Operasi CRUD & Klinis', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'act-restok-pmi', title: 'Input Penerimaan Restok Kantong Darah dari UTD PMI', category: 'Operasi CRUD & Klinis', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'act-crud-pasien', title: 'Registrasi & Edit Data Rekam Medis Pasien', category: 'Operasi CRUD & Klinis', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'act-crud-master', title: 'Tambah & Edit Data Master, Stok Manual, dan Jadwal Petugas', category: 'Operasi CRUD & Klinis', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': true, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'act-delete-data', title: 'Hapus Data Transaksi, Stok Kantong & Rollback (Delete)', category: 'Kewenangan Otorisasi & Admin', roles: { 'Administrator': true, 'Koordinator BDRS': true, 'Petugas BDRS': false, 'Dokter / DPJP': false, 'Monitoring': false } },
+  { id: 'act-manage-rbac', title: 'Kelola Akun Pengguna, Reset Password & Simpan Matriks RBAC', category: 'Kewenangan Otorisasi & Admin', roles: { 'Administrator': true, 'Koordinator BDRS': false, 'Petugas BDRS': false, 'Dokter / DPJP': false, 'Monitoring': false } }
+];
+
+function buildDefaultRbacMatrix(usersList) {
+  const roleMatrix = {};
+  RBAC_ROLES.forEach(function(r) {
+    roleMatrix[r] = {};
+    RBAC_FEATURES.forEach(function(f) {
+      roleMatrix[r][f.id] = Boolean(f.roles[r]);
+    });
+  });
+  const userMatrix = {};
+  (usersList || []).forEach(function(u) {
+    const r = roleMatrix[u.Role] ? u.Role : 'Petugas BDRS';
+    userMatrix[u.ID_User] = {};
+    RBAC_FEATURES.forEach(function(f) {
+      userMatrix[u.ID_User][f.id] = Boolean(roleMatrix[r][f.id]);
+    });
+  });
+  return {
+    roles: RBAC_ROLES,
+    features: RBAC_FEATURES,
+    roleMatrix: roleMatrix,
+    userMatrix: userMatrix
+  };
+}
+
+function syncMasterHakAksesSheet(rbacConfig, usersList) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName('Master_Hak_Akses');
+  const headers = DB_SCHEMA.Master_Hak_Akses;
+  if (!sheet) {
+    sheet = ss.insertSheet('Master_Hak_Akses');
+  }
+  sheet.clearContents();
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  sheet.getRange(1, 1, 1, headers.length)
+    .setBackground('#0f172a')
+    .setFontColor('#ffffff')
+    .setFontWeight('bold');
+  sheet.setFrozenRows(1);
+
+  const rows = RBAC_FEATURES.map(function(f) {
+    const rMat = rbacConfig.roleMatrix || {};
+    const uMat = rbacConfig.userMatrix || {};
+    const userSummary = (usersList || []).map(function(u) {
+      const allowed = uMat[u.ID_User] && uMat[u.ID_User][f.id] !== undefined
+        ? Boolean(uMat[u.ID_User][f.id])
+        : Boolean(rMat[u.Role] && rMat[u.Role][f.id]);
+      return u.Username + ':' + (allowed ? 'YA' : 'TIDAK');
+    }).join(', ');
+
+    return [
+      f.id,
+      f.title,
+      f.category,
+      (rMat['Administrator'] && rMat['Administrator'][f.id]) ? 'YA' : 'TIDAK',
+      (rMat['Koordinator BDRS'] && rMat['Koordinator BDRS'][f.id]) ? 'YA' : 'TIDAK',
+      (rMat['Petugas BDRS'] && rMat['Petugas BDRS'][f.id]) ? 'YA' : 'TIDAK',
+      (rMat['Dokter / DPJP'] && rMat['Dokter / DPJP'][f.id]) ? 'YA' : 'TIDAK',
+      (rMat['Monitoring'] && rMat['Monitoring'][f.id]) ? 'YA' : 'TIDAK',
+      userSummary
+    ];
+  });
+
+  if (rows.length > 0) {
+    const range = sheet.getRange(2, 1, rows.length, headers.length);
+    range.setNumberFormat('@');
+    range.setValues(rows);
+  }
+}
+
+/**
+ * Entry Point Web Application (SPA)
+ */
+function doGet(e) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss.getSheetByName('Users')) {
+    setupDatabase();
+  }
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('SIM-BDRS | RSUD Rengasdengklok')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/**
+ * Validasi Hak Akses Role & Per-User di Sisi Server (Backend RBAC Guard)
+ */
+function assertWritePermission(userSession, requireAdmin) {
+  if (!userSession || !userSession.role) {
+    throw new Error('Sesi pengguna tidak valid. Silakan login kembali.');
+  }
+  try {
+    const pengaturanArr = getSheetDataAsObjects('Pengaturan');
+    let rbacJson = null;
+    for (let i = 0; i < pengaturanArr.length; i++) {
+      if (pengaturanArr[i].Key === 'RBAC_MATRIX_JSON') {
+        rbacJson = JSON.parse(pengaturanArr[i].Value);
+        break;
+      }
+    }
+    if (rbacJson) {
+      const uid = userSession.id_user;
+      const uPerms = (rbacJson.userMatrix && uid && rbacJson.userMatrix[uid])
+        ? rbacJson.userMatrix[uid]
+        : (rbacJson.roleMatrix && rbacJson.roleMatrix[userSession.role] ? rbacJson.roleMatrix[userSession.role] : null);
+      if (uPerms) {
+        if (requireAdmin && !uPerms['act-manage-rbac'] && userSession.role !== 'Administrator') {
+          throw new Error('Akses Ditolak: Anda tidak memiliki izin kelola Pengguna & Matriks RBAC.');
+        }
+        const hasAnyWrite = uPerms['act-create-permintaan'] || uPerms['act-fefo-distribusi'] || uPerms['act-restok-pmi'] || uPerms['act-crud-pasien'] || uPerms['act-crud-master'] || uPerms['act-manage-rbac'];
+        if (!hasAnyWrite && userSession.role !== 'Administrator') {
+          throw new Error('Akses Ditolak: Akun Anda saat ini diatur hanya memiliki hak baca (Read-Only) pada Matriks Hak Akses.');
+        }
+        return;
+      }
+    }
+  } catch (err) {
+    if (String(err.message).indexOf('Akses Ditolak') !== -1) throw err;
+  }
+
+  if (userSession.role === 'Monitoring') {
+    throw new Error('Akses Ditolak: Akun Monitoring hanya memiliki hak baca (Read-Only).');
+  }
+  if (requireAdmin && userSession.role !== 'Administrator') {
+    throw new Error('Akses Ditolak: Fitur ini hanya dapat dijalankan oleh Administrator.');
+  }
+}
+
+/**
+ * Helper Konversi Tanggal Fleksibel (dd/mm/yyyy, mm/dd/yyyy, atau yyyy-mm-dd) ke Objek Date Lokal (00:00:00)
+ */
+function parseDateFlexible(val) {
+  if (!val) return null;
+  if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
+    return new Date(val.getFullYear(), val.getMonth(), val.getDate());
+  }
+  const str = String(val).trim();
+  if (!str || str === '-') return null;
+  const datePart = str.split(' ')[0].split('T')[0];
+
+  let m = datePart.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) {
+    const p1 = parseInt(m[1], 10);
+    const p2 = parseInt(m[2], 10);
+    const yyyy = parseInt(m[3], 10);
+    const day = (p2 > 12 && p1 <= 12) ? p2 : p1;
+    const month = (p2 > 12 && p1 <= 12) ? p1 : p2;
+    return new Date(yyyy, month - 1, day);
+  }
+  m = datePart.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) {
+    return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+  }
+  const fallback = new Date(str);
+  return isNaN(fallback.getTime()) ? null : new Date(fallback.getFullYear(), fallback.getMonth(), fallback.getDate());
+}
+
+/**
+ * Helper Standarisasi String Tanggal ke Format dd/mm/yyyy (Mempertahankan Jam HH:mm:ss bila ada)
+ */
+function formatDateDDMMYYYY(val, includeTime) {
+  if (val === undefined || val === null) return '';
+  if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
+    const tz = Session.getScriptTimeZone() || 'Asia/Jakarta';
+    return Utilities.formatDate(val, tz, includeTime ? 'dd/MM/yyyy HH:mm:ss' : 'dd/MM/yyyy');
+  }
+  const str = String(val).trim();
+  if (!str || str === '-') return str;
+
+  const mSlash = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(.*)$/);
+  if (mSlash) {
+    const p1 = parseInt(mSlash[1], 10);
+    const p2 = parseInt(mSlash[2], 10);
+    const dayNum = (p2 > 12 && p1 <= 12) ? p2 : p1;
+    const monNum = (p2 > 12 && p1 <= 12) ? p1 : p2;
+    const dd = ('0' + dayNum).slice(-2);
+    const mm = ('0' + monNum).slice(-2);
+    return dd + '/' + mm + '/' + mSlash[3] + (mSlash[4] || '');
+  }
+
+  const mIso = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(.*)$/);
+  if (mIso) {
+    const dd = ('0' + mIso[3]).slice(-2);
+    const mm = ('0' + mIso[2]).slice(-2);
+    return dd + '/' + mm + '/' + mIso[1] + (mIso[4] || '');
+  }
+  return str;
+}
+
+const DATE_COLUMNS_SET = {
+  Terakhir_Login: true,
+  Tgl_Lahir: true,
+  Tgl_Daftar: true,
+  Tgl_Sadap: true,
+  Tgl_Kadaluarsa: true,
+  Tgl_Update: true,
+  Tgl_Permintaan: true,
+  Tgl_Selesai: true,
+  Tgl_Restok: true,
+  Waktu: true
+};
+
+const TIME_COLUMNS_SET = {
+  Terakhir_Login: true,
+  Tgl_Selesai: true,
+  Waktu: true
+};
+
+function writeRowAsText(sheet, rowIndex, rowValues) {
+  const range = sheet.getRange(rowIndex, 1, 1, rowValues.length);
+  range.setNumberFormat('@');
+  range.setValues([rowValues]);
+}
+
+function appendRowAsText(sheet, rowValues) {
+  const nextRow = sheet.getLastRow() + 1;
+  writeRowAsText(sheet, nextRow, rowValues);
+}
+
+/**
+ * Inisialisasi Otomatis Seluruh Sheet, Header Kolom, dan Data Awal (Seed Data)
+ */
+function setupDatabase() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  try {
+    ss.setSpreadsheetLocale('id_ID');
+  } catch (e) {}
+  const nowStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm:ss');
+  const todayStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy');
+
+  Object.keys(DB_SCHEMA).forEach(function(sheetName) {
+    let sheet = ss.getSheetByName(sheetName);
+    if (!sheet) {
+      sheet = ss.insertSheet(sheetName);
+    }
+    if (sheet.getLastRow() === 0) {
+      const headers = DB_SCHEMA[sheetName];
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+      sheet.getRange(1, 1, 1, headers.length)
+        .setBackground('#0f172a')
+        .setFontColor('#ffffff')
+        .setFontWeight('bold');
+      sheet.setFrozenRows(1);
+    }
+  });
+
+  // 1. Seed Users
+  const userSheet = ss.getSheetByName('Users');
+  if (userSheet.getLastRow() === 1) {
+    userSheet.getRange(2, 1, 3, 7).setValues([
+      ['USR-001', 'admin', 'admin123', 'Administrator BDRS', 'Administrator', 'Aktif', nowStr],
+      ['USR-002', 'petugas', 'petugas123', 'Petugas Teknis BDRS', 'Petugas BDRS', 'Aktif', nowStr],
+      ['USR-003', 'monitoring', 'monitor123', 'Manajemen Pelayanan Medik', 'Monitoring', 'Aktif', nowStr]
+    ]);
+  }
+
+  // 2. Seed Pengaturan
+  const setSheet = ss.getSheetByName('Pengaturan');
+  if (setSheet.getLastRow() === 1) {
+    setSheet.getRange(2, 1, 10, 3).setValues([
+      ['NAMA_RS', 'RUMAH SAKIT UMUM DAERAH RENGASDENGKLOK', 'Nama Instansi Rumah Sakit'],
+      ['ALAMAT_RS', 'Jl.Tugu Proklamasi Desa Amansari Kec.Rengasdengklok', 'Alamat Lengkap Kop Surat'],
+      ['TELEPON_RS', '(0267) 4866789', 'Kontak Instansi'],
+      ['TEMA_WARNA', '#991b1b', 'Warna Utama Antarmuka Aplikasi'],
+      ['MIN_STOK_A', '8', 'Batas Minimum Stok Golongan Darah A (Kantong)'],
+      ['MIN_STOK_B', '8', 'Batas Minimum Stok Golongan Darah B (Kantong)'],
+      ['MIN_STOK_AB', '5', 'Batas Minimum Stok Golongan Darah AB (Kantong)'],
+      ['MIN_STOK_O', '12', 'Batas Minimum Stok Golongan Darah O (Kantong)'],
+      ['HARGA_KANTONG_DEFAULT', '490000', 'Harga Satuan Default Pengeluaran Kantong Darah UTD PMI (Rp)'],
+      ['TARIF_PENDAPATAN_DEFAULT', '0', 'Tarif Satuan Default Pendapatan Pelayanan BDRS RS (Rp)']
+    ]);
+  }
+
+  // 3. Seed Master Komponen (Dilengkapi Struktur Harga Pengeluaran PMI & Tarif Pendapatan RS)
+  const kompSheet = ss.getSheetByName('Master_Komponen');
+  if (kompSheet.getLastRow() === 1) {
+    kompSheet.getRange(2, 1, 4, 8).setValues([
+      ['KMP-001', 'WB', 'Whole Blood (Darah Lengkap)', '2°C s/d 6°C', '35', 'Mengandung sel darah merah, leukosit, trombosit, dan plasma', '490000', '0'],
+      ['KMP-002', 'PRC', 'Packed Red Cells (Sel Darah Merah Pekat)', '2°C s/d 6°C', '35', 'Pilihan utama terapi anemia dan perdarahan akut', '490000', '0'],
+      ['KMP-003', 'TC', 'Thrombocyte Concentrate (Konsentrat Trombosit)', '20°C s/d 24°C (Agitator)', '5', 'Indikasi trombositopenia berat atau DBD', '490000', '0'],
+      ['KMP-004', 'FFP', 'Fresh Frozen Plasma (Plasma Segar Beku)', '-25°C s/d -30°C', '365', 'Gangguan faktor pembekuan darah / koagulopati', '490000', '0']
+    ]);
+  }
+
+  // 4. Seed Master UTD
+  const utdSheet = ss.getSheetByName('Master_UTD');
+  if (utdSheet.getLastRow() === 1) {
+    utdSheet.getRange(2, 1, 3, 7).setValues([
+      ['UTD-001', 'UTD-KRW', 'UTD PMI Kabupaten Karawang', 'Karawang', 'Jl. Jend. Ahmad Yani No. 68, Karawang Barat', '(0267) 402190', 'Koordinator Distribusi PMI Karawang'],
+      ['UTD-002', 'UTD-BKS', 'UTD PMI Kabupaten Bekasi', 'Bekasi', 'Jl. Teuku Umar No. 49, Cibitung, Bekasi', '(021) 88331224', 'Bagian Pelayanan Darah PMI Bekasi'],
+      ['UTD-003', 'UTD-PWK', 'UTD PMI Kabupaten Purwakarta', 'Purwakarta', 'Jl. Ibrahim Singadilaga No. 55, Purwakarta', '(0264) 200118', 'Koordinator Logistik Darah']
+    ]);
+  }
+
+  // 5. Seed Master Dokter & Ruangan
+  const drSheet = ss.getSheetByName('Master_Dokter_Ruangan');
+  if (drSheet.getLastRow() === 1) {
+    drSheet.getRange(2, 1, 10, 6).setValues([
+      ['DR-001', 'Dokter', 'DOK-OBG-01', 'dr. Yandi Jayaprana, Sp.OG', 'Spesialis Obstetri & Ginekologi', 'Aktif'],
+      ['DR-002', 'Dokter', 'DOK-OBG-02', 'dr. Pasca Alfajra, Sp.OG', 'Spesialis Obstetri & Ginekologi', 'Aktif'],
+      ['DR-003', 'Dokter', 'DOK-OBG-03', 'dr. Jeffri Syaputra, Sp.OG', 'Spesialis Obstetri & Ginekologi', 'Aktif'],
+      ['DR-004', 'Dokter', 'DOK-ANK-01', 'dr. Erick Kristianto Adityatama, Sp.A', 'Spesialis Anak', 'Aktif'],
+      ['DR-005', 'Dokter', 'DOK-SRF-01', 'dr. Endang Elisawaty, Sp.S', 'Spesialis Saraf', 'Aktif'],
+      ['DR-006', 'Ruangan', 'RNG-PONEK', 'Ruang PONEK / VK Bersalin', 'Pelayanan Obstetri Neonatal Emergensi Komprehensif', 'Aktif'],
+      ['DR-007', 'Ruangan', 'RNG-IGD', 'Instalasi Gawat Darurat (IGD)', 'Pelayanan Gawat Darurat 24 Jam', 'Aktif'],
+      ['DR-008', 'Ruangan', 'RNG-NIFAS', 'Ruang Rawat Inap Nifas & Kebidanan', 'Rawat Inap Obstetri & Ginekologi', 'Aktif'],
+      ['DR-009', 'Ruangan', 'RNG-ICU', 'Intensive Care Unit (ICU / NICU)', 'Perawatan Intensif Dewasa & Neonatal', 'Aktif'],
+      ['DR-010', 'Ruangan', 'RNG-OK', 'Instalasi Bedah Sentral (Kamar Operasi)', 'Tindakan Pembedahan Elektif & Cito', 'Aktif']
+    ]);
+  }
+
+  // 6. Seed Master Petugas
+  const ptgSheet = ss.getSheetByName('Master_Petugas');
+  if (ptgSheet.getLastRow() === 1) {
+    ptgSheet.getRange(2, 1, 4, 8).setValues([
+      ['PTG-001', '199104122022032001', 'Rina Kartika, A.Md.AK', 'Koordinator Teknis BDRS', 'Pagi', 'Validasi Crossmatch, Supervisi Stok & Pelaporan Harian', '081288991101', 'Aktif'],
+      ['PTG-002', '199408212023211004', 'Bagus Pratama, A.Md.Kes', 'Analis Pelaksana BDRS', 'Pagi', 'Pemeriksaan Golongan Darah, Crossmatch & Distribusi Ruangan', '081288991102', 'Aktif'],
+      ['PTG-003', '199602152024212008', 'Siti Nurhaliza, S.Tr.Kes', 'Analis Pelaksana BDRS', 'Sore', 'Penerimaan Droping UTD PMI, Monitoring Suhu Coolbox & Crossmatch', '081288991103', 'Aktif'],
+      ['PTG-004', '199511032024211002', 'Hendra Wijaya, A.Md.AK', 'Analis Pelaksana BDRS', 'Malam', 'Pelayanan Permintaan Darah Cito IGD, PONEK & Kamar Operasi', '081288991104', 'Aktif']
+    ]);
+  }
+
+  // 7. Seed Master Pasien (Format Tanggal dd/mm/yyyy)
+  const pasSheet = ss.getSheetByName('Master_Pasien');
+  if (pasSheet.getLastRow() === 1) {
+    pasSheet.getRange(2, 1, 4, 11).setValues([
+      ['PAS-001', 'RM-2026-00142', '3215095403920001', 'Ny. Ratna Sari Dewi', '14/03/1992', 'Perempuan', 'O', 'Positif (+)', 'Ruang PONEK / VK Bersalin', 'Perdarahan Post Partum (HPP) ec Atonia Uteri', todayStr],
+      ['PAS-002', 'RM-2026-00189', '3215081107800003', 'Tn. Suhendar Atmaja', '11/07/1980', 'Laki-laki', 'A', 'Positif (+)', 'Instalasi Gawat Darurat (IGD)', 'Anemia Gravis ec Melena / Perdarahan Saluran Cerna', todayStr],
+      ['PAS-003', 'RM-2026-00205', '3215106209960002', 'Ny. Fitriani Kusuma', '22/09/1996', 'Perempuan', 'B', 'Positif (+)', 'Instalasi Bedah Sentral (Kamar Operasi)', 'Kista Ovarium Permagna Pro Laparotomi', todayStr],
+      ['PAS-004', 'RM-2026-00231', '3215091801150004', 'An. Muhammad Rafa', '18/01/2015', 'Laki-laki', 'AB', 'Positif (+)', 'Intensive Care Unit (ICU / NICU)', 'Demam Berdarah Dengue (DBD) Grade III + Trombositopenia', todayStr]
+    ]);
+  }
+
+  // 8. Seed Stok Kantong & Restok (BAG-006 sudah disinkronkan menjadi 'Terpakai' untuk PRM-001)
+  const stokSheet = ss.getSheetByName('Stok_Kantong');
+  const restokSheet = ss.getSheetByName('Restok_Darah');
+  if (stokSheet.getLastRow() === 1) {
+    const dNow = new Date();
+    const fmt = function(offsetDays) {
+      const d = new Date(dNow.getTime() + offsetDays * 86400000);
+      return Utilities.formatDate(d, Session.getScriptTimeZone(), 'dd/MM/yyyy');
+    };
+
+    restokSheet.getRange(2, 1, 2, 13).setValues([
+      ['RST-001', fmt(-10), 'UTD PMI Kabupaten Karawang', 'BA/PMI-KRW/X/2026/081', 'O', 'Positif (+)', 'PRC', 6, 'KTG-O001, KTG-O002, KTG-O003, KTG-O004, KTG-O005, KTG-O006', fmt(-12), fmt(20), 'Rina Kartika, A.Md.AK', 'Droping Rutin Mingguan'],
+      ['RST-002', fmt(-5), 'UTD PMI Kabupaten Karawang', 'BA/PMI-KRW/X/2026/094', 'A', 'Positif (+)', 'PRC', 5, 'KTG-A001, KTG-A002, KTG-A003, KTG-A004, KTG-A005', fmt(-7), fmt(25), 'Siti Nurhaliza, S.Tr.Kes', 'Droping Tambahan']
+    ]);
+
+    const initialBags = [
+      ['BAG-001', 'KTG-O001', 'O', 'Positif (+)', 'PRC', '250', fmt(-25), fmt(4), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-001', '', todayStr],
+      ['BAG-002', 'KTG-O002', 'O', 'Positif (+)', 'PRC', '250', fmt(-15), fmt(18), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-001', '', todayStr],
+      ['BAG-003', 'KTG-O003', 'O', 'Positif (+)', 'WB', '350', fmt(-12), fmt(22), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-001', '', todayStr],
+      ['BAG-004', 'KTG-O004', 'O', 'Negatif (-)', 'PRC', '250', fmt(-10), fmt(24), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-001', '', todayStr],
+      ['BAG-005', 'KTG-O005', 'O', 'Positif (+)', 'FFP', '200', fmt(-10), fmt(180), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-001', '', todayStr],
+      ['BAG-006', 'KTG-O006', 'O', 'Positif (+)', 'PRC', '250', fmt(-20), fmt(12), 'UTD PMI Kabupaten Karawang', 'Terpakai', 'RST-001', 'PRM-001', todayStr],
+      ['BAG-007', 'KTG-A001', 'A', 'Positif (+)', 'PRC', '250', fmt(-22), fmt(5), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-002', '', todayStr],
+      ['BAG-008', 'KTG-A002', 'A', 'Positif (+)', 'PRC', '250', fmt(-7), fmt(26), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-002', '', todayStr],
+      ['BAG-009', 'KTG-A003', 'A', 'Positif (+)', 'WB', '350', fmt(-7), fmt(26), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-002', '', todayStr],
+      ['BAG-010', 'KTG-A004', 'A', 'Positif (+)', 'TC', '60', fmt(-2), fmt(3), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-002', '', todayStr],
+      ['BAG-011', 'KTG-B001', 'B', 'Positif (+)', 'PRC', '250', fmt(-14), fmt(19), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-002', '', todayStr],
+      ['BAG-012', 'KTG-B002', 'B', 'Positif (+)', 'WB', '350', fmt(-14), fmt(19), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-002', '', todayStr],
+      ['BAG-013', 'KTG-B003', 'B', 'Positif (+)', 'FFP', '200', fmt(-14), fmt(210), 'UTD PMI Kabupaten Karawang', 'Tersedia', 'RST-002', '', todayStr],
+      ['BAG-014', 'KTG-AB01', 'AB', 'Positif (+)', 'PRC', '250', fmt(-8), fmt(25), 'UTD PMI Kabupaten Bekasi', 'Tersedia', 'RST-002', '', todayStr],
+      ['BAG-015', 'KTG-AB02', 'AB', 'Positif (+)', 'TC', '60', fmt(-1), fmt(4), 'UTD PMI Kabupaten Bekasi', 'Tersedia', 'RST-002', '', todayStr]
+    ];
+    stokSheet.getRange(2, 1, initialBags.length, 13).setValues(initialBags);
+  }
+
+  // 9. Seed Permintaan Darah
+  const reqSheet = ss.getSheetByName('Permintaan_Darah');
+  if (reqSheet.getLastRow() === 1) {
+    reqSheet.getRange(2, 1, 3, 18).setValues([
+      ['PRM-001', todayStr, 'RM-2026-00142', 'Ny. Ratna Sari Dewi', 'O', 'Positif (+)', 'PRC', 1, 'Ruang PONEK / VK Bersalin', 'dr. Yandi Jayaprana, Sp.OG', 'Perdarahan Post Partum (HPP) ec Atonia Uteri', 'Hb 6.8 g/dL, Syok Hipovolemik', '6.8', 'Rina Kartika, A.Md.AK', 'Mayor (-) Minor (-) Auto Control (-) -> Kompatibel', 'KTG-O006', 'Terpenuhi', nowStr],
+      ['PRM-002', todayStr, 'RM-2026-00189', 'Tn. Suhendar Atmaja', 'A', 'Positif (+)', 'PRC', 2, 'Instalasi Gawat Darurat (IGD)', 'dr. Endang Elisawaty, Sp.S', 'Anemia Gravis ec Melena / Perdarahan Saluran Cerna', 'Anemia Gravis Hb 5.4 g/dL', '5.4', 'Bagus Pratama, A.Md.Kes', 'Mayor (-) Minor (-) -> Kompatibel', '', 'Siap Diambil', ''],
+      ['PRM-003', todayStr, 'RM-2026-00205', 'Ny. Fitriani Kusuma', 'B', 'Positif (+)', 'PRC', 1, 'Instalasi Bedah Sentral (Kamar Operasi)', 'dr. Pasca Alfajra, Sp.OG', 'Kista Ovarium Permagna Pro Laparotomi', 'Persiapan Operasi Laparotomi', '9.2', 'Siti Nurhaliza, S.Tr.Kes', 'Sedang Proses Inkubasi', '', 'Pemeriksaan Crossmatch', '']
+    ]);
+  }
+
+  // 10. Seed Riwayat Login
+  const logSheet = ss.getSheetByName('Riwayat_Login');
+  if (logSheet.getLastRow() === 1) {
+    logSheet.getRange(2, 1, 1, 7).setValues([
+      ['LOG-0001', nowStr, 'SYSTEM', 'Sistem Otomatis BDRS', 'Administrator', 'Inisialisasi Database Awal (setupDatabase)', 'Berhasil']
+    ]);
+  }
+
+  // 11. Seed Master_Hak_Akses
+  const seededUsers = getSheetDataAsObjects('Users');
+  const defaultRbac = buildDefaultRbacMatrix(seededUsers);
+  syncMasterHakAksesSheet(defaultRbac, seededUsers);
+
+  // Normalisasi sel tanggal pada sheet yang sudah ada agar berformat teks dd/mm/yyyy
+  Object.keys(DB_SCHEMA).forEach(function(sheetName) {
+    const sheet = ss.getSheetByName(sheetName);
+    if (!sheet || sheet.getLastRow() <= 1) return;
+    const range = sheet.getDataRange();
+    const rawValues = range.getValues();
+    const dispValues = range.getDisplayValues();
+    const headers = dispValues[0];
+    let hasDateCol = false;
+    headers.forEach(function(h) { if (DATE_COLUMNS_SET[h]) hasDateCol = true; });
+    if (!hasDateCol) return;
+
+    const tz = Session.getScriptTimeZone() || 'Asia/Jakarta';
+    const updatedDisp = [];
+    for (let i = 1; i < dispValues.length; i++) {
+      const rowOut = [];
+      for (let j = 0; j < headers.length; j++) {
+        const h = headers[j];
+        if (DATE_COLUMNS_SET[h]) {
+          const rVal = rawValues[i][j];
+          if (Object.prototype.toString.call(rVal) === '[object Date]' && !isNaN(rVal.getTime())) {
+            rowOut.push(Utilities.formatDate(rVal, tz, TIME_COLUMNS_SET[h] ? 'dd/MM/yyyy HH:mm:ss' : 'dd/MM/yyyy'));
+          } else {
+            rowOut.push(formatDateDDMMYYYY(dispValues[i][j], TIME_COLUMNS_SET[h]));
+          }
+        } else {
+          rowOut.push(dispValues[i][j]);
+        }
+      }
+      updatedDisp.push(rowOut);
+    }
+    if (updatedDisp.length > 0) {
+      const bodyRange = sheet.getRange(2, 1, updatedDisp.length, headers.length);
+      bodyRange.setNumberFormat('@');
+      bodyRange.setValues(updatedDisp);
+    }
+  });
+
+  return { status: 'success', message: 'Database SIM-BDRS berhasil diinisialisasi & seluruh tanggal distandarisasi ke dd/mm/yyyy.' };
+}
+
+/**
+ * Helper Konversi Sheet menjadi Array of Objects (Anti-Bug Format US mm/dd/yyyy)
+ */
+function getSheetDataAsObjects(sheetName) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+  const range = sheet.getDataRange();
+  const rawValues = range.getValues();
+  const dispValues = range.getDisplayValues();
+  const headers = dispValues[0];
+  const tz = Session.getScriptTimeZone() || 'Asia/Jakarta';
+  const result = [];
+  for (let i = 1; i < dispValues.length; i++) {
+    const dispRow = dispValues[i];
+    const rawRow = rawValues[i];
+    if (dispRow.join('').trim() === '') continue;
+    const obj = {};
+    for (let j = 0; j < headers.length; j++) {
+      const h = headers[j];
+      if (DATE_COLUMNS_SET[h]) {
+        const rawCell = rawRow[j];
+        if (Object.prototype.toString.call(rawCell) === '[object Date]' && !isNaN(rawCell.getTime())) {
+          const pattern = TIME_COLUMNS_SET[h] ? 'dd/MM/yyyy HH:mm:ss' : 'dd/MM/yyyy';
+          obj[h] = Utilities.formatDate(rawCell, tz, pattern);
+        } else {
+          obj[h] = formatDateDDMMYYYY(dispRow[j], TIME_COLUMNS_SET[h]);
+        }
+      } else {
+        obj[h] = dispRow[j];
+      }
+    }
+    result.push(obj);
+  }
+  return result;
+}
+
+/**
+ * Helper Generate ID Unik Berprefiks
+ */
+function generateId(prefix) {
+  const rnd = Math.floor(1000 + Math.random() * 9000);
+  const ts = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'ddHHmm');
+  return prefix + '-' + ts + rnd;
+}
+
+/**
+ * Pencatatan Audit Log & Riwayat Login
+ */
+function logActivity(username, namaLengkap, role, aktivitas, status) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName('Riwayat_Login');
+  if (!sheet) {
+    setupDatabase();
+    sheet = ss.getSheetByName('Riwayat_Login');
+  }
+  const nowStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm:ss');
+  appendRowAsText(sheet, [
+    generateId('LOG'),
+    nowStr,
+    username || 'guest',
+    namaLengkap || '-',
+    role || '-',
+    aktivitas || '-',
+    status || 'Berhasil'
+  ]);
+}
+
+/**
+ * Autentikasi Login Multi-Role
+ */
+function loginUser(username, password) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss.getSheetByName('Users')) {
+    setupDatabase();
+  }
+  const sheet = ss.getSheetByName('Users');
+  const data = sheet.getDataRange().getDisplayValues();
+  const nowStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm:ss');
+
+  for (let i = 1; i < data.length; i++) {
+    const row = data[i];
+    if (String(row[1]).toLowerCase() === String(username).trim().toLowerCase() && String(row[2]) === String(password)) {
+      if (row[5] !== 'Aktif') {
+        logActivity(username, row[3], row[4], 'Percobaan Login Akun Nonaktif', 'Ditolak');
+        return { success: false, message: 'Akun Anda sedang dinonaktifkan oleh Administrator.' };
+      }
+      sheet.getRange(i + 1, 7).setValue(nowStr);
+      const userSession = {
+        id_user: row[0],
+        username: row[1],
+        nama_lengkap: row[3],
+        role: row[4],
+        login_time: nowStr
+      };
+      logActivity(userSession.username, userSession.nama_lengkap, userSession.role, 'Login ke Sistem Aplikasi BDRS', 'Berhasil');
+      const appData = getAppBootstrapData();
+      return {
+        success: true,
+        user: userSession,
+        appData: appData
+      };
+    }
+  }
+  logActivity(username, 'Tidak Dikenal', '-', 'Gagal Login (Username/Password Salah)', 'Gagal');
+  return { success: false, message: 'Username atau Password yang Anda masukkan salah.' };
+}
+
+/**
+ * Mengambil Seluruh Data Aplikasi & Analitik Dashboard Real-Time
+ */
+function getAppBootstrapData(filterOptions) {
+  const usersRaw = getSheetDataAsObjects('Users');
+  const users = usersRaw.map(function(u) {
+    return {
+      ID_User: u.ID_User,
+      Username: u.Username,
+      Password: u.Password,
+      Nama_Lengkap: u.Nama_Lengkap,
+      Role: u.Role,
+      Status: u.Status,
+      Terakhir_Login: u.Terakhir_Login
+    };
+  });
+
+  const pasien = getSheetDataAsObjects('Master_Pasien');
+  const petugas = getSheetDataAsObjects('Master_Petugas');
+  const utd = getSheetDataAsObjects('Master_UTD');
+  const dokterRuangan = getSheetDataAsObjects('Master_Dokter_Ruangan');
+  const komponen = getSheetDataAsObjects('Master_Komponen');
+  const stokKantong = getSheetDataAsObjects('Stok_Kantong');
+  const permintaan = getSheetDataAsObjects('Permintaan_Darah');
+  const restok = getSheetDataAsObjects('Restok_Darah');
+  const pengaturanArr = getSheetDataAsObjects('Pengaturan');
+  const riwayatLogin = getSheetDataAsObjects('Riwayat_Login').reverse();
+
+  const pengaturan = {};
+  pengaturanArr.forEach(function(item) {
+    pengaturan[item.Key] = item.Value;
+  });
+
+  if (!pengaturan['HARGA_KANTONG_DEFAULT']) pengaturan['HARGA_KANTONG_DEFAULT'] = '490000';
+  if (!pengaturan['TARIF_PENDAPATAN_DEFAULT']) pengaturan['TARIF_PENDAPATAN_DEFAULT'] = '0';
+
+  let strukturHargaMap = {};
+  if (pengaturan['STRUKTUR_HARGA_JSON']) {
+    try {
+      strukturHargaMap = JSON.parse(pengaturan['STRUKTUR_HARGA_JSON']) || {};
+    } catch (e) {}
+  }
+
+  const defaultHargaPmi = parseCleanRupiahStr(pengaturan['HARGA_KANTONG_DEFAULT'], '490000');
+  const defaultTarifRs = parseCleanRupiahStr(pengaturan['TARIF_PENDAPATAN_DEFAULT'], '0');
+
+  komponen.forEach(function(k) {
+    const code = String(k.Kode_Komponen || '').trim().toUpperCase();
+    const fromJson = strukturHargaMap[code] || {};
+    const jsonPmi = fromJson.Harga_Pengeluaran_PMI !== undefined ? fromJson.Harga_Pengeluaran_PMI : fromJson.hargaPmi;
+    const jsonRs = fromJson.Tarif_Pendapatan_RS !== undefined ? fromJson.Tarif_Pendapatan_RS : fromJson.tarifRs;
+    const rawPmi = (k.Harga_Pengeluaran_PMI !== undefined && String(k.Harga_Pengeluaran_PMI).trim() !== '')
+      ? k.Harga_Pengeluaran_PMI
+      : (jsonPmi !== undefined ? jsonPmi : defaultHargaPmi);
+    const rawRs = (k.Tarif_Pendapatan_RS !== undefined && String(k.Tarif_Pendapatan_RS).trim() !== '')
+      ? k.Tarif_Pendapatan_RS
+      : (jsonRs !== undefined ? jsonRs : defaultTarifRs);
+    k.Harga_Pengeluaran_PMI = parseCleanRupiahStr(rawPmi, defaultHargaPmi);
+    k.Tarif_Pendapatan_RS = parseCleanRupiahStr(rawRs, defaultTarifRs);
+  });
+
+  // Muat atau inisialisasi Matriks Hak Akses (RBAC)
+  let hakAkses = buildDefaultRbacMatrix(users);
+  if (pengaturan['RBAC_MATRIX_JSON']) {
+    try {
+      const parsed = JSON.parse(pengaturan['RBAC_MATRIX_JSON']);
+      if (parsed && parsed.roleMatrix) {
+        RBAC_ROLES.forEach(function(r) {
+          if (!parsed.roleMatrix[r]) parsed.roleMatrix[r] = hakAkses.roleMatrix[r];
+        });
+        hakAkses.roleMatrix = parsed.roleMatrix;
+      }
+      if (parsed && parsed.userMatrix) {
+        users.forEach(function(u) {
+          const r = hakAkses.roleMatrix[u.Role] ? u.Role : 'Petugas BDRS';
+          if (!parsed.userMatrix[u.ID_User]) {
+            parsed.userMatrix[u.ID_User] = Object.assign({}, hakAkses.roleMatrix[r]);
+          }
+        });
+        hakAkses.userMatrix = parsed.userMatrix;
+      }
+    } catch (e) {}
+  }
+  const ssActive = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ssActive.getSheetByName('Master_Hak_Akses')) {
+    try {
+      syncMasterHakAksesSheet(hakAkses, users);
+    } catch (e) {}
+  }
+
+  // Kalkulasi Analitik Dashboard
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const byGroupRhesus = {
+    'A+': 0, 'A-': 0,
+    'B+': 0, 'B-': 0,
+    'AB+': 0, 'AB-': 0,
+    'O+': 0, 'O-': 0
+  };
+  const byGroupTotal = { 'A': 0, 'B': 0, 'AB': 0, 'O': 0 };
+  const byComponent = { 'WB': 0, 'PRC': 0, 'TC': 0, 'FFP': 0 };
+  const nearExpiryList = [];
+  let totalTersedia = 0;
+
+  stokKantong.forEach(function(bag) {
+    const expDate = parseDateFlexible(bag.Tgl_Kadaluarsa);
+    const diffDays = expDate ? Math.ceil((expDate.getTime() - today.getTime()) / 86400000) : 999;
+    bag.Sisa_Hari = diffDays;
+
+    if (bag.Status_Kantong === 'Tersedia') {
+      if (diffDays >= 0) {
+        totalTersedia++;
+        const rhSymbol = String(bag.Rhesus).indexOf('-') !== -1 ? '-' : '+';
+        const keyGR = bag.Gol_Darah + rhSymbol;
+        if (byGroupRhesus.hasOwnProperty(keyGR)) byGroupRhesus[keyGR]++;
+        if (byGroupTotal.hasOwnProperty(bag.Gol_Darah)) byGroupTotal[bag.Gol_Darah]++;
+        if (byComponent.hasOwnProperty(bag.Komponen)) {
+          byComponent[bag.Komponen]++;
+        } else {
+          byComponent[bag.Komponen] = (byComponent[bag.Komponen] || 0) + 1;
+        }
+      }
+      if (diffDays <= 7) {
+        nearExpiryList.push(bag);
+      }
+    }
+  });
+
+  nearExpiryList.sort(function(a, b) {
+    return a.Sisa_Hari - b.Sisa_Hari;
+  });
+
+  const minThreshold = {
+    'A': parseInt(pengaturan['MIN_STOK_A'] || '8', 10),
+    'B': parseInt(pengaturan['MIN_STOK_B'] || '8', 10),
+    'AB': parseInt(pengaturan['MIN_STOK_AB'] || '5', 10),
+    'O': parseInt(pengaturan['MIN_STOK_O'] || '12', 10)
+  };
+
+  const lowStockAlerts = [];
+  ['A', 'B', 'AB', 'O'].forEach(function(gol) {
+    const stokSaatIni = byGroupTotal[gol] || 0;
+    const batasMin = minThreshold[gol] || 5;
+    let statusLevel = 'Aman';
+    if (stokSaatIni <= batasMin) {
+      statusLevel = stokSaatIni === 0 ? 'Kritis (Habis)' : 'Di Bawah Minimum';
+    } else if (stokSaatIni <= batasMin + 2) {
+      statusLevel = 'Mendekati Minimum';
+    }
+    if (statusLevel !== 'Aman') {
+      lowStockAlerts.push({
+        Gol_Darah: gol,
+        Stok_Tersedia: stokSaatIni,
+        Batas_Minimum: batasMin,
+        Defisit: Math.max(0, batasMin - stokSaatIni),
+        Status_Peringatan: statusLevel
+      });
+    }
+  });
+
+  // Statistik Aktivitas Permintaan Bulanan (12 Bulan)
+  const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const monthlyTotal = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const monthlyFulfilled = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+  permintaan.forEach(function(req) {
+    const reqDate = parseDateFlexible(req.Tgl_Permintaan);
+    if (reqDate) {
+      const mIdx = reqDate.getMonth();
+      if (mIdx >= 0 && mIdx < 12) {
+        monthlyTotal[mIdx] += parseInt(req.Jumlah_Kantong || '1', 10);
+        if (req.Status === 'Terpenuhi') {
+          monthlyFulfilled[mIdx] += parseInt(req.Jumlah_Kantong || '1', 10);
+        }
+      }
+    }
+  });
+
+  const rekapitulasiTransfusi = getRekapitulasiTransfusiByDateRange(filterOptions || {}, {
+    permintaan: permintaan,
+    pasien: pasien,
+    komponen: komponen,
+    pengaturan: pengaturan
+  });
+
+  return {
+    users: users,
+    pasien: pasien,
+    petugas: petugas,
+    utd: utd,
+    dokterRuangan: dokterRuangan,
+    komponen: komponen,
+    stokKantong: stokKantong,
+    permintaan: permintaan,
+    restok: restok,
+    pengaturan: pengaturan,
+    hakAkses: hakAkses,
+    riwayatLogin: riwayatLogin,
+    rekapitulasiTransfusi: rekapitulasiTransfusi,
+    dashboard: {
+      totalTersedia: totalTersedia,
+      totalPasien: pasien.length,
+      totalPermintaan: permintaan.length,
+      byGroupRhesus: byGroupRhesus,
+      byGroupTotal: byGroupTotal,
+      byComponent: byComponent,
+      minThreshold: minThreshold,
+      lowStockAlerts: lowStockAlerts,
+      nearExpiryList: nearExpiryList,
+      chartMonths: monthNames,
+      chartMonthlyTotal: monthlyTotal,
+      chartMonthlyFulfilled: monthlyFulfilled,
+      rekapitulasiTransfusi: rekapitulasiTransfusi
+    }
+  };
+}
+
+/**
+ * Fungsi CRUD Generik untuk Tabel Master, Petugas, Kantong, dan Users
+ */
+function saveGenericRecord(sheetName, recordData, userSession) {
+  assertWritePermission(userSession, sheetName === 'Users');
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet) throw new Error('Sheet ' + sheetName + ' tidak ditemukan.');
+
+  const headers = DB_SCHEMA[sheetName];
+  const idField = headers[0];
+  const prefixMap = {
+    Users: 'USR',
+    Master_Pasien: 'PAS',
+    Master_Petugas: 'PTG',
+    Master_UTD: 'UTD',
+    Master_Dokter_Ruangan: 'DR',
+    Master_Komponen: 'KMP',
+    Stok_Kantong: 'BAG'
+  };
+
+  const todayStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy');
+  const allValues = sheet.getDataRange().getDisplayValues();
+  let isUpdate = false;
+  let targetRowIndex = -1;
+
+  if (recordData[idField]) {
+    for (let i = 1; i < allValues.length; i++) {
+      if (String(allValues[i][0]) === String(recordData[idField])) {
+        isUpdate = true;
+        targetRowIndex = i + 1;
+        break;
+      }
+    }
+  } else {
+    recordData[idField] = generateId(prefixMap[sheetName] || 'REC');
+  }
+
+  if (sheetName === 'Master_Pasien') {
+    recordData.Tgl_Lahir = formatDateDDMMYYYY(recordData.Tgl_Lahir);
+    recordData.Tgl_Daftar = recordData.Tgl_Daftar ? formatDateDDMMYYYY(recordData.Tgl_Daftar) : todayStr;
+  }
+  if (sheetName === 'Stok_Kantong') {
+    recordData.Tgl_Sadap = formatDateDDMMYYYY(recordData.Tgl_Sadap);
+    recordData.Tgl_Kadaluarsa = formatDateDDMMYYYY(recordData.Tgl_Kadaluarsa);
+    recordData.Tgl_Update = todayStr;
+  }
+
+  if (sheetName === 'Master_Komponen') {
+    if (sheet.getLastColumn() < headers.length) {
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+      sheet.getRange(1, 1, 1, headers.length).setBackground('#0f172a').setFontColor('#ffffff').setFontWeight('bold');
+    }
+    recordData.Harga_Pengeluaran_PMI = String(parseInt(String(recordData.Harga_Pengeluaran_PMI !== undefined ? recordData.Harga_Pengeluaran_PMI : '490000').replace(/[^0-9]/g, '') || '490000', 10));
+    recordData.Tarif_Pendapatan_RS = String(parseInt(String(recordData.Tarif_Pendapatan_RS !== undefined ? recordData.Tarif_Pendapatan_RS : '0').replace(/[^0-9]/g, '') || '0', 10));
+  }
+
+  const rowValues = headers.map(function(h) {
+    const rawVal = recordData[h] !== undefined && recordData[h] !== null ? String(recordData[h]) : '';
+    return DATE_COLUMNS_SET[h] ? formatDateDDMMYYYY(rawVal) : rawVal;
+  });
+
+  if (isUpdate) {
+    writeRowAsText(sheet, targetRowIndex, rowValues);
+  } else {
+    appendRowAsText(sheet, rowValues);
+  }
+
+  if (userSession) {
+    logActivity(
+      userSession.username,
+      userSession.nama_lengkap,
+      userSession.role,
+      (isUpdate ? 'Memperbarui' : 'Menambahkan') + ' data pada ' + sheetName + ' (ID: ' + recordData[idField] + ')',
+      'Berhasil'
+    );
+  }
+
+  return {
+    success: true,
+    message: 'Data pada ' + sheetName + ' berhasil ' + (isUpdate ? 'diperbarui.' : 'disimpan.'),
+    appData: getAppBootstrapData()
+  };
+}
+
+/**
+ * Fungsi Hapus Data Generik Berdasarkan ID (Termasuk Rollback Kantong jika Permintaan Dihapus)
+ */
+function deleteGenericRecord(sheetName, idValue, userSession) {
+  assertWritePermission(userSession, sheetName === 'Users');
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet) throw new Error('Sheet ' + sheetName + ' tidak ditemukan.');
+
+  const todayStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy');
+  const allValues = sheet.getDataRange().getDisplayValues();
+  for (let i = 1; i < allValues.length; i++) {
+    if (String(allValues[i][0]) === String(idValue)) {
+      // Jika menghapus Permintaan_Darah yang memiliki alokasi kantong, kembalikan status kantong ke Tersedia
+      if (sheetName === 'Permintaan_Darah') {
+        const prevBagsRaw = String(allValues[i][15] || '');
+        const prevBagSet = {};
+        prevBagsRaw.split(',').forEach(function(b) {
+          const clean = String(b || '').trim().toUpperCase();
+          if (clean) prevBagSet[clean] = true;
+        });
+
+        const stokSheet = ss.getSheetByName('Stok_Kantong');
+        if (stokSheet) {
+          const stokValues = stokSheet.getDataRange().getDisplayValues();
+          for (let s = 1; s < stokValues.length; s++) {
+            const bagNoUpper = String(stokValues[s][1] || '').trim().toUpperCase();
+            const linkedReqId = String(stokValues[s][11] || '').trim();
+            if (linkedReqId === String(idValue) || (prevBagSet[bagNoUpper] && (!linkedReqId || linkedReqId === String(idValue)))) {
+              stokSheet.getRange(s + 1, 10).setValue('Tersedia');
+              stokSheet.getRange(s + 1, 12).setValue('');
+              const updCell = stokSheet.getRange(s + 1, 13);
+              updCell.setNumberFormat('@');
+              updCell.setValue(todayStr);
+            }
+          }
+        }
+      }
+
+      sheet.deleteRow(i + 1);
+      if (userSession) {
+        logActivity(
+          userSession.username,
+          userSession.nama_lengkap,
+          userSession.role,
+          'Menghapus data pada ' + sheetName + ' (ID: ' + idValue + ')',
+          'Berhasil'
+        );
+      }
+      return {
+        success: true,
+        message: 'Data dengan ID ' + idValue + ' berhasil dihapus.',
+        appData: getAppBootstrapData()
+      };
+    }
+  }
+  throw new Error('Data dengan ID ' + idValue + ' tidak ditemukan.');
+}
+
+/**
+ * Simpan & Proses Permintaan Darah:
+ * - Mendukung Pemilihan Nomor Kantong Manual oleh Petugas Lab (Dropdown / Ceklis) -> Langsung Potong Stok Otomatis
+ * - Mendukung Pemilihan Otomatis Berbasis Algoritma FEFO (First Expired First Out)
+ * - Mendukung Auto-Rollback / Restok Kembali ke 'Tersedia' jika Dibatalkan atau Nomor Kantong Diganti
+ */
+function savePermintaanDarah(form, userSession) {
+  assertWritePermission(userSession, false);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const reqSheet = ss.getSheetByName('Permintaan_Darah');
+  const stokSheet = ss.getSheetByName('Stok_Kantong');
+  const nowStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm:ss');
+  const todayStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy');
+  const todayDate = new Date();
+  todayDate.setHours(0, 0, 0, 0);
+
+  const reqData = reqSheet.getDataRange().getDisplayValues();
+  let isUpdate = false;
+  let rowIndex = -1;
+  let existingRow = null;
+
+  if (form.ID_Permintaan) {
+    for (let i = 1; i < reqData.length; i++) {
+      if (String(reqData[i][0]) === String(form.ID_Permintaan)) {
+        isUpdate = true;
+        rowIndex = i + 1;
+        existingRow = reqData[i];
+        break;
+      }
+    }
+  } else {
+    form.ID_Permintaan = generateId('PRM');
+  }
+
+  const prevStatus = existingRow ? existingRow[16] : '';
+  const prevBagsRaw = existingRow ? String(existingRow[15] || '') : '';
+  const prevBagSet = {};
+  prevBagsRaw.split(',').forEach(function(b) {
+    const clean = String(b || '').trim().toUpperCase();
+    if (clean) prevBagSet[clean] = true;
+  });
+
+  let tglSelesai = existingRow ? existingRow[17] : '';
+  const stokRange = stokSheet.getDataRange();
+  const stokData = stokRange.getDisplayValues();
+  const stokRaw = stokRange.getValues();
+
+  // TAHAP 1: Bebaskan / Rollback dulu kantong lama yang sebelumnya terikat ke ID_Permintaan ini
+  // agar jika status diubah ke Dibatalkan atau nomor kantong diganti, stok lama otomatis kembali 'Tersedia'
+  for (let s = 1; s < stokData.length; s++) {
+    const bagNoUpper = String(stokData[s][1] || '').trim().toUpperCase();
+    const linkedReqId = String(stokData[s][11] || '').trim();
+    if (linkedReqId === String(form.ID_Permintaan) || (isUpdate && prevBagSet[bagNoUpper] && (!linkedReqId || linkedReqId === String(form.ID_Permintaan)))) {
+      stokSheet.getRange(s + 1, 10).setValue('Tersedia');
+      stokSheet.getRange(s + 1, 12).setValue('');
+      const updCell = stokSheet.getRange(s + 1, 13);
+      updCell.setNumberFormat('@');
+      updCell.setValue(todayStr);
+      // Perbarui array lokal stokData agar konsisten untuk pengecekan Tahap 2
+      stokData[s][9] = 'Tersedia';
+      stokData[s][11] = '';
+    }
+  }
+
+  // Daftar kantong yang dipilih/diketik manual oleh petugas lab pada form
+  const manualBagList = String(form.Kantong_Diberikan || '')
+    .split(',')
+    .map(function(s) { return s.trim(); })
+    .filter(Boolean);
+
+  let assignedBagNumbers = '';
+  let allocationModeMsg = '';
+
+  if (form.Status === 'Dibatalkan') {
+    // Jika dibatalkan, seluruh kantong yang tadinya terpakai sudah dikembalikan ke 'Tersedia' pada Tahap 1
+    assignedBagNumbers = '';
+    tglSelesai = '';
+    allocationModeMsg = 'Permintaan Dibatalkan. Kantong darah yang sebelumnya dialokasikan telah dikembalikan otomatis ke Stok Tersedia.';
+  } else if (manualBagList.length > 0) {
+    // TAHAP 2A: Petugas Lab memilih nomor kantong secara spesifik dari dropdown / ceklis
+    const allocatedNoList = [];
+    manualBagList.forEach(function(reqBagNo) {
+      const targetUpper = reqBagNo.toUpperCase();
+      let foundIdx = -1;
+      for (let s = 1; s < stokData.length; s++) {
+        if (String(stokData[s][1] || '').trim().toUpperCase() === targetUpper) {
+          foundIdx = s;
+          break;
+        }
+      }
+      if (foundIdx === -1) {
+        throw new Error('Nomor kantong "' + reqBagNo + '" tidak ditemukan di dalam database Stok Kantong Darah.');
+      }
+      const stKantong = String(stokData[foundIdx][9] || '').trim();
+      const otherReq = String(stokData[foundIdx][11] || '').trim();
+      if (stKantong !== 'Tersedia' && stKantong !== 'Kadaluarsa' && otherReq !== String(form.ID_Permintaan)) {
+        throw new Error('Kantong darah "' + reqBagNo + '" tidak dapat dipilih karena sedang berstatus "' + stKantong + '"' + (otherReq ? ' (Permintaan: ' + otherReq + ')' : '') + '.');
+      }
+
+      // Potong stok otomatis untuk kantong yang dipilih petugas
+      stokSheet.getRange(foundIdx + 1, 10).setValue('Terpakai');
+      stokSheet.getRange(foundIdx + 1, 12).setValue(form.ID_Permintaan);
+      const updCell = stokSheet.getRange(foundIdx + 1, 13);
+      updCell.setNumberFormat('@');
+      updCell.setValue(todayStr);
+
+      stokData[foundIdx][9] = 'Terpakai';
+      stokData[foundIdx][11] = form.ID_Permintaan;
+      allocatedNoList.push(stokData[foundIdx][1]);
+    });
+
+    assignedBagNumbers = allocatedNoList.join(', ');
+    if (form.Status === 'Terpenuhi') {
+      tglSelesai = tglSelesai || nowStr;
+    }
+    allocationModeMsg = 'Kantong darah pilihan petugas (' + assignedBagNumbers + ') berhasil dialokasikan & otomatis memotong Stok Kantong Darah!';
+  } else if (form.Status === 'Terpenuhi') {
+    // TAHAP 2B: Petugas mengubah status ke 'Terpenuhi' tanpa memilih kantong manual -> Jalankan Algoritma FEFO Otomatis
+    const jumlahButuh = parseInt(form.Jumlah_Kantong || '1', 10);
+    const candidateBags = [];
+
+    for (let s = 1; s < stokData.length; s++) {
+      const sRow = stokData[s];
+      const sRawRow = stokRaw[s];
+      const statusKantong = sRow[9];
+      const gol = sRow[2];
+      const rhesus = sRow[3];
+      const komp = sRow[4];
+      const rawExpCell = sRawRow[7];
+      const tglExpVal = (Object.prototype.toString.call(rawExpCell) === '[object Date]' && !isNaN(rawExpCell.getTime())) ? rawExpCell : sRow[7];
+      const expDate = parseDateFlexible(tglExpVal);
+
+      if (
+        statusKantong === 'Tersedia' &&
+        gol === form.Gol_Darah &&
+        rhesus === form.Rhesus &&
+        komp === form.Komponen &&
+        expDate &&
+        expDate.getTime() >= todayDate.getTime()
+      ) {
+        candidateBags.push({
+          sheetRow: s + 1,
+          idKantong: sRow[0],
+          noKantong: sRow[1],
+          expTime: expDate.getTime(),
+          expStr: formatDateDDMMYYYY(tglExpVal)
+        });
+      }
+    }
+
+    // Urutkan berdasarkan Tanggal Kadaluarsa Terdekat (FEFO: First Expired First Out)
+    candidateBags.sort(function(a, b) {
+      return a.expTime - b.expTime;
+    });
+
+    if (candidateBags.length < jumlahButuh) {
+      throw new Error(
+        'Stok darah kompatibel (' + form.Gol_Darah + ' ' + form.Rhesus + ' - ' + form.Komponen + ') yang belum kadaluarsa tidak mencukupi! Tersedia: ' +
+        candidateBags.length + ' kantong, Dibutuhkan: ' + jumlahButuh + ' kantong.'
+      );
+    }
+
+    const chosenBags = candidateBags.slice(0, jumlahButuh);
+    const chosenNoList = [];
+
+    chosenBags.forEach(function(item) {
+      stokSheet.getRange(item.sheetRow, 10).setValue('Terpakai');
+      stokSheet.getRange(item.sheetRow, 12).setValue(form.ID_Permintaan);
+      const updCell = stokSheet.getRange(item.sheetRow, 13);
+      updCell.setNumberFormat('@');
+      updCell.setValue(todayStr);
+      chosenNoList.push(item.noKantong);
+    });
+
+    assignedBagNumbers = chosenNoList.join(', ');
+    tglSelesai = nowStr;
+    allocationModeMsg = 'Permintaan Darah Terpenuhi! Stok dipotong otomatis dengan metode FEFO untuk kantong: ' + assignedBagNumbers;
+  }
+
+  const rowValues = [
+    form.ID_Permintaan,
+    form.Tgl_Permintaan ? formatDateDDMMYYYY(form.Tgl_Permintaan) : todayStr,
+    form.No_RM || '',
+    form.Nama_Pasien || '',
+    form.Gol_Darah || 'O',
+    form.Rhesus || 'Positif (+)',
+    form.Komponen || 'PRC',
+    String(form.Jumlah_Kantong || '1'),
+    form.Ruangan || '',
+    form.Dokter_Pengirim || '',
+    form.Diagnosa || '',
+    form.Indikasi_Transfusi || '',
+    String(form.Hb_Pasien || ''),
+    form.Petugas_Pemeriksa || '',
+    form.Hasil_Crossmatch || 'Menunggu Pemeriksaan',
+    assignedBagNumbers,
+    form.Status || 'Menunggu',
+    tglSelesai
+  ];
+
+  if (isUpdate) {
+    writeRowAsText(reqSheet, rowIndex, rowValues);
+  } else {
+    appendRowAsText(reqSheet, rowValues);
+  }
+
+  if (userSession) {
+    logActivity(
+      userSession.username,
+      userSession.nama_lengkap,
+      userSession.role,
+      (isUpdate ? 'Update status permintaan darah ' : 'Input permintaan darah baru ') +
+        form.ID_Permintaan + ' (' + form.Nama_Pasien + ') -> Status: ' + form.Status +
+        (assignedBagNumbers ? ' [Kantong: ' + assignedBagNumbers + ']' : ''),
+      'Berhasil'
+    );
+  }
+
+  return {
+    success: true,
+    message: allocationModeMsg || 'Data Permintaan Darah berhasil disimpan.',
+    appData: getAppBootstrapData()
+  };
+}
+
+/**
+ * Simpan Restok Darah dari UTD PMI & Generate Kantong Darah Otomatis ke Stok_Kantong
+ */
+function saveRestokDarah(form, userSession) {
+  assertWritePermission(userSession, false);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const restokSheet = ss.getSheetByName('Restok_Darah');
+  const stokSheet = ss.getSheetByName('Stok_Kantong');
+  const todayStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy');
+
+  const idRestok = generateId('RST');
+  const jumlah = parseInt(form.Jumlah_Kantong || '1', 10);
+  const rawBagInput = String(form.Daftar_No_Kantong || '').trim();
+  let bagNumbers = [];
+
+  if (rawBagInput !== '') {
+    bagNumbers = rawBagInput.split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+  }
+
+  while (bagNumbers.length < jumlah) {
+    const seq = bagNumbers.length + 1;
+    const autoNo = 'KTG-' + form.Gol_Darah + form.Komponen + '-' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'ddMM') + '-' + ('0' + seq).slice(-2) + Math.floor(10 + Math.random() * 89);
+    bagNumbers.push(autoNo);
+  }
+
+  const volumeDefault = form.Komponen === 'WB' ? '350' : (form.Komponen === 'TC' ? '60' : (form.Komponen === 'FFP' ? '200' : '250'));
+  const tglRestokFormatted = form.Tgl_Restok ? formatDateDDMMYYYY(form.Tgl_Restok) : todayStr;
+  const tglSadapFormatted = form.Tgl_Sadap ? formatDateDDMMYYYY(form.Tgl_Sadap) : todayStr;
+  const tglExpFormatted = formatDateDDMMYYYY(form.Tgl_Kadaluarsa);
+
+  bagNumbers.forEach(function(noKantong) {
+    appendRowAsText(stokSheet, [
+      generateId('BAG'),
+      noKantong,
+      form.Gol_Darah,
+      form.Rhesus,
+      form.Komponen,
+      form.Volume_ML || volumeDefault,
+      tglSadapFormatted,
+      tglExpFormatted,
+      form.Nama_UTD,
+      'Tersedia',
+      idRestok,
+      '',
+      todayStr
+    ]);
+  });
+
+  appendRowAsText(restokSheet, [
+    idRestok,
+    tglRestokFormatted,
+    form.Nama_UTD,
+    form.No_Berita_Acara || '-',
+    form.Gol_Darah,
+    form.Rhesus,
+    form.Komponen,
+    String(bagNumbers.length),
+    bagNumbers.join(', '),
+    tglSadapFormatted,
+    tglExpFormatted,
+    form.Petugas_Penerima || (userSession ? userSession.nama_lengkap : '-'),
+    form.Keterangan || 'Droping UTD PMI'
+  ]);
+
+  if (userSession) {
+    logActivity(
+      userSession.username,
+      userSession.nama_lengkap,
+      userSession.role,
+      'Restok Darah Masuk (' + idRestok + ') dari ' + form.Nama_UTD + ': ' + bagNumbers.length + ' kantong ' + form.Gol_Darah + ' ' + form.Rhesus + ' (' + form.Komponen + ')',
+      'Berhasil'
+    );
+  }
+
+  const updatedData = getAppBootstrapData();
+  return {
+    success: true,
+    message: 'Restok berhasil! ' + bagNumbers.length + ' kantong darah baru otomatis ditambahkan ke Stok Real-Time.',
+    lowStockAlerts: updatedData.dashboard.lowStockAlerts,
+    appData: updatedData
+  };
+}
+
+/**
+ * Simpan Pengaturan Aplikasi & Ambang Batas Minimum Stok Darah
+ */
+function savePengaturanAplikasi(settingsObj, userSession) {
+  assertWritePermission(userSession, true);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName('Pengaturan');
+  const data = sheet.getDataRange().getDisplayValues();
+
+  Object.keys(settingsObj).forEach(function(key) {
+    let found = false;
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] === key) {
+        sheet.getRange(i + 1, 2).setValue(String(settingsObj[key]));
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      sheet.appendRow([key, String(settingsObj[key]), 'Pengaturan Sistem']);
+    }
+  });
+
+  if (userSession) {
+    logActivity(
+      userSession.username,
+      userSession.nama_lengkap,
+      userSession.role,
+      'Memperbarui Pengaturan Aplikasi & Ambang Batas Stok Minimum BDRS',
+      'Berhasil'
+    );
+  }
+
+  return {
+    success: true,
+    message: 'Pengaturan aplikasi dan batas minimum stok berhasil disimpan.',
+    appData: getAppBootstrapData()
+  };
+}
+
+/**
+ * Simpan Struktur Harga Satuan Kantong Darah (Pengeluaran UTD PMI & Tarif Pendapatan Pelayanan RS)
+ * Dapat dikelola langsung oleh Petugas / Koordinator / Admin dari Menu Data Master BDRS
+ */
+function parseCleanRupiahStr(val, fallbackStr) {
+  if (val === undefined || val === null) return String(fallbackStr);
+  const cleaned = String(val).replace(/[^0-9]/g, '');
+  if (cleaned === '') return String(fallbackStr);
+  return String(parseInt(cleaned, 10));
+}
+
+function saveStrukturHargaBdrs(hargaPayload, userSession) {
+  assertWritePermission(userSession, false);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const kompSheet = ss.getSheetByName('Master_Komponen');
+  const setSheet = ss.getSheetByName('Pengaturan');
+  const headers = DB_SCHEMA.Master_Komponen;
+
+  if (kompSheet.getLastColumn() < headers.length) {
+    kompSheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    kompSheet.getRange(1, 1, 1, headers.length).setBackground('#0f172a').setFontColor('#ffffff').setFontWeight('bold');
+  }
+
+  let defaultHargaPmi = parseCleanRupiahStr(hargaPayload.hargaDefaultPmi, '490000');
+  let defaultTarifRs = parseCleanRupiahStr(hargaPayload.tarifDefaultRs, '0');
+  const rawItems = Array.isArray(hargaPayload.komponenHarga)
+    ? hargaPayload.komponenHarga
+    : (Array.isArray(hargaPayload.items) ? hargaPayload.items : []);
+
+  const itemsMap = {};
+  const pmiValuesList = [];
+  const rsValuesList = [];
+
+  rawItems.forEach(function(it) {
+    const code = String(it.Kode_Komponen || '').trim().toUpperCase();
+    if (code) {
+      const hPmi = parseCleanRupiahStr(it.Harga_Pengeluaran_PMI, defaultHargaPmi);
+      const tRs = parseCleanRupiahStr(it.Tarif_Pendapatan_RS, defaultTarifRs);
+      itemsMap[code] = {
+        Harga_Pengeluaran_PMI: hPmi,
+        Tarif_Pendapatan_RS: tRs,
+        hargaPmi: parseInt(hPmi, 10) || 0,
+        tarifRs: parseInt(tRs, 10) || 0
+      };
+      pmiValuesList.push(hPmi);
+      rsValuesList.push(tRs);
+    }
+  });
+
+  // Jika petugas mengubah seluruh baris komponen ke nilai yang sama (misal semua diisi Rp 0),
+  // sinkronkan otomatis nilai default standar agar tidak tertinggal angka lama
+  if (pmiValuesList.length > 0 && pmiValuesList.every(function(v) { return v === pmiValuesList[0]; })) {
+    defaultHargaPmi = pmiValuesList[0];
+  }
+  if (rsValuesList.length > 0 && rsValuesList.every(function(v) { return v === rsValuesList[0]; })) {
+    defaultTarifRs = rsValuesList[0];
+  }
+
+  // 1. Update kolom Harga_Pengeluaran_PMI & Tarif_Pendapatan_RS di Sheet Master_Komponen
+  const kompData = kompSheet.getDataRange().getDisplayValues();
+  for (let i = 1; i < kompData.length; i++) {
+    const code = String(kompData[i][1] || '').trim().toUpperCase();
+    const cfg = itemsMap[code] || { Harga_Pengeluaran_PMI: defaultHargaPmi, Tarif_Pendapatan_RS: defaultTarifRs };
+    const updatedRow = [
+      kompData[i][0],
+      kompData[i][1],
+      kompData[i][2],
+      kompData[i][3],
+      kompData[i][4],
+      kompData[i][5],
+      cfg.Harga_Pengeluaran_PMI,
+      cfg.Tarif_Pendapatan_RS
+    ];
+    writeRowAsText(kompSheet, i + 1, updatedRow);
+  }
+
+  // 2. Simpan juga ke Sheet Pengaturan agar sinkron di seluruh laporan & grafik
+  const setToUpsert = {
+    HARGA_KANTONG_DEFAULT: defaultHargaPmi,
+    TARIF_PENDAPATAN_DEFAULT: defaultTarifRs,
+    STRUKTUR_HARGA_JSON: JSON.stringify(itemsMap)
+  };
+  const setData = setSheet.getDataRange().getDisplayValues();
+  Object.keys(setToUpsert).forEach(function(k) {
+    let found = false;
+    for (let i = 1; i < setData.length; i++) {
+      if (setData[i][0] === k) {
+        setSheet.getRange(i + 1, 2).setValue(String(setToUpsert[k]));
+        found = true;
+        break;
+      }
+    }
+    if (!found) {
+      appendRowAsText(setSheet, [k, String(setToUpsert[k]), 'Konfigurasi Struktur Harga & Tarif Kantong Darah BDRS']);
+    }
+  });
+
+  if (userSession) {
+    logActivity(
+      userSession.username,
+      userSession.nama_lengkap,
+      userSession.role,
+      'Memperbarui Struktur Harga Satuan Kantong Darah di Data Master (Default Pengeluaran: Rp ' + defaultHargaPmi + ', Tarif Pendapatan: Rp ' + defaultTarifRs + ')',
+      'Berhasil'
+    );
+  }
+
+  return {
+    success: true,
+    message: 'Struktur Harga Satuan Kantong Darah berhasil disimpan ke Master_Komponen & Pengaturan Spreadsheet!',
+    appData: getAppBootstrapData()
+  };
+}
+
+/**
+ * Simpan Matriks Otorisasi & Hak Akses Interaktif (Role & Per-Pengguna) ke Sheet Master_Hak_Akses & Pengaturan
+ */
+function saveHakAksesMatrix(rbacPayload, userSession) {
+  assertWritePermission(userSession, true);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const users = getSheetDataAsObjects('Users');
+  const cleanPayload = {
+    roleMatrix: rbacPayload && rbacPayload.roleMatrix ? rbacPayload.roleMatrix : {},
+    userMatrix: rbacPayload && rbacPayload.userMatrix ? rbacPayload.userMatrix : {}
+  };
+
+  // Pastikan Administrator selalu memiliki akses ke menu Pengguna & Hak Akses agar tidak terkunci
+  if (cleanPayload.roleMatrix['Administrator']) {
+    cleanPayload.roleMatrix['Administrator']['view-users'] = true;
+    cleanPayload.roleMatrix['Administrator']['act-manage-rbac'] = true;
+  }
+  if (userSession && userSession.id_user && cleanPayload.userMatrix[userSession.id_user]) {
+    cleanPayload.userMatrix[userSession.id_user]['view-users'] = true;
+    cleanPayload.userMatrix[userSession.id_user]['act-manage-rbac'] = true;
+  }
+
+  // 1. Tulis ke Sheet Master_Hak_Akses
+  syncMasterHakAksesSheet(cleanPayload, users);
+
+  // 2. Simpan konfigurasi JSON ke Sheet Pengaturan (Key: RBAC_MATRIX_JSON)
+  let setSheet = ss.getSheetByName('Pengaturan');
+  if (!setSheet) {
+    setupDatabase();
+    setSheet = ss.getSheetByName('Pengaturan');
+  }
+  const setData = setSheet.getDataRange().getDisplayValues();
+  const jsonStr = JSON.stringify(cleanPayload);
+  let foundKey = false;
+  for (let i = 1; i < setData.length; i++) {
+    if (setData[i][0] === 'RBAC_MATRIX_JSON') {
+      setSheet.getRange(i + 1, 2).setValue(jsonStr);
+      foundKey = true;
+      break;
+    }
+  }
+  if (!foundKey) {
+    appendRowAsText(setSheet, ['RBAC_MATRIX_JSON', jsonStr, 'Matriks Otorisasi Hak Akses Role & Pengguna (JSON)']);
+  }
+
+  if (userSession) {
+    logActivity(
+      userSession.username,
+      userSession.nama_lengkap,
+      userSession.role,
+      'Memperbarui Matriks Hak Akses Pengguna & Role ke Sheet Master_Hak_Akses',
+      'Berhasil'
+    );
+  }
+
+  return {
+    success: true,
+    message: 'Matriks Hak Akses Pengguna & Role berhasil disimpan ke Sheet Master_Hak_Akses!',
+    appData: getAppBootstrapData()
+  };
+}
+
+/**
+ * Ubah Data Diri & Reset Password Mandiri (Self-Service untuk Pengguna yang Sedang Login)
+ */
+function updateOwnProfileAndPassword(payload, userSession) {
+  if (!userSession || !userSession.id_user) {
+    throw new Error('Sesi pengguna tidak ditemukan. Silakan login ulang.');
+  }
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const userSheet = ss.getSheetByName('Users');
+  const userData = userSheet.getDataRange().getDisplayValues();
+  let userRowIdx = -1;
+  let currentRow = null;
+
+  for (let i = 1; i < userData.length; i++) {
+    if (String(userData[i][0]) === String(userSession.id_user)) {
+      userRowIdx = i + 1;
+      currentRow = userData[i];
+      break;
+    }
+  }
+
+  if (userRowIdx === -1) {
+    throw new Error('Data akun pengguna tidak ditemukan di sheet Users.');
+  }
+
+  const newUsername = String(payload.Username || currentRow[1]).trim();
+  const newNama = String(payload.Nama_Lengkap || currentRow[3]).trim();
+  let finalPassword = currentRow[2];
+
+  // Validasi duplikasi username jika diubah
+  for (let i = 1; i < userData.length; i++) {
+    if (i + 1 !== userRowIdx && String(userData[i][1]).toLowerCase() === newUsername.toLowerCase()) {
+      throw new Error('Username "' + newUsername + '" sudah digunakan oleh akun lain.');
+    }
+  }
+
+  // Jika pengguna mengisi password baru, verifikasi password lama
+  if (payload.Password_Baru && String(payload.Password_Baru).trim() !== '') {
+    if (String(payload.Password_Lama || '') !== String(currentRow[2])) {
+      throw new Error('Password lama yang Anda masukkan tidak sesuai.');
+    }
+    if (String(payload.Password_Baru).length < 5) {
+      throw new Error('Password baru minimal harus terdiri dari 5 karakter.');
+    }
+    finalPassword = String(payload.Password_Baru).trim();
+  }
+
+  userSheet.getRange(userRowIdx, 2).setValue(newUsername);
+  userSheet.getRange(userRowIdx, 3).setValue(finalPassword);
+  userSheet.getRange(userRowIdx, 4).setValue(newNama);
+
+  // Jika terhubung dengan profil Master_Petugas, perbarui juga data diri petugasnya
+  if (payload.ID_Petugas) {
+    const ptgSheet = ss.getSheetByName('Master_Petugas');
+    const ptgData = ptgSheet.getDataRange().getDisplayValues();
+    for (let p = 1; p < ptgData.length; p++) {
+      if (String(ptgData[p][0]) === String(payload.ID_Petugas)) {
+        const updatedPtg = [
+          payload.ID_Petugas,
+          payload.NIP !== undefined ? String(payload.NIP).trim() : ptgData[p][1],
+          newNama,
+          payload.Jabatan !== undefined ? String(payload.Jabatan).trim() : ptgData[p][3],
+          payload.Shift !== undefined ? String(payload.Shift) : ptgData[p][4],
+          payload.Tugas_Harian !== undefined ? String(payload.Tugas_Harian).trim() : ptgData[p][5],
+          payload.No_HP !== undefined ? String(payload.No_HP).trim() : ptgData[p][6],
+          ptgData[p][7] || 'Aktif'
+        ];
+        ptgSheet.getRange(p + 1, 1, 1, 8).setValues([updatedPtg]);
+        break;
+      }
+    }
+  }
+
+  const updatedUserSession = {
+    id_user: currentRow[0],
+    username: newUsername,
+    nama_lengkap: newNama,
+    role: currentRow[4],
+    login_time: userSession.login_time
+  };
+
+  logActivity(
+    newUsername,
+    newNama,
+    currentRow[4],
+    'Memperbarui Data Diri' + (payload.Password_Baru ? ' & Mengubah Password Akun Pribadi' : ''),
+    'Berhasil'
+  );
+
+  return {
+    success: true,
+    message: 'Data diri' + (payload.Password_Baru ? ' dan password baru Anda' : '') + ' berhasil disimpan.',
+    user: updatedUserSession,
+    appData: getAppBootstrapData()
+  };
+}
+
+/**
+ * Ubah Data Diri & Reset Password per Petugas BDRS (Sinkronisasi Master_Petugas & Users)
+ */
+function updatePetugasProfileAndAccount(payload, userSession) {
+  assertWritePermission(userSession, false);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const ptgSheet = ss.getSheetByName('Master_Petugas');
+  const userSheet = ss.getSheetByName('Users');
+  const nowStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'dd/MM/yyyy HH:mm:ss');
+
+  // 1. Simpan atau Update Data Diri di Master_Petugas
+  const ptgData = ptgSheet.getDataRange().getDisplayValues();
+  let ptgRowIdx = -1;
+  if (payload.ID_Petugas) {
+    for (let i = 1; i < ptgData.length; i++) {
+      if (String(ptgData[i][0]) === String(payload.ID_Petugas)) {
+        ptgRowIdx = i + 1;
+        break;
+      }
+    }
+  } else {
+    payload.ID_Petugas = generateId('PTG');
+  }
+
+  const ptgRowValues = [
+    payload.ID_Petugas,
+    String(payload.NIP || '').trim(),
+    String(payload.Nama_Petugas || '').trim(),
+    String(payload.Jabatan || 'Analis Pelaksana BDRS').trim(),
+    String(payload.Shift || 'Pagi'),
+    String(payload.Tugas_Harian || '').trim(),
+    String(payload.No_HP || '').trim(),
+    String(payload.Status || 'Aktif')
+  ];
+
+  if (ptgRowIdx !== -1) {
+    ptgSheet.getRange(ptgRowIdx, 1, 1, 8).setValues([ptgRowValues]);
+  } else {
+    ptgSheet.appendRow(ptgRowValues);
+  }
+
+  // 2. Jika disertakan pengaturan Username / Reset Password Akun Login untuk Petugas ini
+  let accountMsg = '';
+  if (payload.Username_Akun && String(payload.Username_Akun).trim() !== '') {
+    const targetUsername = String(payload.Username_Akun).trim();
+    const userData = userSheet.getDataRange().getDisplayValues();
+    let usrRowIdx = -1;
+
+    for (let u = 1; u < userData.length; u++) {
+      if (
+        (payload.ID_User && String(userData[u][0]) === String(payload.ID_User)) ||
+        String(userData[u][1]).toLowerCase() === targetUsername.toLowerCase() ||
+        String(userData[u][3]).toLowerCase() === String(payload.Nama_Petugas || '').trim().toLowerCase()
+      ) {
+        usrRowIdx = u + 1;
+        break;
+      }
+    }
+
+    if (usrRowIdx !== -1) {
+      const existingPass = userData[usrRowIdx - 1][2];
+      const newPass = payload.Password_Reset && String(payload.Password_Reset).trim() !== ''
+        ? String(payload.Password_Reset).trim()
+        : existingPass;
+      const roleVal = payload.Role_Akun || userData[usrRowIdx - 1][4] || 'Petugas BDRS';
+      userSheet.getRange(usrRowIdx, 2).setValue(targetUsername);
+      userSheet.getRange(usrRowIdx, 3).setValue(newPass);
+      userSheet.getRange(usrRowIdx, 4).setValue(String(payload.Nama_Petugas).trim());
+      userSheet.getRange(usrRowIdx, 5).setValue(roleVal);
+      accountMsg = ' & kredensial login (' + targetUsername + ') berhasil diperbarui.';
+    } else {
+      const newPass = payload.Password_Reset && String(payload.Password_Reset).trim() !== ''
+        ? String(payload.Password_Reset).trim()
+        : 'petugas123';
+      userSheet.appendRow([
+        generateId('USR'),
+        targetUsername,
+        newPass,
+        String(payload.Nama_Petugas).trim(),
+        payload.Role_Akun || 'Petugas BDRS',
+        'Aktif',
+        nowStr
+      ]);
+      accountMsg = ' & akun login baru (' + targetUsername + ') berhasil dibuat.';
+    }
+  }
+
+  if (userSession) {
+    logActivity(
+      userSession.username,
+      userSession.nama_lengkap,
+      userSession.role,
+      'Ubah Data Diri / Reset Password Petugas: ' + payload.Nama_Petugas + ' (' + payload.ID_Petugas + ')',
+      'Berhasil'
+    );
+  }
+
+  return {
+    success: true,
+    message: 'Data diri petugas ' + payload.Nama_Petugas + ' berhasil disimpan' + accountMsg,
+    appData: getAppBootstrapData()
+  };
+}
+
+/**
+ * Menyaring & Menghitung Data Rekapitulasi Transfusi Darah Berdasarkan Rentang Tanggal (DateRangePicker),
+ * Tahun, dan Status Permintaan secara Dinamis
+ */
+function getRekapitulasiTransfusiByDateRange(filterOptions, cachedSource) {
+  const opts = filterOptions || {};
+  const yearFilter = opts.yearFilter ? String(opts.yearFilter).trim() : 'ALL';
+  const statusFilter = opts.statusFilter ? String(opts.statusFilter).trim().toUpperCase() : 'TERPENUHI';
+  const rawStart = opts.startDate || opts.tglMulai || '';
+  const rawEnd = opts.endDate || opts.tglAkhir || '';
+
+  let startD = parseDateFlexible(rawStart);
+  let endD = parseDateFlexible(rawEnd);
+
+  if (startD && endD && startD.getTime() > endD.getTime()) {
+    const tmp = startD;
+    startD = endD;
+    endD = tmp;
+  }
+  if (startD) startD.setHours(0, 0, 0, 0);
+  if (endD) endD.setHours(23, 59, 59, 999);
+
+  const hasDateRange = Boolean(startD || endD);
+
+  const permintaanList = (cachedSource && Array.isArray(cachedSource.permintaan))
+    ? cachedSource.permintaan.slice()
+    : getSheetDataAsObjects('Permintaan_Darah');
+  const pasienList = (cachedSource && Array.isArray(cachedSource.pasien))
+    ? cachedSource.pasien
+    : getSheetDataAsObjects('Master_Pasien');
+  const komponenList = (cachedSource && Array.isArray(cachedSource.komponen))
+    ? cachedSource.komponen
+    : getSheetDataAsObjects('Master_Komponen');
+
+  let pengaturan = (cachedSource && cachedSource.pengaturan) ? cachedSource.pengaturan : null;
+  if (!pengaturan) {
+    pengaturan = {};
+    getSheetDataAsObjects('Pengaturan').forEach(function(it) {
+      pengaturan[it.Key] = it.Value;
+    });
+  }
+
+  const defaultPmi = parseInt(parseCleanRupiahStr(pengaturan['HARGA_KANTONG_DEFAULT'], '490000'), 10) || 490000;
+  const defaultRs = parseInt(parseCleanRupiahStr(pengaturan['TARIF_PENDAPATAN_DEFAULT'], '0'), 10) || 0;
+  let strukturHargaMap = {};
+  if (pengaturan['STRUKTUR_HARGA_JSON']) {
+    try {
+      strukturHargaMap = JSON.parse(pengaturan['STRUKTUR_HARGA_JSON']) || {};
+    } catch (e) {}
+  }
+
+  const priceByCode = {};
+  komponenList.forEach(function(k) {
+    const code = String(k.Kode_Komponen || '').trim().toUpperCase();
+    if (!code) return;
+    const fromJson = strukturHargaMap[code] || {};
+    const pmiVal = k.Harga_Pengeluaran_PMI !== undefined && String(k.Harga_Pengeluaran_PMI).trim() !== ''
+      ? parseInt(parseCleanRupiahStr(k.Harga_Pengeluaran_PMI, String(defaultPmi)), 10)
+      : (fromJson.hargaPmi !== undefined ? Number(fromJson.hargaPmi) : defaultPmi);
+    const rsVal = k.Tarif_Pendapatan_RS !== undefined && String(k.Tarif_Pendapatan_RS).trim() !== ''
+      ? parseInt(parseCleanRupiahStr(k.Tarif_Pendapatan_RS, String(defaultRs)), 10)
+      : (fromJson.tarifRs !== undefined ? Number(fromJson.tarifRs) : defaultRs);
+    priceByCode[code] = {
+      hargaPmi: isNaN(pmiVal) ? defaultPmi : pmiVal,
+      tarifRs: isNaN(rsVal) ? defaultRs : rsVal
+    };
+  });
+
+  function getHargaPmi(kode) {
+    const c = String(kode || '').trim().toUpperCase();
+    return (priceByCode[c] && priceByCode[c].hargaPmi !== undefined) ? priceByCode[c].hargaPmi : defaultPmi;
+  }
+  function getTarifRs(kode) {
+    const c = String(kode || '').trim().toUpperCase();
+    return (priceByCode[c] && priceByCode[c].tarifRs !== undefined) ? priceByCode[c].tarifRs : defaultRs;
+  }
+
+  function resolveGender(req) {
+    if (req.Jenis_Kelamin) {
+      const g = String(req.Jenis_Kelamin).trim().toUpperCase();
+      if (g.indexOf('L') === 0) return 'L';
+      if (g.indexOf('P') === 0) return 'P';
+    }
+    const rmTarget = String(req.No_RM || '').trim().toLowerCase();
+    const namaTarget = String(req.Nama_Pasien || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    for (let i = 0; i < pasienList.length; i++) {
+      const p = pasienList[i];
+      const pRm = String(p.No_RM || '').trim().toLowerCase();
+      const pNama = String(p.Nama_Pasien || '').trim().toUpperCase().replace(/\s+/g, ' ');
+      if ((rmTarget && pRm === rmTarget) || (namaTarget && pNama === namaTarget)) {
+        const jkStr = String(p.Jenis_Kelamin || '').trim().toUpperCase();
+        if (jkStr.indexOf('L') === 0 || jkStr.indexOf('PRIA') !== -1) return 'L';
+        if (jkStr.indexOf('P') === 0 || jkStr.indexOf('WANITA') !== -1) return 'P';
+      }
+    }
+    if (namaTarget.indexOf('TN.') === 0 || namaTarget.indexOf('TN ') === 0 || namaTarget.indexOf('SDR.') === 0 || namaTarget.indexOf('BPK') === 0) {
+      return 'L';
+    }
+    return 'P';
+  }
+
+  function resolveUniquePatientKey(req) {
+    const rm = String(req.No_RM || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (rm && rm !== '-' && rm !== '0') return 'RM:' + rm;
+    const nm = String(req.Nama_Pasien || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    return 'NM:' + (nm || String(req.ID_Permintaan || ''));
+  }
+
+  const monthNamesFull = [
+    'JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI',
+    'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'
+  ];
+
+  const months = [];
+  const monthUniqueSets = [];
+  for (let m = 0; m < 12; m++) {
+    monthUniqueSets.push({});
+    months.push({
+      monthIndex: m,
+      monthName: monthNamesFull[m],
+      pasienUnik: 0,
+      jumlahKunjungan: 0,
+      jumlahPasien: 0,
+      jumlahKantong: 0,
+      pendapatan: 0,
+      pengeluaran: 0,
+      selisihGap: 0,
+      golA: 0,
+      golB: 0,
+      golO: 0,
+      golAB: 0,
+      prc: 0,
+      tc: 0,
+      wb: 0,
+      ffp: 0,
+      lakiUnik: 0,
+      perempuanUnik: 0,
+      lakiKunjungan: 0,
+      perempuanKunjungan: 0
+    });
+  }
+
+  permintaanList.sort(function(a, b) {
+    const dA = parseDateFlexible(a.Tgl_Permintaan);
+    const dB = parseDateFlexible(b.Tgl_Permintaan);
+    return (dA ? dA.getTime() : 0) - (dB ? dB.getTime() : 0);
+  });
+
+  const yearUniquePatientsMap = {};
+  const patientVisitSequenceMap = {};
+  const registerRows = [];
+  const filteredPermintaan = [];
+
+  permintaanList.forEach(function(req) {
+    const st = String(req.Status || '').trim();
+    if (statusFilter === 'TERPENUHI' && st !== 'Terpenuhi') return;
+    if (statusFilter === 'AKTIF' && st === 'Dibatalkan') return;
+
+    const d = parseDateFlexible(req.Tgl_Permintaan);
+    if (!d) return;
+
+    // Jika rentang tanggal dipilih pada DateRangePicker, saring berdasarkan rentang tersebut
+    if (hasDateRange) {
+      if (startD && d.getTime() < startD.getTime()) return;
+      if (endD && d.getTime() > endD.getTime()) return;
+    } else if (yearFilter && yearFilter !== 'ALL' && String(d.getFullYear()) !== String(yearFilter)) {
+      return;
+    }
+
+    const mIdx = d.getMonth();
+    if (mIdx < 0 || mIdx > 11) return;
+    const rowM = months[mIdx];
+
+    filteredPermintaan.push(req);
+
+    const patKey = resolveUniquePatientKey(req);
+    const jmlKantong = Math.max(1, parseInt(req.Jumlah_Kantong || '1', 10) || 1);
+    const komp = String(req.Komponen || 'PRC').trim().toUpperCase();
+    const gol = String(req.Gol_Darah || '').trim().toUpperCase();
+    const gender = resolveGender(req);
+    const hargaSatuanPmi = getHargaPmi(komp);
+    const tarifSatuanRs = getTarifRs(komp);
+    const biayaPengeluaran = jmlKantong * hargaSatuanPmi;
+    const biayaPendapatan = jmlKantong * tarifSatuanRs;
+
+    rowM.jumlahKunjungan += 1;
+    if (gender === 'L') rowM.lakiKunjungan += 1;
+    else rowM.perempuanKunjungan += 1;
+
+    if (!monthUniqueSets[mIdx][patKey]) {
+      monthUniqueSets[mIdx][patKey] = gender;
+      rowM.pasienUnik += 1;
+      if (gender === 'L') rowM.lakiUnik += 1;
+      else rowM.perempuanUnik += 1;
+    }
+
+    if (!yearUniquePatientsMap[patKey]) {
+      yearUniquePatientsMap[patKey] = gender;
+    }
+
+    patientVisitSequenceMap[patKey] = (patientVisitSequenceMap[patKey] || 0) + 1;
+    rowM.jumlahPasien = rowM.pasienUnik;
+
+    rowM.jumlahKantong += jmlKantong;
+    rowM.pengeluaran += biayaPengeluaran;
+    rowM.pendapatan += biayaPendapatan;
+    rowM.selisihGap = rowM.pendapatan - rowM.pengeluaran;
+
+    if (gol === 'A') rowM.golA += jmlKantong;
+    else if (gol === 'B') rowM.golB += jmlKantong;
+    else if (gol === 'O') rowM.golO += jmlKantong;
+    else if (gol === 'AB') rowM.golAB += jmlKantong;
+
+    if (komp === 'PRC') rowM.prc += jmlKantong;
+    else if (komp === 'TC') rowM.tc += jmlKantong;
+    else if (komp === 'WB') rowM.wb += jmlKantong;
+    else if (komp === 'FFP') rowM.ffp += jmlKantong;
+
+    registerRows.push({
+      idPermintaan: req.ID_Permintaan,
+      patKey: patKey,
+      visitSeq: patientVisitSequenceMap[patKey],
+      tanggal: formatDateDDMMYYYY(req.Tgl_Permintaan),
+      namaPasien: req.Nama_Pasien || '-',
+      noRm: req.No_RM || '-',
+      jk: gender,
+      golB: gol === 'B' ? jmlKantong : 0,
+      golA: gol === 'A' ? jmlKantong : 0,
+      golO: gol === 'O' ? jmlKantong : 0,
+      golAB: gol === 'AB' ? jmlKantong : 0,
+      prc: komp === 'PRC' ? jmlKantong : 0,
+      tc: komp === 'TC' ? jmlKantong : 0,
+      wb: (komp === 'WB' || komp === 'FFP') ? jmlKantong : 0,
+      komponen: komp,
+      jumlahKantong: jmlKantong,
+      hargaSatuan: hargaSatuanPmi,
+      jumlahBiaya: biayaPengeluaran,
+      status: st
+    });
+  });
+
+  registerRows.forEach(function(r) {
+    r.totalVisitsForPatient = patientVisitSequenceMap[r.patKey] || 1;
+  });
+
+  const totals = months.reduce(function(acc, m) {
+    acc.pasienUnikBulananSum += m.pasienUnik;
+    acc.jumlahKunjungan += m.jumlahKunjungan;
+    acc.jumlahKantong += m.jumlahKantong;
+    acc.pendapatan += m.pendapatan;
+    acc.pengeluaran += m.pengeluaran;
+    acc.selisihGap += (m.pendapatan - m.pengeluaran);
+    acc.golA += m.golA;
+    acc.golB += m.golB;
+    acc.golO += m.golO;
+    acc.golAB += m.golAB;
+    acc.prc += m.prc;
+    acc.tc += m.tc;
+    acc.wb += m.wb;
+    acc.ffp += m.ffp;
+    acc.lakiUnik += m.lakiUnik;
+    acc.perempuanUnik += m.perempuanUnik;
+    acc.lakiKunjungan += m.lakiKunjungan;
+    acc.perempuanKunjungan += m.perempuanKunjungan;
+    return acc;
+  }, {
+    pasienUnik: 0, pasienUnikBulananSum: 0, jumlahKunjungan: 0, jumlahKantong: 0,
+    pendapatan: 0, pengeluaran: 0, selisihGap: 0,
+    golA: 0, golB: 0, golO: 0, golAB: 0, prc: 0, tc: 0, wb: 0, ffp: 0,
+    lakiUnik: 0, perempuanUnik: 0, lakiKunjungan: 0, perempuanKunjungan: 0
+  });
+
+  let yearLakiUnik = 0;
+  let yearPerempuanUnik = 0;
+  Object.keys(yearUniquePatientsMap).forEach(function(k) {
+    if (yearUniquePatientsMap[k] === 'L') yearLakiUnik++;
+    else yearPerempuanUnik++;
+  });
+  totals.pasienUnik = Object.keys(yearUniquePatientsMap).length;
+  totals.lakiUnik = yearLakiUnik;
+  totals.perempuanUnik = yearPerempuanUnik;
+
+  return {
+    success: true,
+    filter: {
+      startDate: startD ? formatDateDDMMYYYY(startD) : '',
+      endDate: endD ? formatDateDDMMYYYY(endD) : '',
+      yearFilter: yearFilter,
+      statusFilter: statusFilter,
+      hasDateRange: hasDateRange
+    },
+    filteredPermintaan: filteredPermintaan,
+    months: months,
+    totals: totals,
+    registerRows: registerRows
+  };
+}

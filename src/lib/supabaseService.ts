@@ -38,6 +38,7 @@ import {
 } from '../shared/dateUtils';
 import { computeAnalytics } from '../shared/analytics';
 import { buildDuplicateKey, MAX_SIMRS_IMPORT_ROWS } from '../shared/simrsImport';
+import { handleBdrsSupabaseRequest } from './bdrsSupabase';
 
 let cachedProfile: UserProfile | null = null;
 let cachedPermissions: RolePermissionsMap = structuredClone(DEFAULT_ROLE_PERMISSIONS);
@@ -1266,6 +1267,11 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
         rejectReasons: analytics.byAlasanReject,
       },
     });
+  }
+
+  const bdrsHandled = await handleBdrsSupabaseRequest<T>(rawPath, method, body, cachedProfile);
+  if (bdrsHandled !== null) {
+    return bdrsHandled;
   }
 
   throw new Error(`Endpoint ${method} ${rawPath} tidak didukung pada mode Supabase.`);

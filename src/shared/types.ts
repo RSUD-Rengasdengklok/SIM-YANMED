@@ -451,3 +451,186 @@ export interface SimrsBulkImportResult {
   message: string;
 }
 
+// --- Bank Darah Rumah Sakit (BDRS) Domain Types ---
+
+export type BloodGroup = 'A' | 'B' | 'AB' | 'O';
+export type RhesusType = 'Positif (+)' | 'Negatif (-)';
+export type BloodComponentCode = 'WB' | 'PRC' | 'TC' | 'FFP';
+export type BdrsBagStatus = 'Tersedia' | 'Terpakai' | 'Kadaluarsa' | 'Dibatalkan';
+export type BdrsRequestStatus =
+  | 'Menunggu'
+  | 'Pemeriksaan Crossmatch'
+  | 'Siap Diambil'
+  | 'Terpenuhi'
+  | 'Dibatalkan';
+
+export interface BdrsComponentItem {
+  id: string;
+  kode: BloodComponentCode | string;
+  nama: string;
+  suhuSimpan: string;
+  masaSimpanHari: number;
+  volumeDefaultMl: number;
+  keterangan: string;
+  hargaPengeluaranPmi: number;
+  tarifPendapatanRs: number;
+  statusAktif: boolean;
+}
+
+export interface BdrsUtdSource {
+  id: string;
+  kode: string;
+  nama: string;
+  kota: string;
+  alamat: string;
+  telepon: string;
+  pic: string;
+  statusAktif: boolean;
+}
+
+export interface BdrsSettings {
+  minStokA: number;
+  minStokB: number;
+  minStokAb: number;
+  minStokO: number;
+  hargaPmiDefault: number;
+  tarifRsDefault: number;
+}
+
+export interface BdrsBloodBag {
+  id: string;
+  noKantong: string;
+  golDarah: BloodGroup;
+  rhesus: RhesusType;
+  komponen: BloodComponentCode | string;
+  volumeMl: number;
+  tglSadap: string; // YYYY-MM-DD
+  tglKadaluarsa: string; // YYYY-MM-DD
+  asalUtd: string;
+  statusKantong: BdrsBagStatus;
+  restockId?: string;
+  requestId?: string;
+  updatedAt: string;
+}
+
+export interface BdrsRestock {
+  id: string;
+  tglRestok: string; // YYYY-MM-DD
+  namaUtd: string;
+  noBeritaAcara: string;
+  golDarah: BloodGroup;
+  rhesus: RhesusType;
+  komponen: BloodComponentCode | string;
+  jumlahKantong: number;
+  daftarNoKantong: string;
+  tglSadap: string; // YYYY-MM-DD
+  tglKadaluarsa: string; // YYYY-MM-DD
+  volumeMl: number;
+  petugasPenerima: string;
+  keterangan: string;
+  createdAt: string;
+}
+
+export interface BdrsRequest {
+  id: string;
+  tglPermintaan: string; // YYYY-MM-DD
+  noRm: string;
+  namaPasien: string;
+  jenisKelamin: 'Laki-laki' | 'Perempuan';
+  golDarah: BloodGroup;
+  rhesus: RhesusType;
+  komponen: BloodComponentCode | string;
+  jumlahKantong: number;
+  ruangan: string;
+  dokterPengirim: string;
+  diagnosa: string;
+  indikasiTransfusi: string;
+  hbPasien: string;
+  petugasPemeriksa: string;
+  hasilCrossmatch: string;
+  kantongDiberikan: string; // comma-separated bag numbers
+  status: BdrsRequestStatus;
+  tglSelesai?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BdrsBootstrapBundle {
+  components: BdrsComponentItem[];
+  utdSources: BdrsUtdSource[];
+  settings: BdrsSettings;
+  bags: BdrsBloodBag[];
+  restocks: BdrsRestock[];
+  requests: BdrsRequest[];
+}
+
+export interface BdrsLowStockAlert {
+  golDarah: BloodGroup;
+  available: number;
+  minimum: number;
+  deficit: number;
+  severity: 'kritis' | 'waspada';
+}
+
+export interface BdrsMonthlyPoint {
+  monthIndex: number;
+  label: string;
+  shortLabel: string;
+  pasienUnik: number;
+  jumlahKunjungan: number;
+  jumlahKantong: number;
+  pendapatan: number;
+  pengeluaran: number;
+  selisihGap: number;
+  golA: number;
+  golB: number;
+  golO: number;
+  golAB: number;
+  wb: number;
+  prc: number;
+  tc: number;
+  ffp: number;
+  lakiUnik: number;
+  perempuanUnik: number;
+}
+
+export interface BdrsRegisterRow {
+  idPermintaan: string;
+  visitSeq: number;
+  tanggal: string;
+  noRm: string;
+  namaPasien: string;
+  jenisKelamin: 'Laki-laki' | 'Perempuan';
+  golDarah: BloodGroup;
+  rhesus: RhesusType;
+  komponen: string;
+  jumlahKantong: number;
+  ruangan: string;
+  dokterPengirim: string;
+  status: BdrsRequestStatus;
+  hargaSatuanPmi: number;
+  tarifSatuanRs: number;
+  biayaPengeluaran: number;
+  biayaPendapatan: number;
+  selisihGap: number;
+  kantongDiberikan: string;
+}
+
+export interface BdrsAnalyticsResult {
+  totals: {
+    pasienUnik: number;
+    lakiUnik: number;
+    perempuanUnik: number;
+    jumlahKunjungan: number;
+    jumlahKantong: number;
+    pengeluaran: number;
+    pendapatan: number;
+    selisihGap: number;
+  };
+  byBloodGroup: Record<BloodGroup, number>;
+  byComponent: Record<'WB' | 'PRC' | 'TC' | 'FFP', number>;
+  months: BdrsMonthlyPoint[];
+  registerRows: BdrsRegisterRow[];
+}
+
+

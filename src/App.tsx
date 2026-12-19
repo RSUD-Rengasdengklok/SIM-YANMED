@@ -14,6 +14,7 @@ import {
   ClipboardList,
   Database,
   Download,
+  Droplets,
   FileBarChart2,
   KeyRound,
   LayoutGrid,
@@ -64,10 +65,12 @@ import { UsersRbacView } from './components/UsersRbacView';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { EditProfileModal } from './components/EditProfileModal';
 import { SimrsImportModal } from './components/SimrsImportModal';
+import { BdrsView } from './components/BdrsView';
 
 type NavTab =
   | 'ringkasan'
   | 'operasional'
+  | 'bdrs'
   | 'integrasi'
   | 'laporan'
   | 'master'
@@ -118,6 +121,7 @@ export default function App() {
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
 
   const [activeTab, setActiveTab] = useState<NavTab>('ringkasan');
+  const [bdrsRefreshTick, setBdrsRefreshTick] = useState(0);
   const [unitScope, setUnitScope] = useState<UnitCode | 'ALL'>('ALL');
   const [filter, setFilter] = useState<PeriodFilter>({
     periodeTipe: 'Tahunan',
@@ -380,6 +384,8 @@ export default function App() {
             const rec = msg.payload as ServiceRecord;
             setRecords((prev) => prev.map((p) => (p.id === rec.id ? rec : p)));
             refreshAnalytics(unitScope, filter);
+          } else if (msg.event === 'bdrs:updated') {
+            setBdrsRefreshTick((n) => n + 1);
           } else if (msg.event === 'record:deleted') {
             const { id } = msg.payload as { id: string };
             setRecords((prev) => prev.filter((p) => p.id !== id));
@@ -583,6 +589,7 @@ export default function App() {
   const navItems: Array<{ key: NavTab; label: string; icon: typeof LayoutGrid; show: boolean }> = [
     { key: 'ringkasan', label: 'Ringkasan', icon: LayoutGrid, show: can('dashboard') },
     { key: 'operasional', label: 'Operasional', icon: ClipboardList, show: can('dashboard') },
+    { key: 'bdrs', label: 'BDRS', icon: Droplets, show: user.unitCode === 'ALL' || user.unitCode === 'BDR' },
     { key: 'integrasi', label: 'Integrasi', icon: ArrowLeftRight, show: can('integrasi_rujukan') },
     { key: 'laporan', label: 'Laporan', icon: FileBarChart2, show: can('generate_laporan') },
     { key: 'master', label: 'Master Data', icon: Database, show: can('master_data') },
@@ -1251,6 +1258,16 @@ export default function App() {
 
             {activeTab === 'audit' && can('audit_log') && (
               <AuditLogView logs={auditLogs} unitScope={unitScope} />
+            )}
+
+            {activeTab === 'bdrs' && (user.unitCode === 'ALL' || user.unitCode === 'BDR') && (
+              <BdrsView
+                user={user}
+                master={master}
+                isDark={darkMode}
+                onToast={pushToast}
+                refreshTrigger={bdrsRefreshTick}
+              />
             )}
 
             {activeTab === 'rbac' && can('manajemen_user_role') && (
