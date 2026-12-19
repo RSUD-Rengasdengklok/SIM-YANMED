@@ -358,7 +358,16 @@ async function callEdgeFunction<T>(fnName: string, body: Record<string, unknown>
   const sb = requireClient();
   const { data, error } = await sb.functions.invoke(fnName, { body });
   if (error) {
-    throw new Error(error.message || `Gagal memanggil Edge Function ${fnName}.`);
+    const rawMsg = error.message || '';
+    if (
+      rawMsg.includes('Failed to send a request to the Edge Function') ||
+      rawMsg.includes('FunctionsFetchError')
+    ) {
+      throw new Error(
+        `Edge Function "${fnName}" belum aktif/di-deploy di Supabase atau terblokir CORS. Deploy function "${fnName}" terlebih dahulu, atau gunakan file supabase_seed_users.sql di SQL Editor Supabase.`
+      );
+    }
+    throw new Error(rawMsg || `Gagal memanggil Edge Function ${fnName}.`);
   }
   if (data && typeof data === 'object' && 'error' in data && data.error) {
     throw new Error(String(data.error));
@@ -825,15 +834,17 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     return { targets: nextTargets } as unknown as T;
   }
 
-  // ---- Users & RBAC (via Supabase Edge Function admin-users) ----
+  // ---- Users & RBAC (baca langsung via RLS; mutasi akun Auth via Edge Function admin-users) ----
   if (rawPath === '/api/users-rbac' && method === 'GET') {
-    const res = await callEdgeFunction<{ profiles: Record<string, unknown>[]; rolePermissions: Record<string, unknown>[] }>(
-      'admin-users',
-      { action: 'list' }
-    );
-    cachedPermissions = rowsToRolePerms(res.rolePermissions || []);
+    const [profRes, permsRes] = await Promise.all([
+      sb.from('profiles').select('*').order('created_at', { ascending: true }),
+      sb.from('role_permissions').select('*'),
+    ]);
+    if (profRes.error) throw new Error(profRes.error.message);
+    if (permsRes.error) throw new Error(permsRes.error.message);
+    cachedPermissions = rowsToRolePerms((permsRes.data || []) as Record<string, unknown>[]);
     return {
-      users: (res.profiles || []).map(mapDbProfile),
+      users: ((profRes.data || []) as Record<string, unknown>[]).map(mapDbProfile),
       rolePermissions: cachedPermissions,
     } as unknown as T;
   }
