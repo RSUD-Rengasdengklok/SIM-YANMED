@@ -10,6 +10,7 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  ChevronDown,
   ClipboardList,
   Database,
   Download,
@@ -26,6 +27,7 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  UserCog,
 } from 'lucide-react';
 import {
   AnalyticsSummary,
@@ -60,6 +62,7 @@ import { MasterDataView } from './components/MasterDataView';
 import { AuditLogView } from './components/AuditLogView';
 import { UsersRbacView } from './components/UsersRbacView';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
+import { EditProfileModal } from './components/EditProfileModal';
 import { SimrsImportModal } from './components/SimrsImportModal';
 
 type NavTab =
@@ -128,6 +131,9 @@ export default function App() {
   const [globalSearch, setGlobalSearch] = useState('');
   const [opsFilter, setOpsFilter] = useState<'all' | 'pending' | 'thorax' | 'reject'>('all');
   const [notifOpen, setNotifOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
+  const notifMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Modals
   const [recordModalOpen, setRecordModalOpen] = useState(false);
@@ -137,6 +143,7 @@ export default function App() {
   const [verifyingRecord, setVerifyingRecord] = useState<ServiceRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ServiceRecord | null>(null);
   const [changePassOpen, setChangePassOpen] = useState(false);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [simrsImportOpen, setSimrsImportOpen] = useState(false);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -157,6 +164,32 @@ export default function App() {
     if (darkMode) root.classList.add('dark');
     else root.classList.remove('dark');
   }, [darkMode]);
+
+  // Close header dropdowns on outside click or Escape key
+  useEffect(() => {
+    if (!profileOpen && !notifOpen) return;
+    const handleMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (profileOpen && profileMenuRef.current && !profileMenuRef.current.contains(target)) {
+        setProfileOpen(false);
+      }
+      if (notifOpen && notifMenuRef.current && !notifMenuRef.current.contains(target)) {
+        setNotifOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setProfileOpen(false);
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleMouseDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [profileOpen, notifOpen]);
 
   // Initial health check
   useEffect(() => {
@@ -404,6 +437,8 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    setProfileOpen(false);
+    setNotifOpen(false);
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' });
     } catch {
@@ -706,10 +741,13 @@ export default function App() {
               </div>
 
               {/* Notification Bell Dropdown */}
-              <div className="relative">
+              <div className="relative" ref={notifMenuRef}>
                 <button
                   type="button"
-                  onClick={() => setNotifOpen((v) => !v)}
+                  onClick={() => {
+                    setProfileOpen(false);
+                    setNotifOpen((v) => !v);
+                  }}
                   className="relative w-9 h-9 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] flex items-center justify-center text-[#0F1E17] dark:text-white hover:border-[#15803D] cursor-pointer shrink-0"
                 >
                   <Bell className="w-4 h-4" />
@@ -790,12 +828,106 @@ export default function App() {
                     setRecordModalAi(false);
                     setRecordModalOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-[#064E3B] hover:bg-[#053D2E] dark:bg-[#15803D] dark:hover:bg-[#166534] text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#064E3B] hover:bg-[#053D2E] dark:bg-[#15803D] dark:hover:bg-[#166534] text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                   Input Data
                 </button>
               )}
+
+              {/* Account Profile Dropdown (Top-Right, always visible) */}
+              <div className="relative shrink-0" ref={profileMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifOpen(false);
+                    setProfileOpen((v) => !v);
+                  }}
+                  aria-expanded={profileOpen}
+                  aria-haspopup="menu"
+                  title={`Profil Akun · ${user.namaLengkap}`}
+                  className="inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] hover:border-[#15803D] transition-colors cursor-pointer shrink-0"
+                >
+                  <span className="w-7 h-7 rounded-xl bg-[#064E3B] dark:bg-[#15803D] text-white text-[11px] font-bold flex items-center justify-center shrink-0 select-none">
+                    {getInitials(user.namaLengkap)}
+                  </span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 text-[#55695E] dark:text-[#9BB2A5] transition-transform ${
+                      profileOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {profileOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-2 w-72 bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl shadow-2xl p-2 z-50"
+                  >
+                    {/* User Identity Summary */}
+                    <div className="p-3 rounded-2xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#E6EEE9] dark:border-[#1E3129] flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-2xl bg-[#064E3B] dark:bg-[#15803D] text-white text-sm font-bold flex items-center justify-center shrink-0 select-none">
+                        {getInitials(user.namaLengkap)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-[#0F1E17] dark:text-white truncate">
+                          {user.namaLengkap}
+                        </p>
+                        <p className="text-[11px] font-mono text-[#55695E] dark:text-[#9BB2A5] truncate">
+                          @{user.username}
+                        </p>
+                        <p className="text-[11px] font-semibold text-[#15803D] dark:text-[#34D399] mt-1 truncate">
+                          {ROLE_LABELS[user.role]}
+                        </p>
+                        <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] truncate">
+                          {user.unitCode === 'ALL'
+                            ? 'Akses Lintas 15 Unit'
+                            : UNIT_MAP[user.unitCode]?.shortName || user.unitCode}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Menu Actions */}
+                    <div className="pt-2 space-y-0.5">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          setEditProfileOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-xs font-semibold text-[#0F1E17] dark:text-white hover:bg-[#F3FAF5] dark:hover:bg-[#15281F] transition-colors cursor-pointer"
+                      >
+                        <UserCog className="w-4 h-4 text-[#15803D] dark:text-[#34D399]" />
+                        <span>Edit Profil</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          setChangePassOpen(true);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-xs font-semibold text-[#0F1E17] dark:text-white hover:bg-[#F3FAF5] dark:hover:bg-[#15281F] transition-colors cursor-pointer"
+                      >
+                        <KeyRound className="w-4 h-4 text-[#15803D] dark:text-[#34D399]" />
+                        <span>Ubah Password</span>
+                      </button>
+                    </div>
+
+                    <div className="my-1.5 border-t border-[#E6EEE9] dark:border-[#1E3129]" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleLogout}
+                      className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Keluar</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </header>
 
@@ -1223,6 +1355,14 @@ export default function App() {
         onToast={pushToast}
       />
 
+      <EditProfileModal
+        open={editProfileOpen}
+        onClose={() => setEditProfileOpen(false)}
+        user={user}
+        onUpdated={(updatedUser) => setUser(updatedUser)}
+        onToast={pushToast}
+      />
+
       {/* Delete Confirmation Modal (No window.confirm) */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
@@ -1254,6 +1394,13 @@ export default function App() {
       <ToastStack toasts={toasts} />
     </div>
   );
+}
+
+function getInitials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 function ToastStack({ toasts }: { toasts: ToastMessage[] }) {

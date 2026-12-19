@@ -455,6 +455,41 @@ app.post('/api/auth/change-password', requireAuth, (req: AuthedRequest, res) => 
   res.json({ ok: true, message: 'Password berhasil diperbarui.' });
 });
 
+app.put('/api/auth/profile', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const target = state.users.find((u) => u.id === user.id);
+  if (!target) {
+    res.status(404).json({ error: 'Profil pengguna tidak ditemukan.' });
+    return;
+  }
+  const namaLengkap = String(req.body?.namaLengkap || '').trim();
+  if (!namaLengkap) {
+    res.status(400).json({ error: 'Nama Lengkap wajib diisi.' });
+    return;
+  }
+  const jabatan = String(req.body?.jabatan ?? '').trim();
+  const nipStr = String(req.body?.nipStr ?? '').trim() || undefined;
+
+  const oldSnap = toPublicUser(target);
+  target.namaLengkap = namaLengkap;
+  target.jabatan = jabatan;
+  target.nipStr = nipStr;
+
+  const updated = toPublicUser(target);
+  pushAudit(
+    updated,
+    'UPDATE',
+    'profiles',
+    updated.id,
+    updated.unitCode,
+    `Memperbarui profil mandiri (${updated.namaLengkap})`,
+    oldSnap as unknown as Record<string, unknown>,
+    updated as unknown as Record<string, unknown>
+  );
+  saveState(state);
+  res.json({ user: updated });
+});
+
 // ===================== BOOTSTRAP =====================
 app.get('/api/bootstrap', requireAuth, (req: AuthedRequest, res) => {
   const user = req.user!;

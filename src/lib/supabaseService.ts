@@ -476,6 +476,52 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const user = cachedProfile!;
   const isAll = user.role === 'SUPER_ADMIN' || user.role === 'MANAJEMEN';
 
+  if (rawPath === '/api/auth/profile' && method === 'PUT') {
+    const namaLengkap = String(body.namaLengkap || '').trim();
+    if (!namaLengkap) throw new Error('Nama Lengkap wajib diisi.');
+    const jabatan = String(body.jabatan ?? '').trim();
+    const nipStr = String(body.nipStr ?? '').trim() || null;
+
+    const oldSnap = { ...user };
+    const { data: updatedProf, error: updErr } = await sb
+      .from('profiles')
+      .update({
+        nama_lengkap: namaLengkap,
+        jabatan,
+        nip_str: nipStr,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', user.id)
+      .select()
+      .maybeSingle();
+
+    if (updErr) throw new Error(updErr.message);
+    if (!updatedProf) {
+      throw new Error(
+        'Izin ubah profil mandiri belum aktif di Supabase. Jalankan file supabase_profile_self_update.sql di SQL Editor Supabase.'
+      );
+    }
+
+    const updatedUser = mapDbProfile(updatedProf as Record<string, unknown>);
+    cachedProfile = updatedUser;
+
+    await sb.from('audit_logs').insert({
+      action: 'UPDATE',
+      entity: 'profiles',
+      entity_id: updatedUser.username,
+      unit_code: updatedUser.unitCode,
+      actor_id: updatedUser.id,
+      actor_username: updatedUser.username,
+      actor_name: updatedUser.namaLengkap,
+      actor_role: updatedUser.role,
+      summary: `Memperbarui profil mandiri (${updatedUser.namaLengkap})`,
+      old_data: oldSnap,
+      new_data: updatedUser,
+    });
+
+    return { user: updatedUser } as unknown as T;
+  }
+
   // ---- Bootstrap ----
   if (rawPath === '/api/bootstrap') {
     const reqUnit = params.get('unit') || 'ALL';
