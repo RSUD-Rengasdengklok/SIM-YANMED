@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { KeyRound, Plus, Save, Shield, Trash2, Users, X } from 'lucide-react';
+import { KeyRound, Pencil, Plus, Save, Shield, Trash2, Users, X } from 'lucide-react';
 import { FeatureKey, RoleCode, RolePermissionsMap, UnitCode, UserProfile } from '../shared/types';
 import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
 import { apiFetch } from '../lib/api';
@@ -46,6 +46,54 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkPassword, setBulkPassword] = useState('');
   const [seedingBulk, setSeedingBulk] = useState(false);
+
+  const [editTarget, setEditTarget] = useState<UserProfile | null>(null);
+  const [editNama, setEditNama] = useState('');
+  const [editJabatan, setEditJabatan] = useState('');
+  const [editNipStr, setEditNipStr] = useState('');
+  const [editRole, setEditRole] = useState<RoleCode>('STAF_UNIT');
+  const [editUnit, setEditUnit] = useState<UnitCode>('RAD');
+  const [editAktif, setEditAktif] = useState(true);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  const openEditModal = (u: UserProfile) => {
+    setEditTarget(u);
+    setEditNama(u.namaLengkap);
+    setEditJabatan(u.jabatan || '');
+    setEditNipStr(u.nipStr || '');
+    setEditRole(u.role);
+    setEditUnit(u.unitCode === 'ALL' ? 'RAD' : u.unitCode);
+    setEditAktif(u.statusAktif);
+  };
+
+  const handleSaveEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editTarget) return;
+    setSavingEdit(true);
+    try {
+      const res = await apiFetch<{ users: UserProfile[]; rolePermissions: RolePermissionsMap }>(
+        `/api/users/${encodeURIComponent(editTarget.username)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            namaLengkap: editNama.trim(),
+            jabatan: editJabatan.trim(),
+            nipStr: editNipStr.trim(),
+            role: editRole,
+            unitCode: editRole === 'SUPER_ADMIN' || editRole === 'MANAJEMEN' ? 'ALL' : editUnit,
+            statusAktif: editAktif,
+          }),
+        }
+      );
+      setUsers(res.users);
+      onToast(`Profil akun ${editTarget.username} berhasil diperbarui.`, 'success');
+      setEditTarget(null);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal memperbarui profil akun.', 'error');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
 
   const loadData = async () => {
     setLoading(true);
@@ -301,10 +349,19 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
           <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27]">
             {users.map((u) => (
               <tr key={u.id}>
-                <td className="py-3 px-4 font-mono text-xs font-semibold text-[#0F1E17] dark:text-white">{u.username}</td>
+                <td className="py-3 px-4 font-mono text-xs font-semibold text-[#0F1E17] dark:text-white">
+                  <div>{u.username}</div>
+                  {!u.statusAktif && (
+                    <span className="inline-block mt-0.5 text-[10px] font-sans font-semibold text-rose-600 dark:text-rose-400">
+                      Nonaktif
+                    </span>
+                  )}
+                </td>
                 <td className="py-3 px-4">
                   <div className="font-semibold text-[#0F1E17] dark:text-white">{u.namaLengkap}</div>
-                  <div className="text-xs text-[#55695E] dark:text-[#9BB2A5]">{u.jabatan}</div>
+                  <div className="text-xs text-[#55695E] dark:text-[#9BB2A5]">
+                    {u.jabatan}{u.nipStr ? ` · ${u.nipStr}` : ''}
+                  </div>
                 </td>
                 <td className="py-3 px-4 text-xs font-medium text-[#15803D] dark:text-[#34D399]">{ROLE_LABELS[u.role]}</td>
                 <td className="py-3 px-4 text-xs text-[#55695E] dark:text-[#9BB2A5]">
@@ -312,6 +369,13 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
                 </td>
                 <td className="py-3 px-4 text-right">
                   <div className="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(u)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[#15803D]/40 dark:border-[#34D399]/40 text-xs font-medium text-[#15803D] dark:text-[#34D399] hover:bg-[#E8F5EC] dark:hover:bg-[#163125] cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Edit
+                    </button>
                     <button
                       type="button"
                       onClick={() => setResetTarget(u)}
@@ -416,6 +480,104 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
                   className="px-4 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
                 >
                   {seedingBulk ? 'Membuat akun...' : 'Buat 16 Akun Unit'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Edit Account Modal */}
+      {editTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl w-full max-w-md p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">Edit Akun Petugas</h3>
+                <p className="text-xs font-mono text-[#55695E] dark:text-[#9BB2A5] mt-0.5">{editTarget.username}</p>
+              </div>
+              <button type="button" onClick={() => setEditTarget(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEdit} className="space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-[#0F1E17] dark:text-white mb-1">Nama Lengkap</label>
+                <input
+                  required
+                  value={editNama}
+                  onChange={(e) => setEditNama(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F1E17] dark:text-white mb-1">Jabatan</label>
+                  <input
+                    value={editJabatan}
+                    onChange={(e) => setEditJabatan(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F1E17] dark:text-white mb-1">NIP / STR (opsional)</label>
+                  <input
+                    value={editNipStr}
+                    onChange={(e) => setEditNipStr(e.target.value)}
+                    placeholder="Contoh: 19900101..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F1E17] dark:text-white mb-1">Role</label>
+                  <select
+                    value={editRole}
+                    onChange={(e) => setEditRole(e.target.value as RoleCode)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white"
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>{ROLE_LABELS[r]}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F1E17] dark:text-white mb-1">Akses Unit</label>
+                  <select
+                    value={editUnit}
+                    disabled={editRole === 'SUPER_ADMIN' || editRole === 'MANAJEMEN'}
+                    onChange={(e) => setEditUnit(e.target.value as UnitCode)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white disabled:opacity-50"
+                  >
+                    {HOSPITAL_UNITS.map((u) => (
+                      <option key={u.code} value={u.code}>{u.shortName}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <label className="flex items-center gap-2.5 pt-1 text-xs font-medium text-[#0F1E17] dark:text-white cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editAktif}
+                  onChange={(e) => setEditAktif(e.target.checked)}
+                  className="w-4 h-4 accent-[#15803D]"
+                />
+                <span>Akun Aktif (diizinkan masuk ke sistem)</span>
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-xs font-medium cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="px-4 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+                >
+                  {savingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
                 </button>
               </div>
             </form>

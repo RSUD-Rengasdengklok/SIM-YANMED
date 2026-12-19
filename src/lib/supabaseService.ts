@@ -887,6 +887,73 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     });
   }
 
+  const editUserMatch = rawPath.match(/^\/api\/users\/([^/]+)$/);
+  if (editUserMatch && method === 'PUT') {
+    const targetUsername = decodeURIComponent(editUserMatch[1]).trim().toLowerCase();
+    const namaLengkap = String(body.namaLengkap || '').trim();
+    if (!namaLengkap) throw new Error('Nama Lengkap wajib diisi.');
+    const jabatan = String(body.jabatan || '').trim();
+    const nipStr = String(body.nipStr || '').trim() || null;
+    const validRoles: RoleCode[] = ['SUPER_ADMIN', 'MANAJEMEN', 'KEPALA_UNIT', 'STAF_UNIT'];
+    const role: RoleCode = validRoles.includes(body.role as RoleCode) ? (body.role as RoleCode) : 'STAF_UNIT';
+    const rawUnit = String(body.unitCode || 'RAD');
+    const unitCode: UnitCode | 'ALL' =
+      role === 'SUPER_ADMIN' || role === 'MANAJEMEN'
+        ? 'ALL'
+        : rawUnit in UNIT_MAP
+          ? (rawUnit as UnitCode)
+          : 'RAD';
+    const isSelf = targetUsername === user.username.toLowerCase();
+    const statusAktif = isSelf ? true : body.statusAktif !== false;
+
+    const { data: oldProf, error: findErr } = await sb
+      .from('profiles')
+      .select('*')
+      .eq('username', targetUsername)
+      .maybeSingle();
+    if (findErr) throw new Error(findErr.message);
+    if (!oldProf) throw new Error('Akun petugas tidak ditemukan.');
+
+    const { data: updatedProf, error: updErr } = await sb
+      .from('profiles')
+      .update({
+        nama_lengkap: namaLengkap,
+        jabatan,
+        nip_str: nipStr,
+        role,
+        unit_code: unitCode,
+        status_aktif: statusAktif,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', oldProf.id)
+      .select()
+      .single();
+    if (updErr) throw new Error(updErr.message);
+
+    await sb.from('audit_logs').insert({
+      action: 'UPDATE',
+      entity: 'profiles',
+      entity_id: targetUsername,
+      unit_code: unitCode,
+      actor_id: user.id,
+      actor_username: user.username,
+      actor_name: user.namaLengkap,
+      actor_role: user.role,
+      summary: `Mengedit profil akun ${targetUsername} (${namaLengkap} · ${role})`,
+      old_data: oldProf,
+      new_data: updatedProf,
+    });
+
+    const [profRes, permsRes] = await Promise.all([
+      sb.from('profiles').select('*').order('created_at', { ascending: true }),
+      sb.from('role_permissions').select('*'),
+    ]);
+    return {
+      users: ((profRes.data || []) as Record<string, unknown>[]).map(mapDbProfile),
+      rolePermissions: rowsToRolePerms((permsRes.data || []) as Record<string, unknown>[]),
+    } as unknown as T;
+  }
+
   const delUserMatch = rawPath.match(/^\/api\/users\/([^/]+)$/);
   if (delUserMatch && method === 'DELETE') {
     const res = await callEdgeFunction<{ profiles: Record<string, unknown>[]; rolePermissions: Record<string, unknown>[] }>(

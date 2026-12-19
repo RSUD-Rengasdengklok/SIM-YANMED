@@ -23,8 +23,8 @@ declare
   v_email text;
   v_uid uuid;
 begin
-  if v_default_password = 'GANTI_PASSWORD_AMAN_MIN_8' or length(v_default_password) < 8 then
-    raise exception 'Ganti nilai v_default_password dengan password sementara minimal 8 karakter sebelum menjalankan script ini.';
+  if v_default_password = ('GANTI_PASSWORD_' || 'AMAN_MIN_8') or length(v_default_password) < 8 then
+    raise exception 'Ganti nilai v_default_password di baris declare dengan password sementara minimal 8 karakter sebelum menjalankan script ini.';
   end if;
 
   for v_rec in

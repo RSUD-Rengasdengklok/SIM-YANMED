@@ -1138,6 +1138,7 @@ app.post('/api/users', requireAuth, requireFeature('manajemen_user_role'), (req:
     const old = toPublicUser(existing);
     existing.namaLengkap = namaLengkap;
     existing.jabatan = String(b.jabatan || existing.jabatan);
+    if (b.nipStr !== undefined) existing.nipStr = String(b.nipStr || '').trim() || undefined;
     existing.role = role;
     existing.unitCode = unitCode;
     existing.statusAktif = b.statusAktif !== false;
@@ -1159,6 +1160,7 @@ app.post('/api/users', requireAuth, requireFeature('manajemen_user_role'), (req:
       username,
       namaLengkap,
       jabatan: String(b.jabatan || 'Staf Unit'),
+      nipStr: String(b.nipStr || '').trim() || undefined,
       role,
       unitCode,
       statusAktif: true,
@@ -1168,6 +1170,37 @@ app.post('/api/users', requireAuth, requireFeature('manajemen_user_role'), (req:
     state.users.push(created);
     pushAudit(actor, 'INSERT', 'users', created.id, unitCode, `Menambahkan akun petugas baru: ${username} (${role})`, null, toPublicUser(created) as unknown as Record<string, unknown>);
   }
+  saveState(state);
+  res.json({ users: state.users.map(toPublicUser), rolePermissions: state.rolePermissions });
+});
+
+app.put('/api/users/:username', requireAuth, requireFeature('manajemen_user_role'), (req: AuthedRequest, res) => {
+  const actor = req.user!;
+  const targetUsername = decodeURIComponent(req.params.username).trim().toLowerCase();
+  const existing = state.users.find((u) => u.username.toLowerCase() === targetUsername);
+  if (!existing) {
+    res.status(404).json({ error: 'Akun petugas tidak ditemukan.' });
+    return;
+  }
+  const b = req.body || {};
+  const namaLengkap = String(b.namaLengkap || '').trim();
+  if (!namaLengkap) {
+    res.status(400).json({ error: 'Nama Lengkap wajib diisi.' });
+    return;
+  }
+  const role: RoleCode =
+    b.role === 'SUPER_ADMIN' || b.role === 'MANAJEMEN' || b.role === 'KEPALA_UNIT' ? b.role : 'STAF_UNIT';
+  const unitCode: UnitCode | 'ALL' =
+    role === 'SUPER_ADMIN' || role === 'MANAJEMEN' ? 'ALL' : ((String(b.unitCode || 'RAD') as UnitCode) in UNIT_MAP ? (String(b.unitCode || 'RAD') as UnitCode) : 'RAD');
+
+  const old = toPublicUser(existing);
+  existing.namaLengkap = namaLengkap;
+  existing.jabatan = String(b.jabatan ?? existing.jabatan).trim();
+  existing.nipStr = String(b.nipStr ?? existing.nipStr ?? '').trim() || undefined;
+  existing.role = role;
+  existing.unitCode = unitCode;
+  existing.statusAktif = existing.id === actor.id ? true : b.statusAktif !== false;
+  pushAudit(actor, 'UPDATE', 'users', existing.id, unitCode, `Mengedit profil akun petugas: ${existing.username} (${role})`, old as unknown as Record<string, unknown>, toPublicUser(existing) as unknown as Record<string, unknown>);
   saveState(state);
   res.json({ users: state.users.map(toPublicUser), rolePermissions: state.rolePermissions });
 });
