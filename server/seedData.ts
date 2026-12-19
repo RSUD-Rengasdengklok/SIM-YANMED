@@ -555,7 +555,8 @@ export function createInitialSeedState(): PersistedState {
     jabatan: string,
     role: UserProfile['role'],
     unitCode: UnitCode | 'ALL',
-    seedPass: string
+    seedPass: string,
+    ranapZone?: UserProfile['ranapZone']
   ): StoredUser => {
     const { hash, salt } = hashPassword(seedPass);
     return {
@@ -565,13 +566,14 @@ export function createInitialSeedState(): PersistedState {
       jabatan,
       role,
       unitCode,
+      ranapZone: ranapZone ?? null,
       statusAktif: true,
       passwordHash: hash,
       passwordSalt: salt,
     };
   };
 
-  // Users use env override if provided; otherwise demo password matches username+'2026' (easy for admin to change/claim)
+  // Users use env override if provided; otherwise demo password matches unit+'2026' (easy for admin to change/claim)
   const adminPass = process.env.DEMO_ADMIN_PASSCODE?.trim() || 'rsud2026';
 
   const users: StoredUser[] = [
@@ -582,7 +584,7 @@ export function createInitialSeedState(): PersistedState {
     makeUser('USR-005', 'lab', 'Dina Mariani, A.Md.AK', 'Koordinator Laboratorium', 'KEPALA_UNIT', 'LAB', 'lab2026'),
     makeUser('USR-006', 'farmasi', 'apt. Rina Wulandari, S.Farm', 'Kepala Instalasi Farmasi', 'KEPALA_UNIT', 'FAR', 'far2026'),
     makeUser('USR-007', 'igd', 'dr. Dimas Pratama', 'Koordinator IGD 24 Jam', 'KEPALA_UNIT', 'IGD', 'igd2026'),
-    makeUser('USR-008', 'ranap', 'Ns. Desi Ratnasari, S.Kep', 'Koordinator Rawat Inap', 'KEPALA_UNIT', 'RI', 'ranap2026'),
+    makeUser('USR-008', 'ranap', 'Ns. Desi Ratnasari, S.Kep', 'Kepala Unit Rawat Inap', 'KEPALA_UNIT', 'RI', 'ranap2026', null),
     makeUser('USR-009', 'rajal', 'Ns. Mega Utami, S.Kep', 'Koordinator Rawat Jalan', 'KEPALA_UNIT', 'RJ', 'rajal2026'),
     makeUser('USR-010', 'icu', 'Ns. Wahyu Hidayat, S.Kep', 'Koordinator ICU/PICU/NICU', 'KEPALA_UNIT', 'ICU', 'icu2026'),
     makeUser('USR-011', 'ibs', 'Ns. Heri Susanto, S.Kep', 'Koordinator Kamar Operasi (IBS)', 'KEPALA_UNIT', 'IBS', 'ibs2026'),
@@ -593,6 +595,11 @@ export function createInitialSeedState(): PersistedState {
     makeUser('USR-016', 'rm', 'Indra Gunawan, A.Md.RMIK', 'Koordinator Rekam Medis', 'KEPALA_UNIT', 'RM', 'rm2026'),
     makeUser('USR-017', 'cssd', 'Supriadi, A.Md.Kep', 'Koordinator CSSD', 'KEPALA_UNIT', 'CSSD', 'cssd2026'),
     makeUser('USR-018', 'jenazah', 'M. Ridwan, S.Kom', 'Koordinator Pemulasaraan Jenazah', 'KEPALA_UNIT', 'PJZ', 'pjz2026'),
+    makeUser('USR-019', 'koord_fatmawati', 'Koordinator Zona Fatmawati', 'Koordinator Zona Fatmawati (Lt. 3 · KIA)', 'STAF_UNIT', 'RI', 'ranap2026', 'Z01'),
+    makeUser('USR-020', 'koord_soekarni', 'Koordinator Zona Soekarni', 'Koordinator Zona Soekarni (Lt. 4 · Dewasa Laki-laki)', 'STAF_UNIT', 'RI', 'ranap2026', 'Z02'),
+    makeUser('USR-021', 'koord_syahrir', 'Koordinator Zona Sutan Syahrir', 'Koordinator Zona Sutan Syahrir (Lt. 5 · Anak)', 'STAF_UNIT', 'RI', 'ranap2026', 'Z03'),
+    makeUser('USR-022', 'koord_soekarno', 'Koordinator Zona Soekarno', 'Koordinator Zona Soekarno (Lt. 6 · VVIP/VIP/Kelas 1)', 'STAF_UNIT', 'RI', 'ranap2026', 'Z04'),
+    makeUser('USR-023', 'koord_hatta', 'Koordinator Zona M. Hatta', 'Koordinator Zona M. Hatta (Lt. 5 · Dewasa Perempuan)', 'STAF_UNIT', 'RI', 'ranap2026', 'Z05'),
   ];
 
   const master: MasterDataBundle = {

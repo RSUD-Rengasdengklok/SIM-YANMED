@@ -44,6 +44,114 @@ export const RANAP_ZONE_MAP: Record<RanapZoneCode, RanapZoneMeta> = {
   Z05: RANAP_ZONES[4],
 };
 
+export interface RanapZoneCoordinatorPreset {
+  username: string;
+  namaLengkap: string;
+  jabatan: string;
+  ranapZone: RanapZoneCode;
+}
+
+export const RANAP_ZONE_COORDINATORS: RanapZoneCoordinatorPreset[] = [
+  {
+    username: 'koord_fatmawati',
+    namaLengkap: 'Koordinator Zona Fatmawati',
+    jabatan: 'Koordinator Zona Fatmawati (Lt. 3 · KIA)',
+    ranapZone: 'Z01',
+  },
+  {
+    username: 'koord_soekarni',
+    namaLengkap: 'Koordinator Zona Soekarni',
+    jabatan: 'Koordinator Zona Soekarni (Lt. 4 · Dewasa Laki-laki)',
+    ranapZone: 'Z02',
+  },
+  {
+    username: 'koord_syahrir',
+    namaLengkap: 'Koordinator Zona Sutan Syahrir',
+    jabatan: 'Koordinator Zona Sutan Syahrir (Lt. 5 · Anak)',
+    ranapZone: 'Z03',
+  },
+  {
+    username: 'koord_soekarno',
+    namaLengkap: 'Koordinator Zona Soekarno',
+    jabatan: 'Koordinator Zona Soekarno (Lt. 6 · VVIP/VIP/Kelas 1)',
+    ranapZone: 'Z04',
+  },
+  {
+    username: 'koord_hatta',
+    namaLengkap: 'Koordinator Zona M. Hatta',
+    jabatan: 'Koordinator Zona M. Hatta (Lt. 5 · Dewasa Perempuan)',
+    ranapZone: 'Z05',
+  },
+];
+
+const VALID_RANAP_ZONES = new Set<string>(['Z01', 'Z02', 'Z03', 'Z04', 'Z05']);
+
+export function normalizeRanapZone(value: unknown): RanapZoneCode | null {
+  const code = String(value || '').trim().toUpperCase();
+  return VALID_RANAP_ZONES.has(code) ? (code as RanapZoneCode) : null;
+}
+
+export function getRanapAssignedZone(
+  user: { role: string; unitCode: string; ranapZone?: RanapZoneCode | null } | null | undefined
+): RanapZoneCode | null {
+  if (!user) return null;
+  if (user.role === 'SUPER_ADMIN' || user.role === 'MANAJEMEN') return null;
+  if (user.unitCode !== 'RI') return null;
+  if (user.role === 'KEPALA_UNIT') return null;
+  return normalizeRanapZone(user.ranapZone);
+}
+
+export function isRanapZoneCoordinator(
+  user: { role: string; unitCode: string; ranapZone?: RanapZoneCode | null } | null | undefined
+): boolean {
+  return Boolean(getRanapAssignedZone(user));
+}
+
+export function canWriteRanapAny(
+  user: { role: string; unitCode: string; ranapZone?: RanapZoneCode | null } | null | undefined
+): boolean {
+  if (!user) return false;
+  if (user.role === 'SUPER_ADMIN') return true;
+  if (user.unitCode !== 'RI') return false;
+  if (user.role === 'KEPALA_UNIT') return true;
+  if (user.role === 'STAF_UNIT') return Boolean(normalizeRanapZone(user.ranapZone));
+  return false;
+}
+
+export function canWriteRanapZone(
+  user: { role: string; unitCode: string; ranapZone?: RanapZoneCode | null } | null | undefined,
+  zoneCode: RanapZoneCode
+): boolean {
+  if (!user) return false;
+  if (user.role === 'SUPER_ADMIN') return true;
+  if (user.unitCode !== 'RI') return false;
+  if (user.role === 'KEPALA_UNIT') return true;
+  if (user.role === 'STAF_UNIT') {
+    const assigned = normalizeRanapZone(user.ranapZone);
+    // Fail closed: RI staff without an assigned zone cannot edit; zone coordinators are strictly locked to their zone
+    return assigned ? assigned === zoneCode : false;
+  }
+  return false;
+}
+
+export function canDeleteRanapEpisode(
+  user: { role: string; unitCode: string; ranapZone?: RanapZoneCode | null } | null | undefined
+): boolean {
+  if (!user) return false;
+  return user.role === 'SUPER_ADMIN' || (user.unitCode === 'RI' && user.role === 'KEPALA_UNIT');
+}
+
+export function canEditRanapTargets(
+  user: { role: string; unitCode: string; ranapZone?: RanapZoneCode | null } | null | undefined
+): boolean {
+  if (!user) return false;
+  return (
+    user.role === 'SUPER_ADMIN' ||
+    user.role === 'MANAJEMEN' ||
+    (user.unitCode === 'RI' && user.role === 'KEPALA_UNIT')
+  );
+}
+
 export const RANAP_CLASS_ORDER: RanapClassCode[] = [
   'VVIP',
   'VIP',

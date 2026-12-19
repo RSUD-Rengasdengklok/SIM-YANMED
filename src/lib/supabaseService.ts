@@ -40,6 +40,7 @@ import { computeAnalytics } from '../shared/analytics';
 import { buildDuplicateKey, MAX_SIMRS_IMPORT_ROWS } from '../shared/simrsImport';
 import { handleBdrsSupabaseRequest } from './bdrsSupabase';
 import { fetchPublicRanapTvSupabase, handleRanapSupabaseRequest } from './ranapSupabase';
+import { normalizeRanapZone } from '../shared/ranap';
 
 let cachedProfile: UserProfile | null = null;
 let cachedPermissions: RolePermissionsMap = structuredClone(DEFAULT_ROLE_PERMISSIONS);
@@ -232,6 +233,7 @@ function mapDbProfile(row: Record<string, unknown>): UserProfile {
     nipStr: row.nip_str ? String(row.nip_str) : undefined,
     role: String(row.role) as RoleCode,
     unitCode: String(row.unit_code || 'RAD') as UnitCode | 'ALL',
+    ranapZone: normalizeRanapZone(row.ranap_zone),
     statusAktif: Boolean(row.status_aktif),
   };
 }
@@ -1105,6 +1107,7 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
         : rawUnit in UNIT_MAP
           ? (rawUnit as UnitCode)
           : 'RAD';
+    const ranapZone = unitCode === 'RI' && role === 'STAF_UNIT' ? normalizeRanapZone(body.ranapZone) : null;
     const isSelf = targetUsername === user.username.toLowerCase();
     const statusAktif = isSelf ? true : body.statusAktif !== false;
 
@@ -1124,6 +1127,7 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
         nip_str: nipStr,
         role,
         unit_code: unitCode,
+        ranap_zone: ranapZone,
         status_aktif: statusAktif,
         updated_at: new Date().toISOString(),
       })

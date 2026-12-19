@@ -1,7 +1,8 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { KeyRound, Pencil, Plus, Save, Shield, Trash2, Users, X } from 'lucide-react';
-import { FeatureKey, RoleCode, RolePermissionsMap, UnitCode, UserProfile } from '../shared/types';
+import { FeatureKey, RanapZoneCode, RoleCode, RolePermissionsMap, UnitCode, UserProfile } from '../shared/types';
 import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
+import { RANAP_ZONE_MAP, RANAP_ZONES } from '../shared/ranap';
 import { apiFetch } from '../lib/api';
 import { isSupabaseEnabled } from '../lib/supabase';
 
@@ -38,6 +39,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
   const [jabatan, setJabatan] = useState('Staf Unit');
   const [role, setRole] = useState<RoleCode>('STAF_UNIT');
   const [unitCode, setUnitCode] = useState<UnitCode>('RAD');
+  const [ranapZone, setRanapZone] = useState<'' | RanapZoneCode>('');
   const [password, setPassword] = useState('');
 
   const [resetTarget, setResetTarget] = useState<UserProfile | null>(null);
@@ -53,6 +55,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
   const [editNipStr, setEditNipStr] = useState('');
   const [editRole, setEditRole] = useState<RoleCode>('STAF_UNIT');
   const [editUnit, setEditUnit] = useState<UnitCode>('RAD');
+  const [editRanapZone, setEditRanapZone] = useState<'' | RanapZoneCode>('');
   const [editAktif, setEditAktif] = useState(true);
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -63,6 +66,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
     setEditNipStr(u.nipStr || '');
     setEditRole(u.role);
     setEditUnit(u.unitCode === 'ALL' ? 'RAD' : u.unitCode);
+    setEditRanapZone(u.ranapZone || '');
     setEditAktif(u.statusAktif);
   };
 
@@ -81,6 +85,10 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
             nipStr: editNipStr.trim(),
             role: editRole,
             unitCode: editRole === 'SUPER_ADMIN' || editRole === 'MANAJEMEN' ? 'ALL' : editUnit,
+            ranapZone:
+              editRole === 'STAF_UNIT' && editUnit === 'RI' && editRanapZone
+                ? editRanapZone
+                : null,
             statusAktif: editAktif,
           }),
         }
@@ -145,14 +153,26 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
   const handleCreateUser = async (e: FormEvent) => {
     e.preventDefault();
     try {
+      const assignedZone =
+        role === 'STAF_UNIT' && unitCode === 'RI' && ranapZone ? ranapZone : null;
       const res = await apiFetch<{ users: UserProfile[]; rolePermissions: RolePermissionsMap }>('/api/users', {
         method: 'POST',
-        body: JSON.stringify({ username, email, namaLengkap, jabatan, role, unitCode, password }),
+        body: JSON.stringify({
+          username,
+          email,
+          namaLengkap,
+          jabatan,
+          role,
+          unitCode,
+          ranapZone: assignedZone,
+          password,
+        }),
       });
       setUsers(res.users);
       setUsername('');
       setEmail('');
       setNamaLengkap('');
+      setRanapZone('');
       setPassword('');
       onToast('Akun petugas berhasil disimpan.', 'success');
     } catch (err) {
@@ -306,7 +326,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
             onClick={() => setShowBulkModal(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#15803D] text-[#15803D] dark:text-[#34D399] dark:border-[#34D399]/60 hover:bg-[#E8F5EC] dark:hover:bg-[#163125] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Users className="w-3.5 h-3.5" /> Buat Akun 15 Unit + Manajemen
+            <Users className="w-3.5 h-3.5" /> Buat Akun 21 Unit &amp; Zona
           </button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
@@ -327,6 +347,29 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
           </select>
           <input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password awal" className="px-3 py-2 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white" />
         </div>
+        {role === 'STAF_UNIT' && unitCode === 'RI' && (
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-1">
+            <label className="text-xs font-semibold text-[#0F1E17] dark:text-white shrink-0">
+              Zona Rawat Inap (Koordinator Zona):
+            </label>
+            <select
+              required
+              value={ranapZone}
+              onChange={(e) => setRanapZone(e.target.value as '' | RanapZoneCode)}
+              className="sm:max-w-xs px-3 py-2 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white"
+            >
+              <option value="">-- Pilih Zona --</option>
+              {RANAP_ZONES.map((z) => (
+                <option key={z.kode} value={z.kode}>
+                  {z.kode} · {z.nama} ({z.lantai})
+                </option>
+              ))}
+            </select>
+            <span className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+              Staf unit Rawat Inap wajib ditugaskan ke salah satu zona.
+            </span>
+          </div>
+        )}
         <div className="flex justify-end">
           <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer">
             <Plus className="w-4 h-4" /> Simpan Akun
@@ -365,7 +408,11 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
                 </td>
                 <td className="py-3 px-4 text-xs font-medium text-[#15803D] dark:text-[#34D399]">{ROLE_LABELS[u.role]}</td>
                 <td className="py-3 px-4 text-xs text-[#55695E] dark:text-[#9BB2A5]">
-                  {u.unitCode === 'ALL' ? 'Semua 15 Unit' : UNIT_MAP[u.unitCode]?.shortName}
+                  {u.unitCode === 'ALL'
+                    ? 'Semua 15 Unit'
+                    : u.unitCode === 'RI'
+                      ? `Rawat Inap · ${u.ranapZone ? RANAP_ZONE_MAP[u.ranapZone]?.nama : 'Semua 5 Zona'}`
+                      : UNIT_MAP[u.unitCode]?.shortName}
                 </td>
                 <td className="py-3 px-4 text-right">
                   <div className="inline-flex items-center gap-2">
@@ -434,18 +481,21 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl w-full max-w-md p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">Buat Akun 15 Unit + Manajemen</h3>
+              <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">Buat Akun 15 Unit + Manajemen + 5 Zona</h3>
               <button type="button" onClick={() => setShowBulkModal(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] leading-relaxed">
-              Sistem akan membuat <strong>16 akun username-only</strong> secara otomatis (<span className="font-mono">manajemen</span>,{' '}
+              Sistem akan membuat <strong>21 akun username-only</strong> secara otomatis (<span className="font-mono">manajemen</span>,{' '}
               <span className="font-mono">radiologi</span>, <span className="font-mono">lab</span>, <span className="font-mono">farmasi</span>,{' '}
               <span className="font-mono">gizi</span>, <span className="font-mono">rehab</span>, <span className="font-mono">bdrs</span>,{' '}
               <span className="font-mono">rm</span>, <span className="font-mono">cssd</span>, <span className="font-mono">jenazah</span>,{' '}
               <span className="font-mono">igd</span>, <span className="font-mono">rajal</span>, <span className="font-mono">ranap</span>,{' '}
-              <span className="font-mono">icu</span>, <span className="font-mono">ibs</span>, <span className="font-mono">vk</span>).
+              <span className="font-mono">icu</span>, <span className="font-mono">ibs</span>, <span className="font-mono">vk</span>,{' '}
+              <span className="font-mono">koord_fatmawati</span>, <span className="font-mono">koord_soekarni</span>,{' '}
+              <span className="font-mono">koord_syahrir</span>, <span className="font-mono">koord_soekarno</span>,{' '}
+              <span className="font-mono">koord_hatta</span>).
               Akun yang sudah ada akan dilewati.
             </p>
             <form onSubmit={handleSeedAllUnits} className="space-y-4">
@@ -479,7 +529,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
                   disabled={seedingBulk}
                   className="px-4 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
                 >
-                  {seedingBulk ? 'Membuat akun...' : 'Buat 16 Akun Unit'}
+                  {seedingBulk ? 'Membuat akun...' : 'Buat 21 Akun Unit & Zona'}
                 </button>
               </div>
             </form>
@@ -555,6 +605,26 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
                   </select>
                 </div>
               </div>
+              {editRole === 'STAF_UNIT' && editUnit === 'RI' && (
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F1E17] dark:text-white mb-1">
+                    Zona Rawat Inap
+                  </label>
+                  <select
+                    required
+                    value={editRanapZone}
+                    onChange={(e) => setEditRanapZone(e.target.value as '' | RanapZoneCode)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white"
+                  >
+                    <option value="">-- Pilih Zona --</option>
+                    {RANAP_ZONES.map((z) => (
+                      <option key={z.kode} value={z.kode}>
+                        {z.kode} · {z.nama} ({z.lantai})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <label className="flex items-center gap-2.5 pt-1 text-xs font-medium text-[#0F1E17] dark:text-white cursor-pointer">
                 <input
                   type="checkbox"

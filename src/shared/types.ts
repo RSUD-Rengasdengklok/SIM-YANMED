@@ -65,6 +65,7 @@ export interface UserProfile {
   nipStr?: string;
   role: RoleCode;
   unitCode: UnitCode | 'ALL';
+  ranapZone?: RanapZoneCode | null;
   statusAktif: boolean;
 }
 

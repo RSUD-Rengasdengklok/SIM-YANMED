@@ -1,8 +1,9 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { ArrowRight, Eye, EyeOff, Info, Lock, Tv, User } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { RoleCode, UnitCode, UserProfile } from '../shared/types';
+import { RanapZoneCode, RoleCode, UnitCode, UserProfile } from '../shared/types';
 import { ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
+import { RANAP_ZONE_MAP } from '../shared/ranap';
 import loginBackdrop from '../assets/images/rsud_login_backdrop_1797668618478.jpg';
 import rsudLogo from '../assets/images/logo-rsud-rengasdengklok.png';
 
@@ -14,6 +15,7 @@ interface DemoAccount {
   jabatan: string;
   role: RoleCode;
   unitCode: UnitCode | 'ALL';
+  ranapZone?: RanapZoneCode | null;
 }
 
 interface LoginSuccessPayload {
@@ -341,7 +343,9 @@ export function LoginView({ onSuccess, supabaseConfigured, onOpenTvDisplay }: Lo
                         {unitText}
                       </div>
                       <div className="text-[10px] text-[#556F62] dark:text-emerald-100/65 truncate">
-                        {ROLE_LABELS[acc.role]}
+                        {acc.ranapZone && RANAP_ZONE_MAP[acc.ranapZone]
+                          ? `Koord. ${RANAP_ZONE_MAP[acc.ranapZone].nama}`
+                          : ROLE_LABELS[acc.role]}
                       </div>
                     </button>
                   );

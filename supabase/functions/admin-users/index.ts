@@ -14,12 +14,15 @@ const VALID_UNITS = [
   'IGD', 'RJ', 'RI', 'ICU', 'IBS', 'VK',
 ] as const;
 
+const VALID_RANAP_ZONES = ['Z01', 'Z02', 'Z03', 'Z04', 'Z05'] as const;
+
 interface UnitAccountPreset {
   username: string;
   namaLengkap: string;
   jabatan: string;
-  role: 'MANAJEMEN' | 'KEPALA_UNIT';
+  role: 'MANAJEMEN' | 'KEPALA_UNIT' | 'STAF_UNIT';
   unitCode: string;
+  ranapZone?: string | null;
 }
 
 const ALL_UNIT_ACCOUNTS: UnitAccountPreset[] = [
@@ -35,10 +38,15 @@ const ALL_UNIT_ACCOUNTS: UnitAccountPreset[] = [
   { username: 'jenazah', namaLengkap: 'Koordinator Pemulasaraan Jenazah', jabatan: 'Koordinator Pemulasaraan Jenazah', role: 'KEPALA_UNIT', unitCode: 'PJZ' },
   { username: 'igd', namaLengkap: 'Koordinator IGD 24 Jam', jabatan: 'Koordinator IGD', role: 'KEPALA_UNIT', unitCode: 'IGD' },
   { username: 'rajal', namaLengkap: 'Koordinator Rawat Jalan', jabatan: 'Koordinator Rawat Jalan', role: 'KEPALA_UNIT', unitCode: 'RJ' },
-  { username: 'ranap', namaLengkap: 'Koordinator Rawat Inap', jabatan: 'Koordinator Rawat Inap', role: 'KEPALA_UNIT', unitCode: 'RI' },
+  { username: 'ranap', namaLengkap: 'Kepala Unit Rawat Inap', jabatan: 'Kepala Unit Rawat Inap', role: 'KEPALA_UNIT', unitCode: 'RI', ranapZone: null },
   { username: 'icu', namaLengkap: 'Koordinator ICU/PICU/NICU', jabatan: 'Koordinator ICU/PICU/NICU', role: 'KEPALA_UNIT', unitCode: 'ICU' },
   { username: 'ibs', namaLengkap: 'Koordinator Kamar Operasi (IBS)', jabatan: 'Koordinator IBS', role: 'KEPALA_UNIT', unitCode: 'IBS' },
   { username: 'vk', namaLengkap: 'Koordinator VK / Kebidanan', jabatan: 'Koordinator VK / Kebidanan', role: 'KEPALA_UNIT', unitCode: 'VK' },
+  { username: 'koord_fatmawati', namaLengkap: 'Koordinator Zona Fatmawati', jabatan: 'Koordinator Zona Fatmawati (Lt. 3 · KIA)', role: 'STAF_UNIT', unitCode: 'RI', ranapZone: 'Z01' },
+  { username: 'koord_soekarni', namaLengkap: 'Koordinator Zona Soekarni', jabatan: 'Koordinator Zona Soekarni (Lt. 4 · Dewasa Laki-laki)', role: 'STAF_UNIT', unitCode: 'RI', ranapZone: 'Z02' },
+  { username: 'koord_syahrir', namaLengkap: 'Koordinator Zona Sutan Syahrir', jabatan: 'Koordinator Zona Sutan Syahrir (Lt. 5 · Anak)', role: 'STAF_UNIT', unitCode: 'RI', ranapZone: 'Z03' },
+  { username: 'koord_soekarno', namaLengkap: 'Koordinator Zona Soekarno', jabatan: 'Koordinator Zona Soekarno (Lt. 6 · VVIP/VIP/Kelas 1)', role: 'STAF_UNIT', unitCode: 'RI', ranapZone: 'Z04' },
+  { username: 'koord_hatta', namaLengkap: 'Koordinator Zona M. Hatta', jabatan: 'Koordinator Zona M. Hatta (Lt. 5 · Dewasa Perempuan)', role: 'STAF_UNIT', unitCode: 'RI', ranapZone: 'Z05' },
 ];
 
 function sanitizeUsername(raw: string): string {
@@ -163,6 +171,7 @@ Deno.serve(async (req: Request) => {
           jabatan: preset.jabatan,
           role: preset.role,
           unit_code: preset.unitCode,
+          ranap_zone: preset.ranapZone ?? null,
           status_aktif: true,
         });
         if (profErr) {
@@ -204,6 +213,11 @@ Deno.serve(async (req: Request) => {
       const requestedUnit = String(body?.unitCode || 'RAD');
       const safeUnit = VALID_UNITS.includes(requestedUnit as (typeof VALID_UNITS)[number]) ? requestedUnit : 'RAD';
       const unitCode = role === 'SUPER_ADMIN' || role === 'MANAJEMEN' ? 'ALL' : safeUnit;
+      const rawZone = String(body?.ranapZone || '').trim().toUpperCase();
+      const ranapZone =
+        unitCode === 'RI' && role === 'STAF_UNIT' && VALID_RANAP_ZONES.includes(rawZone as (typeof VALID_RANAP_ZONES)[number])
+          ? rawZone
+          : null;
       const password = String(body?.password || '');
 
       if (!username || !namaLengkap) {
@@ -219,7 +233,7 @@ Deno.serve(async (req: Request) => {
       if (existingProf) {
         await adminClient
           .from('profiles')
-          .update({ nama_lengkap: namaLengkap, jabatan, role, unit_code: unitCode, status_aktif: true })
+          .update({ nama_lengkap: namaLengkap, jabatan, role, unit_code: unitCode, ranap_zone: ranapZone, status_aktif: true })
           .eq('id', existingProf.id);
         if (password.length >= 6) {
           await adminClient.auth.admin.updateUserById(existingProf.id, { password });
@@ -246,6 +260,7 @@ Deno.serve(async (req: Request) => {
           jabatan,
           role,
           unit_code: unitCode,
+          ranap_zone: ranapZone,
           status_aktif: true,
         });
         if (profErr) {

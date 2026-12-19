@@ -36,6 +36,9 @@ import {
 import {
   buildPublicTvSummary,
   calculateLosDays,
+  canDeleteRanapEpisode,
+  canEditRanapTargets,
+  canWriteRanapZone,
   computeRanapAgeGroup,
   DEFAULT_RANAP_SETTINGS,
   diffMinutesWrap,
@@ -44,6 +47,8 @@ import {
   getQuarterFromIso,
   getTodayWibIso,
   isVisiteTimeCompliant,
+  normalizeRanapZone,
+  RANAP_ZONE_COORDINATORS,
   RANAP_ZONE_MAP,
 } from './src/shared/ranap.ts';
 import {
@@ -135,6 +140,30 @@ function saveState(next: PersistedState): void {
 
 let state: PersistedState = loadState();
 
+// Ensure the 5 Rawat Inap zone coordinator accounts exist in demo mode even when loading an older state file
+if (!SUPABASE_CONFIGURED) {
+  let added = false;
+  for (const preset of RANAP_ZONE_COORDINATORS) {
+    if (!state.users.some((u) => u.username.toLowerCase() === preset.username)) {
+      const { hash, salt } = hashPassword('ranap2026');
+      state.users.push({
+        id: `USR-${String(state.users.length + 1).padStart(3, '0')}`,
+        username: preset.username,
+        namaLengkap: preset.namaLengkap,
+        jabatan: preset.jabatan,
+        role: 'STAF_UNIT',
+        unitCode: 'RI',
+        ranapZone: preset.ranapZone,
+        statusAktif: true,
+        passwordHash: hash,
+        passwordSalt: salt,
+      });
+      added = true;
+    }
+  }
+  if (added) saveState(state);
+}
+
 // In-memory session tokens (never persisted as plaintext client credentials)
 interface SessionEntry {
   userId: string;
@@ -153,6 +182,7 @@ function toPublicUser(u: StoredUser): UserProfile {
     nipStr: u.nipStr,
     role: u.role,
     unitCode: u.unitCode,
+    ranapZone: u.ranapZone ?? null,
     statusAktif: u.statusAktif,
   };
 }
@@ -408,6 +438,7 @@ app.get('/api/auth/demo-accounts', (_req, res) => {
       jabatan: u.jabatan,
       role: u.role,
       unitCode: u.unitCode,
+      ranapZone: u.ranapZone ?? null,
     }));
   res.json({ accounts: showcase, demoEnabled: true });
 });
@@ -1374,6 +1405,7 @@ app.post('/api/users', requireAuth, requireFeature('manajemen_user_role'), (req:
     b.role === 'SUPER_ADMIN' || b.role === 'MANAJEMEN' || b.role === 'KEPALA_UNIT' ? b.role : 'STAF_UNIT';
   const unitCode: UnitCode | 'ALL' =
     role === 'SUPER_ADMIN' || role === 'MANAJEMEN' ? 'ALL' : ((String(b.unitCode || 'RAD') as UnitCode) in UNIT_MAP ? (String(b.unitCode || 'RAD') as UnitCode) : 'RAD');
+  const ranapZone = unitCode === 'RI' && role === 'STAF_UNIT' ? normalizeRanapZone(b.ranapZone) : null;
   if (!username || !namaLengkap) {
     res.status(400).json({ error: 'Username dan Nama Lengkap wajib diisi.' });
     return;
@@ -1387,6 +1419,7 @@ app.post('/api/users', requireAuth, requireFeature('manajemen_user_role'), (req:
     if (b.nipStr !== undefined) existing.nipStr = String(b.nipStr || '').trim() || undefined;
     existing.role = role;
     existing.unitCode = unitCode;
+    existing.ranapZone = ranapZone;
     existing.statusAktif = b.statusAktif !== false;
     if (b.password && String(b.password).length >= 6) {
       const { hash, salt } = hashPassword(String(b.password));
@@ -1409,6 +1442,7 @@ app.post('/api/users', requireAuth, requireFeature('manajemen_user_role'), (req:
       nipStr: String(b.nipStr || '').trim() || undefined,
       role,
       unitCode,
+      ranapZone,
       statusAktif: true,
       passwordHash: hash,
       passwordSalt: salt,
@@ -1438,6 +1472,7 @@ app.put('/api/users/:username', requireAuth, requireFeature('manajemen_user_role
     b.role === 'SUPER_ADMIN' || b.role === 'MANAJEMEN' || b.role === 'KEPALA_UNIT' ? b.role : 'STAF_UNIT';
   const unitCode: UnitCode | 'ALL' =
     role === 'SUPER_ADMIN' || role === 'MANAJEMEN' ? 'ALL' : ((String(b.unitCode || 'RAD') as UnitCode) in UNIT_MAP ? (String(b.unitCode || 'RAD') as UnitCode) : 'RAD');
+  const ranapZone = unitCode === 'RI' && role === 'STAF_UNIT' ? normalizeRanapZone(b.ranapZone) : null;
 
   const old = toPublicUser(existing);
   existing.namaLengkap = namaLengkap;
@@ -1445,6 +1480,7 @@ app.put('/api/users/:username', requireAuth, requireFeature('manajemen_user_role
   existing.nipStr = String(b.nipStr ?? existing.nipStr ?? '').trim() || undefined;
   existing.role = role;
   existing.unitCode = unitCode;
+  existing.ranapZone = ranapZone;
   existing.statusAktif = existing.id === actor.id ? true : b.statusAktif !== false;
   pushAudit(actor, 'UPDATE', 'users', existing.id, unitCode, `Mengedit profil akun petugas: ${existing.username} (${role})`, old as unknown as Record<string, unknown>, toPublicUser(existing) as unknown as Record<string, unknown>);
   saveState(state);
@@ -2286,7 +2322,7 @@ function canWriteRanap(user: UserProfile): boolean {
 }
 
 function canDeleteRanap(user: UserProfile): boolean {
-  return user.role === 'SUPER_ADMIN' || (user.unitCode === 'RI' && user.role === 'KEPALA_UNIT');
+  return canDeleteRanapEpisode(user);
 }
 
 // Public Zero-PII TV Bed Availability Display (no auth required, never exposes patient PII)
@@ -2313,6 +2349,10 @@ app.patch('/api/ranap/beds/:id', requireAuth, (req: AuthedRequest, res) => {
   const bed = ranap.beds.find((b) => b.id === req.params.id);
   if (!bed) {
     res.status(404).json({ error: 'Tempat tidur tidak ditemukan.' });
+    return;
+  }
+  if (!canWriteRanapZone(user, bed.kodeZona)) {
+    res.status(403).json({ error: `Akses ditolak: Anda hanya dapat mengubah status bed di zona Anda (${bed.namaZona} terkunci read-only).` });
     return;
   }
   const statusBed = String(req.body?.statusBed || 'READY') as RanapBedStatus;
@@ -2342,6 +2382,10 @@ app.post('/api/ranap/episodes', requireAuth, (req: AuthedRequest, res) => {
   const bed = ranap.beds.find((b) => b.id === String(body.bedId || '').trim());
   if (!bed) {
     res.status(404).json({ error: 'Tempat tidur tujuan tidak ditemukan.' });
+    return;
+  }
+  if (!canWriteRanapZone(user, bed.kodeZona)) {
+    res.status(403).json({ error: `Akses ditolak: Anda hanya dapat menginput admisi pada zona Anda (${bed.namaZona} terkunci read-only).` });
     return;
   }
   if (bed.statusBed !== 'READY') {
@@ -2448,6 +2492,10 @@ app.put('/api/ranap/episodes/:id', requireAuth, (req: AuthedRequest, res) => {
     res.status(404).json({ error: 'Episode pasien tidak ditemukan.' });
     return;
   }
+  if (!canWriteRanapZone(user, ep.kodeZona)) {
+    res.status(403).json({ error: `Akses ditolak: Anda hanya dapat mengubah episode pasien di zona Anda (${ep.namaZona} terkunci read-only).` });
+    return;
+  }
   const oldSnap = { ...ep };
   const body = req.body || {};
   const tglLahir = normalizeIsoDate(String(body.tanggalLahir || ep.tanggalLahir));
@@ -2486,6 +2534,10 @@ app.post('/api/ranap/episodes/:id/quality', requireAuth, (req: AuthedRequest, re
   const ep = ranap.episodes.find((e) => e.id === req.params.id);
   if (!ep) {
     res.status(404).json({ error: 'Episode pasien tidak ditemukan.' });
+    return;
+  }
+  if (!canWriteRanapZone(user, ep.kodeZona)) {
+    res.status(403).json({ error: `Akses ditolak: Anda hanya dapat mencatat mutu & visite untuk pasien di zona Anda.` });
     return;
   }
   const body = req.body || {};
@@ -2545,6 +2597,15 @@ app.post('/api/ranap/episodes/:id/transfer', requireAuth, (req: AuthedRequest, r
   const targetBed = ranap.beds.find((b) => b.id === String(req.body?.targetBedId || '').trim());
   if (!ep || !targetBed) {
     res.status(404).json({ error: 'Episode atau bed tujuan tidak ditemukan.' });
+    return;
+  }
+  // Coordinator may transfer patients OUT from their own zone to any READY bed across zones
+  if (!canWriteRanapZone(user, ep.kodeZona)) {
+    res.status(403).json({ error: `Akses ditolak: Anda hanya dapat memutasi pasien dari zona milik Anda (${ep.namaZona}).` });
+    return;
+  }
+  if (ep.statusRawat !== 'DIRAWAT') {
+    res.status(400).json({ error: 'Hanya pasien berstatus DIRAWAT yang dapat dimutasi.' });
     return;
   }
   if (targetBed.statusBed !== 'READY') {
@@ -2636,6 +2697,10 @@ app.post('/api/ranap/episodes/:id/discharge', requireAuth, (req: AuthedRequest, 
     res.status(404).json({ error: 'Episode pasien tidak ditemukan.' });
     return;
   }
+  if (!canWriteRanapZone(user, ep.kodeZona)) {
+    res.status(403).json({ error: `Akses ditolak: Anda hanya dapat memproses kepulangan pasien di zona Anda (${ep.namaZona}).` });
+    return;
+  }
   const nowIso = new Date().toISOString();
   const body = req.body || {};
   const tglKeluar = normalizeIsoDate(String(body.tglKeluar || getTodayWibIso()));
@@ -2712,6 +2777,10 @@ app.post('/api/ranap/census', requireAuth, (req: AuthedRequest, res) => {
   const body = req.body || {};
   const tanggal = normalizeIsoDate(String(body.tanggal || getTodayWibIso()));
   const kodeZona = (String(body.kodeZona || 'Z01') in RANAP_ZONE_MAP ? String(body.kodeZona) : 'Z01') as RanapZoneCode;
+  if (!canWriteRanapZone(user, kodeZona)) {
+    res.status(403).json({ error: `Akses ditolak: Anda hanya dapat mengonfirmasi sensus shift untuk zona milik Anda.` });
+    return;
+  }
   const sif = (body.sif === 'SIF 2' || body.sif === 'SIF 3' ? body.sif : 'SIF 1') as ShiftCode;
   const id = `SNS-${tanggal}-${kodeZona}-${sif.replace(/\s+/g, '')}`;
   const entry: RanapShiftCensus = {
@@ -2750,7 +2819,7 @@ app.post('/api/ranap/census', requireAuth, (req: AuthedRequest, res) => {
 
 app.put('/api/ranap/settings', requireAuth, (req: AuthedRequest, res) => {
   const user = req.user!;
-  if (!canCrossUnit(user) && !canDeleteRanap(user)) {
+  if (!canEditRanapTargets(user)) {
     res.status(403).json({ error: 'Hanya Manajemen, Super Admin, atau Kepala Unit Rawat Inap yang dapat mengubah target.' });
     return;
   }

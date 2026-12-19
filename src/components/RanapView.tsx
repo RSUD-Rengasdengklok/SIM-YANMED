@@ -31,8 +31,14 @@ import type {
 } from '../shared/types';
 import {
   calculateLosDays,
+  canDeleteRanapEpisode,
+  canEditRanapTargets,
+  canWriteRanapAny,
+  canWriteRanapZone,
+  getRanapAssignedZone,
   getTodayWibIso,
   RANAP_CLASS_ORDER,
+  RANAP_ZONE_MAP,
   RANAP_ZONES,
 } from '../shared/ranap';
 import { formatDmy } from '../shared/dateUtils';
@@ -75,8 +81,13 @@ export function RanapView({
   const [loading, setLoading] = useState(true);
   const [subTab, setSubTab] = useState<RanapSubTab>('board');
 
+  const assignedZone = getRanapAssignedZone(user);
+  const canWriteAny = canWriteRanapAny(user);
+  const canDelete = canDeleteRanapEpisode(user);
+  const canEditSettings = canEditRanapTargets(user);
+
   // Board filters
-  const [zoneFilter, setZoneFilter] = useState<RanapZoneCode | 'ALL'>('ALL');
+  const [zoneFilter, setZoneFilter] = useState<RanapZoneCode | 'ALL'>(assignedZone || 'ALL');
   const [classFilter, setClassFilter] = useState<RanapClassCode | 'ALL'>('ALL');
   const [statusFilter, setStatusFilter] = useState<RanapBedStatus | 'ALL'>('ALL');
   const [boardSearch, setBoardSearch] = useState('');
@@ -84,7 +95,7 @@ export function RanapView({
   // Patient table filters
   const [patientSearch, setPatientSearch] = useState('');
   const [patientStatus, setPatientStatus] = useState<RanapEpisodeStatus | 'ALL'>('DIRAWAT');
-  const [patientZone, setPatientZone] = useState<RanapZoneCode | 'ALL'>('ALL');
+  const [patientZone, setPatientZone] = useState<RanapZoneCode | 'ALL'>(assignedZone || 'ALL');
 
   // Modals & selected items
   const [admissionOpen, setAdmissionOpen] = useState(false);
@@ -102,13 +113,10 @@ export function RanapView({
   const [settingsDraft, setSettingsDraft] = useState<RanapSettings | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
 
-  const canWrite =
-    user.role === 'SUPER_ADMIN' ||
-    (user.unitCode === 'RI' && (user.role === 'KEPALA_UNIT' || user.role === 'STAF_UNIT'));
-  const canDelete =
-    user.role === 'SUPER_ADMIN' || (user.unitCode === 'RI' && user.role === 'KEPALA_UNIT');
-  const canEditSettings =
-    user.role === 'SUPER_ADMIN' || user.role === 'MANAJEMEN' || canDelete;
+  useEffect(() => {
+    setZoneFilter(assignedZone || 'ALL');
+    setPatientZone(assignedZone || 'ALL');
+  }, [assignedZone]);
 
   const loadRanap = useCallback(
     async (silent = false) => {
@@ -260,8 +268,9 @@ export function RanapView({
   }, [ranap, patientSearch, patientStatus, patientZone]);
 
   const handleOpenBed = (bed: RanapBed) => {
+    const canEditThisBed = canWriteRanapZone(user, bed.kodeZona);
     if (bed.statusBed === 'READY') {
-      if (canWrite) {
+      if (canEditThisBed) {
         setAdmissionBed(bed);
         setEditingEpisode(null);
         setAdmissionOpen(true);
@@ -384,6 +393,8 @@ export function RanapView({
       activeEpisodeByBedId.get(selectedBed.id)
     : undefined;
 
+  const canWriteSelectedBed = selectedBed ? canWriteRanapZone(user, selectedBed.kodeZona) : false;
+
   return (
     <div className="space-y-5">
       {/* Header Toolbar */}
@@ -394,7 +405,9 @@ export function RanapView({
             Instalasi Rawat Inap
           </h2>
           <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] mt-0.5">
-            5 Zona · 123 Bed (SK Dir. 000.8.1.1/337/RSUD-Rdk/XI/2026) · {boardStats.plannedDischarge} rencana pulang
+            {assignedZone
+              ? `Akses Edit: ${RANAP_ZONE_MAP[assignedZone].nama} · Lihat semua 5 zona (read-only) · ${boardStats.plannedDischarge} rencana pulang`
+              : `5 Zona · 123 Bed (SK Dir. 000.8.1.1/337/RSUD-Rdk/XI/2026) · ${boardStats.plannedDischarge} rencana pulang`}
           </p>
         </div>
 
@@ -415,7 +428,7 @@ export function RanapView({
             <Tv className="w-3.5 h-3.5" />
             Layar TV Bed
           </button>
-          {canWrite && (
+          {canWriteAny && (
             <button
               type="button"
               onClick={() => {
@@ -685,11 +698,12 @@ export function RanapView({
                                 </div>
                               ) : bed.statusBed === 'READY' ? (
                                 <p className="text-[10px] text-[#55695E] dark:text-[#9BB2A5] mt-1">
-                                  {canWrite ? 'Klik untuk admisi' : 'Siap ditempati'}
+                                  {canWriteRanapZone(user, bed.kodeZona) ? 'Klik untuk admisi' : 'Read-only'}
                                 </p>
                               ) : (
                                 <p className="text-[10px] text-[#55695E] dark:text-[#9BB2A5] mt-1 truncate">
-                                  {bed.catatanBed || 'Klik ubah status'}
+                                  {bed.catatanBed ||
+                                    (canWriteRanapZone(user, bed.kodeZona) ? 'Klik ubah status' : 'Read-only')}
                                 </p>
                               )}
                             </button>
@@ -810,7 +824,7 @@ export function RanapView({
                         </td>
                         <td className="py-3 px-4 align-top text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
-                            {canWrite && (
+                            {canWriteRanapZone(user, ep.kodeZona) ? (
                               <>
                                 <button
                                   type="button"
@@ -853,7 +867,11 @@ export function RanapView({
                                   </>
                                 )}
                               </>
-                            )}
+                            ) : !canDelete ? (
+                              <span className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                                Read-only
+                              </span>
+                            ) : null}
                             {canDelete && (
                               <button
                                 type="button"
@@ -887,7 +905,8 @@ export function RanapView({
       {subTab === 'sensus' && (
         <RanapCensusPanel
           ranap={ranap}
-          canWrite={canWrite}
+          canWrite={canWriteAny}
+          assignedZone={assignedZone}
           defaultStaffName={user.namaLengkap}
           onUpdated={handleUpdatedBundle}
           onToast={onToast}
@@ -1079,7 +1098,7 @@ export function RanapView({
                   </p>
                 </div>
 
-                {canWrite && (
+                {canWriteSelectedBed ? (
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
@@ -1134,6 +1153,10 @@ export function RanapView({
                         : 'Tandai Rencana Pulang'}
                     </button>
                   </div>
+                ) : (
+                  <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">
+                    Tampilan read-only. Perubahan bed/pasien ini khusus Koordinator {selectedBed.namaZona} atau Kepala Unit Rawat Inap.
+                  </p>
                 )}
               </div>
             ) : (
@@ -1142,13 +1165,13 @@ export function RanapView({
                   <label className={LABEL_CLS}>Catatan Kondisi Bed (Opsional)</label>
                   <input
                     value={bedNoteDraft}
-                    disabled={!canWrite}
+                    disabled={!canWriteSelectedBed}
                     onChange={(e) => setBedNoteDraft(e.target.value)}
                     placeholder="Contoh: Sterilisasi selesai / Perbaikan roda bed"
                     className={INPUT_CLS}
                   />
                 </div>
-                {canWrite ? (
+                {canWriteSelectedBed ? (
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
@@ -1178,7 +1201,7 @@ export function RanapView({
                   </div>
                 ) : (
                   <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">
-                    Hanya petugas Rawat Inap atau Super Admin yang dapat mengubah status tempat tidur.
+                    Tampilan read-only. Perubahan bed ini khusus Koordinator {selectedBed.namaZona} atau Kepala Unit Rawat Inap.
                   </p>
                 )}
               </div>
@@ -1198,6 +1221,7 @@ export function RanapView({
         beds={ranap.beds}
         initialBed={admissionBed}
         editEpisode={editingEpisode}
+        assignedZone={assignedZone}
         master={master}
         references={ranap.references}
         onSaved={handleUpdatedBundle}

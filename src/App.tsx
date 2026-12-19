@@ -48,6 +48,7 @@ import {
   UserProfile,
 } from './shared/types';
 import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from './shared/unitsData';
+import { RANAP_ZONE_MAP } from './shared/ranap';
 import { detectActiveShift, formatDmy, formatPct } from './shared/dateUtils';
 import { apiFetch, buildFilterQuery, getAuthToken, setAuthToken } from './lib/api';
 import { isSupabaseEnabled, supabase } from './lib/supabase';
@@ -967,6 +968,7 @@ export default function App() {
               <span>
                 RSUD Rengasdengklok · <strong className="text-[#0F1E17] dark:text-white">{user.namaLengkap}</strong> · {ROLE_LABELS[user.role]}
                 {user.unitCode !== 'ALL' ? ` · ${UNIT_MAP[user.unitCode].shortName}` : ' · Akses Lintas 15 Unit'}
+                {user.unitCode === 'RI' && user.ranapZone ? ` · ${RANAP_ZONE_MAP[user.ranapZone]?.nama}` : ''}
               </span>
               <span className="font-mono">
                 {supabaseConfigured ? 'Database: Supabase' : 'Mode Demo Terpadu'} · {filter.periodeTipe === 'Tahunan' ? `Tahun ${filter.tahun}` : filter.periodeTipe === 'Bulanan' ? filter.periodeBulan : `${filter.triwulan} ${filter.tahun}`}

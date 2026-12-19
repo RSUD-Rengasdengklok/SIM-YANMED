@@ -16,6 +16,9 @@ import {
   buildInitialRanapBeds,
   buildPublicTvSummary,
   calculateLosDays,
+  canDeleteRanapEpisode,
+  canEditRanapTargets,
+  canWriteRanapZone,
   computeRanapAgeGroup,
   DEFAULT_RANAP_REFERENCES,
   DEFAULT_RANAP_SETTINGS,
@@ -334,6 +337,11 @@ export async function handleRanapSupabaseRequest<T>(
     if (statusBed === 'OCCUPIED') {
       throw new Error('Status OCCUPIED hanya berubah melalui proses Admisi pasien.');
     }
+    const { data: bedRow, error: findErr } = await sb.from('ranap_beds').select('kode_zona, nama_zona').eq('id', bedId).single();
+    if (findErr || !bedRow) throw new Error('Tempat tidur tidak ditemukan.');
+    if (!canWriteRanapZone(user, String(bedRow.kode_zona) as RanapZoneCode)) {
+      throw new Error(`Akses ditolak: Anda hanya dapat mengubah status bed di zona Anda (${String(bedRow.nama_zona)} terkunci read-only).`);
+    }
     const { error } = await sb
       .from('ranap_beds')
       .update({
@@ -352,6 +360,9 @@ export async function handleRanapSupabaseRequest<T>(
     const bedId = String(body.bedId || '').trim();
     const { data: bedRow, error: bedErr } = await sb.from('ranap_beds').select('*').eq('id', bedId).single();
     if (bedErr || !bedRow) throw new Error('Tempat tidur tujuan tidak ditemukan.');
+    if (!canWriteRanapZone(user, String(bedRow.kode_zona) as RanapZoneCode)) {
+      throw new Error(`Akses ditolak: Anda hanya dapat menginput admisi pada zona Anda (${String(bedRow.nama_zona)} terkunci read-only).`);
+    }
     if (bedRow.status_bed !== 'READY') throw new Error('Tempat tidur tidak berstatus READY.');
 
     const nowIso = new Date().toISOString();
@@ -442,6 +453,9 @@ export async function handleRanapSupabaseRequest<T>(
     const id = decodeURIComponent(epQualityMatch[1]);
     const { data: epRow, error: epErr } = await sb.from('ranap_episodes').select('*').eq('id', id).single();
     if (epErr || !epRow) throw new Error('Episode pasien tidak ditemukan.');
+    if (!canWriteRanapZone(user, String(epRow.kode_zona) as RanapZoneCode)) {
+      throw new Error('Akses ditolak: Anda hanya dapat mencatat mutu & visite untuk pasien di zona Anda.');
+    }
     const nowIso = new Date().toISOString();
     const asesmenKep = String(body.asesmenKepSelesai ?? epRow.asesmen_kep_selesai ?? '');
     const asesmenMed = String(body.asesmenMedisSelesai ?? epRow.asesmen_medis_selesai ?? '');
@@ -490,92 +504,36 @@ export async function handleRanapSupabaseRequest<T>(
     return { ranap: await loadRanapBundle(), message: 'Data mutu & visite harian tersimpan.' } as unknown as T;
   }
 
-  // Transfer / Mutasi
+  // Transfer / Mutasi (uses atomic SECURITY DEFINER RPC so zone coordinators can move patients out to READY beds in other zones)
   const epTransferMatch = rawPath.match(/^\/api\/ranap\/episodes\/([^/]+)\/transfer$/);
   if (epTransferMatch && method === 'POST') {
     const id = decodeURIComponent(epTransferMatch[1]);
     const targetBedId = String(body.targetBedId || '').trim();
-    const { data: epRow } = await sb.from('ranap_episodes').select('*').eq('id', id).single();
-    const { data: targetBed } = await sb.from('ranap_beds').select('*').eq('id', targetBedId).single();
-    if (!epRow || !targetBed) throw new Error('Episode atau bed tujuan tidak ditemukan.');
-    if (targetBed.status_bed !== 'READY') throw new Error('Bed tujuan tidak berstatus READY.');
-
-    const nowIso = new Date().toISOString();
-    const tglMutasi = String(body.tglMutasi || getTodayWibIso()).slice(0, 10);
-    const sameZone = epRow.kode_zona === targetBed.kode_zona;
-
-    await sb
-      .from('ranap_beds')
-      .update({ status_bed: 'CLEANING', active_episode_id: null, catatan_bed: 'Pembersihan pasca mutasi', updated_at: nowIso })
-      .eq('id', epRow.bed_id);
-
-    if (sameZone) {
-      await sb
-        .from('ranap_episodes')
-        .update({
-          bed_id: targetBed.id,
-          no_kamar: targetBed.no_kamar,
-          no_bed: targetBed.no_bed,
-          kelas_perawatan: targetBed.kelas,
-          updated_at: nowIso,
-        })
-        .eq('id', id);
-      await sb
-        .from('ranap_beds')
-        .update({ status_bed: 'OCCUPIED', active_episode_id: id, updated_at: nowIso })
-        .eq('id', targetBed.id);
-    } else {
-      const los = calculateLosDays(String(epRow.tgl_masuk), tglMutasi);
-      await sb
-        .from('ranap_episodes')
-        .update({
-          status_rawat: 'PINDAH_ZONA',
-          tgl_keluar: tglMutasi,
-          jam_keluar: String(body.jamMutasi || getCurrentWibTime()).slice(0, 5),
-          cara_keluar: 'Pindah Zona / Ruang Intensif',
-          lama_dirawat_los: los,
-          rencana_pulang: false,
-          updated_at: nowIso,
-        })
-        .eq('id', id);
-
-      const newId = `RNP-${tglMutasi.slice(0, 4)}-${Date.now().toString(36).slice(-5).toUpperCase()}`;
-      const newEp: RanapEpisode = {
-        ...mapEpisode(epRow as Record<string, unknown>),
-        id: newId,
-        timestampInput: nowIso,
-        periodeBulan: tglMutasi.slice(0, 7),
-        periodeTriwulan: getQuarterFromIso(tglMutasi),
-        tahun: Number(tglMutasi.slice(0, 4)),
-        sifMasuk: (body.sifMasuk as ShiftCode) || 'SIF 1',
-        kodeZona: String(targetBed.kode_zona) as RanapZoneCode,
-        namaZona: String(targetBed.nama_zona),
-        noKamar: String(targetBed.no_kamar),
-        noBed: String(targetBed.no_bed),
-        kelasPerawatan: String(targetBed.kelas) as RanapEpisode['kelasPerawatan'],
-        bedId: String(targetBed.id),
-        statusRawat: 'DIRAWAT',
-        asalMasuk: 'Pindah Zona',
-        tglMasuk: tglMutasi,
-        jamMasuk: String(body.jamMutasi || getCurrentWibTime()).slice(0, 5),
-        tglKeluar: '',
-        jamAccPulang: '',
-        jamKeluar: '',
-        durasiDokumenPulangMenit: null,
-        caraKeluar: '',
-        kategoriMeninggal: '',
-        lamaDirawatLos: null,
-        rencanaPulang: false,
-        catatanKlinis: String(body.catatanKlinis || `Mutasi dari ${epRow.nama_zona}`),
-        updatedAt: nowIso,
-      };
-      await sb.from('ranap_episodes').insert(episodeToDb(newEp));
-      await sb
-        .from('ranap_beds')
-        .update({ status_bed: 'OCCUPIED', active_episode_id: newId, updated_at: nowIso })
-        .eq('id', targetBed.id);
+    const { data: epRow } = await sb.from('ranap_episodes').select('id, kode_zona, nama_zona, status_rawat').eq('id', id).single();
+    if (!epRow) throw new Error('Episode pasien tidak ditemukan.');
+    if (!canWriteRanapZone(user, String(epRow.kode_zona) as RanapZoneCode)) {
+      throw new Error(`Akses ditolak: Anda hanya dapat memutasi pasien dari zona milik Anda (${String(epRow.nama_zona)}).`);
     }
-    return { ranap: await loadRanapBundle(), message: sameZone ? 'Mutasi kamar berhasil.' : 'Pindah zona berhasil.' } as unknown as T;
+
+    const tglMutasi = String(body.tglMutasi || getTodayWibIso()).slice(0, 10);
+    const jamMutasi = String(body.jamMutasi || getCurrentWibTime()).slice(0, 5);
+    const { data: rpcRes, error: rpcErr } = await sb.rpc('transfer_ranap_episode', {
+      p_episode_id: id,
+      p_target_bed_id: targetBedId,
+      p_tgl_mutasi: tglMutasi,
+      p_jam_mutasi: jamMutasi,
+      p_sif_masuk: String(body.sifMasuk || 'SIF 1'),
+      p_catatan_klinis: String(body.catatanKlinis || ''),
+    });
+    if (rpcErr) {
+      throw new Error(
+        rpcErr.message.includes('transfer_ranap_episode')
+          ? 'Fungsi mutasi zona belum dipasang di Supabase. Jalankan skrip supabase_migrate_ranap_zones.sql di Supabase SQL Editor.'
+          : rpcErr.message
+      );
+    }
+    const sameZone = Boolean((rpcRes as Record<string, unknown> | null)?.sameZone);
+    return { ranap: await loadRanapBundle(), message: sameZone ? 'Mutasi kamar berhasil.' : 'Pindah zona lintas ruangan berhasil.' } as unknown as T;
   }
 
   // Discharge / Pulang
@@ -584,6 +542,9 @@ export async function handleRanapSupabaseRequest<T>(
     const id = decodeURIComponent(epDischargeMatch[1]);
     const { data: epRow } = await sb.from('ranap_episodes').select('*').eq('id', id).single();
     if (!epRow) throw new Error('Episode pasien tidak ditemukan.');
+    if (!canWriteRanapZone(user, String(epRow.kode_zona) as RanapZoneCode)) {
+      throw new Error(`Akses ditolak: Anda hanya dapat memproses kepulangan pasien di zona Anda (${String(epRow.nama_zona)}).`);
+    }
     const nowIso = new Date().toISOString();
     const tglKeluar = String(body.tglKeluar || getTodayWibIso()).slice(0, 10);
     const jamAccPulang = String(body.jamAccPulang || '').slice(0, 5);
@@ -635,6 +596,9 @@ export async function handleRanapSupabaseRequest<T>(
     const nowIso = new Date().toISOString();
     const { data: epRow } = await sb.from('ranap_episodes').select('*').eq('id', id).single();
     if (!epRow) throw new Error('Episode pasien tidak ditemukan.');
+    if (!canWriteRanapZone(user, String(epRow.kode_zona) as RanapZoneCode)) {
+      throw new Error(`Akses ditolak: Anda hanya dapat mengubah episode pasien di zona Anda (${String(epRow.nama_zona)} terkunci read-only).`);
+    }
     const tglLahir = String(body.tanggalLahir || epRow.tanggal_lahir).slice(0, 10);
     const age = computeRanapAgeGroup(tglLahir, String(epRow.tgl_masuk));
     const { error } = await sb
@@ -665,6 +629,9 @@ export async function handleRanapSupabaseRequest<T>(
   }
 
   if (epIdMatch && method === 'DELETE') {
+    if (!canDeleteRanapEpisode(user)) {
+      throw new Error('Hanya Kepala Unit Rawat Inap atau Super Admin yang dapat menghapus episode.');
+    }
     const id = decodeURIComponent(epIdMatch[1]);
     const { data: epRow } = await sb.from('ranap_episodes').select('*').eq('id', id).maybeSingle();
     if (!epRow) throw new Error('Episode pasien tidak ditemukan.');
@@ -683,6 +650,9 @@ export async function handleRanapSupabaseRequest<T>(
   if (rawPath === '/api/ranap/census' && method === 'POST') {
     const tanggal = String(body.tanggal || getTodayWibIso()).slice(0, 10);
     const kodeZona = String(body.kodeZona || 'Z01') as RanapZoneCode;
+    if (!canWriteRanapZone(user, kodeZona)) {
+      throw new Error('Akses ditolak: Anda hanya dapat mengonfirmasi sensus shift untuk zona milik Anda.');
+    }
     const sif = (body.sif as ShiftCode) || 'SIF 1';
     const id = `SNS-${tanggal}-${kodeZona}-${sif.replace(/\s+/g, '')}`;
     const { error } = await sb.from('ranap_shift_census').upsert({
@@ -716,6 +686,9 @@ export async function handleRanapSupabaseRequest<T>(
 
   // Settings
   if (rawPath === '/api/ranap/settings' && method === 'PUT') {
+    if (!canEditRanapTargets(user)) {
+      throw new Error('Hanya Manajemen, Super Admin, atau Kepala Unit Rawat Inap yang dapat mengubah target.');
+    }
     const { error } = await sb.from('ranap_settings').upsert({
       id: 'DEFAULT',
       bor_min: Number(body.borMin ?? 60),

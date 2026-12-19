@@ -6,6 +6,7 @@ import type {
   RanapEpisode,
   RanapReferences,
   RanapRiskLevel,
+  RanapZoneCode,
   ShiftCode,
 } from '../shared/types';
 import {
@@ -14,6 +15,7 @@ import {
   getCurrentWibTime,
   getTodayWibIso,
   isVisiteTimeCompliant,
+  RANAP_ZONE_MAP,
   RANAP_ZONES,
 } from '../shared/ranap';
 import { detectActiveShift } from '../shared/dateUtils';
@@ -29,6 +31,7 @@ interface AdmissionProps {
   beds: RanapBed[];
   initialBed: RanapBed | null;
   editEpisode: RanapEpisode | null;
+  assignedZone?: RanapZoneCode | null;
   master: MasterDataBundle;
   references: RanapReferences;
   onSaved: (ranap: unknown, message: string) => void;
@@ -41,12 +44,19 @@ export function RanapAdmissionModal({
   beds,
   initialBed,
   editEpisode,
+  assignedZone = null,
   master,
   references,
   onSaved,
   onToast,
 }: AdmissionProps) {
-  const readyBeds = useMemo(() => beds.filter((b) => b.statusBed === 'READY'), [beds]);
+  const readyBeds = useMemo(
+    () =>
+      beds.filter(
+        (b) => b.statusBed === 'READY' && (!assignedZone || b.kodeZona === assignedZone)
+      ),
+    [beds, assignedZone]
+  );
   const doctors = useMemo(
     () => master.dokterList.filter((d) => d.statusAktif),
     [master.dokterList]
@@ -104,7 +114,11 @@ export function RanapAdmissionModal({
       setRencanaPulang(editEpisode.rencanaPulang);
       setCatatanKlinis(editEpisode.catatanKlinis);
     } else {
-      const targetBed = initialBed || readyBeds[0] || null;
+      const allowedInitial =
+        initialBed && (!assignedZone || initialBed.kodeZona === assignedZone)
+          ? initialBed
+          : null;
+      const targetBed = allowedInitial || readyBeds[0] || null;
       setBedId(targetBed?.id || '');
       setNoRm('');
       setNamaPasien('');
@@ -129,7 +143,7 @@ export function RanapAdmissionModal({
       setRencanaPulang(false);
       setCatatanKlinis('');
     }
-  }, [open, editEpisode, initialBed, readyBeds, doctors]);
+  }, [open, editEpisode, initialBed, readyBeds, doctors, assignedZone]);
 
   if (!open) return null;
 
@@ -246,6 +260,16 @@ export function RanapAdmissionModal({
                   );
                 })}
               </select>
+              {assignedZone && (
+                <p className="mt-1 text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                  Zona aktif: <strong className="text-[#0F1E17] dark:text-white">{RANAP_ZONE_MAP[assignedZone].nama}</strong> — hanya bed zona sendiri yang dapat dipilih untuk admisi.
+                </p>
+              )}
+              {readyBeds.length === 0 && (
+                <p className="mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                  Tidak ada tempat tidur berstatus READY pada {assignedZone ? RANAP_ZONE_MAP[assignedZone].nama : 'unit ini'}.
+                </p>
+              )}
             </div>
           )}
 

@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { RefreshCw, Check } from 'lucide-react';
 import type {
   RanapBootstrapBundle,
@@ -8,6 +8,7 @@ import type {
 import {
   computeSuggestedShiftCensus,
   getTodayWibIso,
+  RANAP_ZONE_MAP,
   RANAP_ZONES,
 } from '../shared/ranap';
 import { detectActiveShift } from '../shared/dateUtils';
@@ -16,6 +17,7 @@ import { apiFetch } from '../lib/api';
 interface RanapCensusPanelProps {
   ranap: RanapBootstrapBundle;
   canWrite: boolean;
+  assignedZone?: RanapZoneCode | null;
   defaultStaffName: string;
   onUpdated: (next: RanapBootstrapBundle, message: string) => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
@@ -27,14 +29,19 @@ const NUM_INPUT =
 export function RanapCensusPanel({
   ranap,
   canWrite,
+  assignedZone = null,
   defaultStaffName,
   onUpdated,
   onToast,
 }: RanapCensusPanelProps) {
   const [tanggal, setTanggal] = useState(getTodayWibIso());
-  const [kodeZona, setKodeZona] = useState<RanapZoneCode>('Z01');
+  const [kodeZona, setKodeZona] = useState<RanapZoneCode>(assignedZone || 'Z01');
   const [sif, setSif] = useState<ShiftCode>(detectActiveShift());
   const [matrixMonth, setMatrixMonth] = useState(getTodayWibIso().slice(0, 7));
+
+  useEffect(() => {
+    if (assignedZone) setKodeZona(assignedZone);
+  }, [assignedZone]);
 
   const [pasienAwal, setPasienAwal] = useState(0);
   const [pasienMasuk, setPasienMasuk] = useState(0);
@@ -57,7 +64,7 @@ export function RanapCensusPanel({
       (pulangHidup + pulangAps + dirujuk + meninggalKurang48 + meninggalLebih48 + pindahKeluar)
   );
 
-  const pullAuto = (t = tanggal, z = kodeZona, s = sif) => {
+  const pullAuto = (t = tanggal, z = assignedZone || kodeZona, s = sif) => {
     const sug = computeSuggestedShiftCensus(ranap.episodes, t, z, s);
     setPasienAwal(sug.pasienAwal);
     setPasienMasuk(sug.pasienMasuk);
@@ -82,7 +89,7 @@ export function RanapCensusPanel({
         method: 'POST',
         body: JSON.stringify({
           tanggal,
-          kodeZona,
+          kodeZona: assignedZone || kodeZona,
           sif,
           petugasPj: defaultStaffName,
           pasienAwal,
@@ -168,9 +175,10 @@ export function RanapCensusPanel({
           <div>
             <label className="block text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5] mb-1">Zona Rawat Inap</label>
             <select
-              value={kodeZona}
+              value={assignedZone || kodeZona}
+              disabled={Boolean(assignedZone)}
               onChange={(e) => setKodeZona(e.target.value as RanapZoneCode)}
-              className="w-full px-3 py-2 rounded-xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#DCE5DF] dark:border-[#243B31] text-xs text-[#0F1E17] dark:text-white"
+              className="w-full px-3 py-2 rounded-xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#DCE5DF] dark:border-[#243B31] text-xs text-[#0F1E17] dark:text-white disabled:opacity-75"
             >
               {RANAP_ZONES.map((z) => (
                 <option key={z.kode} value={z.kode}>
@@ -178,6 +186,11 @@ export function RanapCensusPanel({
                 </option>
               ))}
             </select>
+            {assignedZone && (
+              <p className="mt-1 text-[10px] text-[#55695E] dark:text-[#9BB2A5]">
+                Input sensus terkunci pada <strong className="text-[#0F1E17] dark:text-white">{RANAP_ZONE_MAP[assignedZone].nama}</strong>. Matriks bulanan tetap dapat dipantau lintas zona.
+              </p>
+            )}
           </div>
           <div>
             <label className="block text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5] mb-1">Shift Jaga</label>
