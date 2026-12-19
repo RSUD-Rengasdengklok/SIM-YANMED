@@ -100,6 +100,7 @@ export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [permissions, setPermissions] = useState<Record<string, boolean>>({});
   const [loadingBoot, setLoadingBoot] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(isSupabaseEnabled);
 
   const [master, setMaster] = useState<MasterDataBundle | null>(null);
   const [targets, setTargets] = useState<QualityTargets | null>(null);
@@ -206,6 +207,60 @@ export default function App() {
     },
     [filter, unitScope, pushToast]
   );
+
+  // Restore Supabase Auth session automatically on page refresh
+  useEffect(() => {
+    if (!isSupabaseEnabled || !supabase) {
+      setCheckingSession(false);
+      return;
+    }
+
+    let cancelled = false;
+    supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (cancelled) return;
+        const session = data.session;
+        if (!session) {
+          setCheckingSession(false);
+          return;
+        }
+        setAuthToken(session.access_token);
+        try {
+          await loadBootstrap();
+        } catch {
+          await supabase?.auth.signOut().catch(() => {});
+          setAuthToken('');
+          setUser(null);
+        } finally {
+          if (!cancelled) setCheckingSession(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setCheckingSession(false);
+      });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'TOKEN_REFRESHED' && session) {
+        setAuthToken(session.access_token);
+      } else if (event === 'SIGNED_OUT') {
+        setAuthToken('');
+        setUser(null);
+        setMaster(null);
+        setAnalytics(null);
+        setRecords([]);
+        setReferrals([]);
+        setNotifications([]);
+        setAuditLogs([]);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      authListener.subscription.unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Refresh analytics when scope or period filter changes
   useEffect(() => {
@@ -436,6 +491,21 @@ export default function App() {
       return true;
     });
   }, [records, unitScope, opsFilter, globalSearch]);
+
+  if (checkingSession) {
+    return (
+      <div className="min-h-screen bg-[#EAF0EC] dark:bg-[#0A130F] flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-[#15803D] text-white flex items-center justify-center mx-auto font-bold text-lg">
+            R
+          </div>
+          <p className="text-sm font-semibold text-[#0F1E17] dark:text-white">
+            Memulihkan sesi SIM-YANMED RSUD Rengasdengklok...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
