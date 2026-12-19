@@ -319,3 +319,9 @@ grant execute on function public.transfer_ranap_episode(text, text, date, text, 
 update public.profiles
   set ranap_zone = null
   where unit_code = 'RI' and role = 'KEPALA_UNIT';
+
+-- 7. Pastikan role server-side (service_role) punya izin tabel untuk Edge Function admin-users
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.profiles to service_role;
+grant select on public.role_permissions to service_role;
+grant select, insert on public.audit_logs to service_role;
