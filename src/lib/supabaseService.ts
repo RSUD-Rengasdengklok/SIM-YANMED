@@ -44,6 +44,17 @@ let cachedTargets: QualityTargets = buildDefaultTargets();
 let cachedRecords: ServiceRecord[] = [];
 let cachedReferrals: CrossUnitReferral[] = [];
 
+export const INTERNAL_EMAIL_DOMAIN = 'rsud-rengasdengklok.local';
+
+export function normalizeLoginEmail(input: string): string {
+  const cleaned = input.trim().toLowerCase();
+  if (!cleaned) return '';
+  if (cleaned.includes('@')) return cleaned;
+  const username = cleaned.replace(/[^a-z0-9._-]/g, '');
+  if (!username) return '';
+  return `${username}@${INTERNAL_EMAIL_DOMAIN}`;
+}
+
 function requireClient() {
   if (!supabase) {
     throw new Error('Supabase belum dikonfigurasi.');
@@ -404,11 +415,15 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   }
 
   if (rawPath === '/api/auth/login' && method === 'POST') {
-    const email = String(body.username || body.email || '').trim().toLowerCase();
+    const rawIdentifier = String(body.username || body.email || '');
+    const email = normalizeLoginEmail(rawIdentifier);
     const password = String(body.password || '');
+    if (!email) {
+      throw new Error('Masukkan username atau email petugas yang valid.');
+    }
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error || !data.user || !data.session) {
-      throw new Error(error?.message || 'Email atau password Supabase tidak sesuai.');
+      throw new Error(error?.message || 'Username/email atau password tidak sesuai.');
     }
     const { user, permissions } = await fetchProfileAndPerms(data.user.id);
     await sb.from('audit_logs').insert({
@@ -820,6 +835,24 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     return {
       users: (res.profiles || []).map(mapDbProfile),
       rolePermissions: cachedPermissions,
+    } as unknown as T;
+  }
+
+  if (rawPath === '/api/users/seed-all-units' && method === 'POST') {
+    const res = await callEdgeFunction<{
+      createdCount: number;
+      skippedCount: number;
+      profiles: Record<string, unknown>[];
+      rolePermissions: Record<string, unknown>[];
+    }>('admin-users', {
+      action: 'seed-all-units',
+      defaultPassword: String(body.defaultPassword || ''),
+    });
+    return {
+      createdCount: res.createdCount,
+      skippedCount: res.skippedCount,
+      users: (res.profiles || []).map(mapDbProfile),
+      rolePermissions: rowsToRolePerms(res.rolePermissions || []),
     } as unknown as T;
   }
 

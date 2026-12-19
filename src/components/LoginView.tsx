@@ -144,21 +144,22 @@ export function LoginView({ onSuccess, supabaseConfigured }: LoginViewProps) {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
-                {supabaseConfigured ? 'Email Akun Petugas' : 'Username Petugas'}
+                Username / Email Petugas
               </label>
               <input
-                type={supabaseConfigured ? 'email' : 'text'}
+                type="text"
                 required
-                autoComplete={supabaseConfigured ? 'email' : 'username'}
+                autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder={
-                  supabaseConfigured
-                    ? 'Contoh: yanmedrsudrengasdengklok@gmail.com'
-                    : 'Contoh: manajemen, radiologi, lab, igd...'
-                }
+                placeholder="Contoh: radiologi, manajemen, igd, atau email admin"
                 className="w-full px-4 py-2.5 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#15803D]/25 focus:border-[#15803D]"
               />
+              {supabaseConfigured && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                  Cukup ketik username untuk akun unit (email admin tetap didukung).
+                </p>
+              )}
             </div>
 
             <div>

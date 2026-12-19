@@ -1,18 +1,68 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
 
+const INTERNAL_EMAIL_DOMAIN = 'rsud-rengasdengklok.local';
+
 const ALLOWED_ORIGINS = [
   'https://rsud-rengasdengklok.github.io',
   'http://localhost:3000',
   'http://localhost:5173',
 ];
 
+const VALID_ROLES = ['SUPER_ADMIN', 'MANAJEMEN', 'KEPALA_UNIT', 'STAF_UNIT'] as const;
+const VALID_UNITS = [
+  'ALL', 'RAD', 'LAB', 'FAR', 'GIZ', 'REH', 'BDR', 'RM', 'CSSD', 'PJZ',
+  'IGD', 'RJ', 'RI', 'ICU', 'IBS', 'VK',
+] as const;
+
+interface UnitAccountPreset {
+  username: string;
+  namaLengkap: string;
+  jabatan: string;
+  role: 'MANAJEMEN' | 'KEPALA_UNIT';
+  unitCode: string;
+}
+
+const ALL_UNIT_ACCOUNTS: UnitAccountPreset[] = [
+  { username: 'manajemen', namaLengkap: 'dr. Hendra Wijaya, Sp.Rad', jabatan: 'Kabid Pelayanan Medis', role: 'MANAJEMEN', unitCode: 'ALL' },
+  { username: 'radiologi', namaLengkap: 'Kepala Unit Radiologi', jabatan: 'Kepala Unit Radiologi', role: 'KEPALA_UNIT', unitCode: 'RAD' },
+  { username: 'lab', namaLengkap: 'Koordinator Laboratorium', jabatan: 'Koordinator Laboratorium', role: 'KEPALA_UNIT', unitCode: 'LAB' },
+  { username: 'farmasi', namaLengkap: 'Kepala Instalasi Farmasi', jabatan: 'Kepala Instalasi Farmasi', role: 'KEPALA_UNIT', unitCode: 'FAR' },
+  { username: 'gizi', namaLengkap: 'Koordinator Gizi', jabatan: 'Koordinator Instalasi Gizi', role: 'KEPALA_UNIT', unitCode: 'GIZ' },
+  { username: 'rehab', namaLengkap: 'Koordinator Rehab Medik', jabatan: 'Koordinator Rehab Medik', role: 'KEPALA_UNIT', unitCode: 'REH' },
+  { username: 'bdrs', namaLengkap: 'Koordinator Bank Darah (BDRS)', jabatan: 'Koordinator BDRS', role: 'KEPALA_UNIT', unitCode: 'BDR' },
+  { username: 'rm', namaLengkap: 'Koordinator Rekam Medis', jabatan: 'Koordinator Rekam Medis', role: 'KEPALA_UNIT', unitCode: 'RM' },
+  { username: 'cssd', namaLengkap: 'Koordinator CSSD', jabatan: 'Koordinator CSSD', role: 'KEPALA_UNIT', unitCode: 'CSSD' },
+  { username: 'jenazah', namaLengkap: 'Koordinator Pemulasaraan Jenazah', jabatan: 'Koordinator Pemulasaraan Jenazah', role: 'KEPALA_UNIT', unitCode: 'PJZ' },
+  { username: 'igd', namaLengkap: 'Koordinator IGD 24 Jam', jabatan: 'Koordinator IGD', role: 'KEPALA_UNIT', unitCode: 'IGD' },
+  { username: 'rajal', namaLengkap: 'Koordinator Rawat Jalan', jabatan: 'Koordinator Rawat Jalan', role: 'KEPALA_UNIT', unitCode: 'RJ' },
+  { username: 'ranap', namaLengkap: 'Koordinator Rawat Inap', jabatan: 'Koordinator Rawat Inap', role: 'KEPALA_UNIT', unitCode: 'RI' },
+  { username: 'icu', namaLengkap: 'Koordinator ICU/PICU/NICU', jabatan: 'Koordinator ICU/PICU/NICU', role: 'KEPALA_UNIT', unitCode: 'ICU' },
+  { username: 'ibs', namaLengkap: 'Koordinator Kamar Operasi (IBS)', jabatan: 'Koordinator IBS', role: 'KEPALA_UNIT', unitCode: 'IBS' },
+  { username: 'vk', namaLengkap: 'Koordinator VK / Kebidanan', jabatan: 'Koordinator VK / Kebidanan', role: 'KEPALA_UNIT', unitCode: 'VK' },
+];
+
+function sanitizeUsername(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+}
+
+function toAuthEmail(username: string, rawEmail?: string): string {
+  const email = (rawEmail || '').trim().toLowerCase();
+  if (email && email.includes('@')) return email;
+  const clean = sanitizeUsername(username);
+  return clean ? `${clean}@${INTERNAL_EMAIL_DOMAIN}` : '';
+}
+
 function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get('origin') || '';
-  const allowOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : '*';
+  const allowOrigin =
+    ALLOWED_ORIGINS.includes(origin) || /^https:\/\/[a-z0-9-]+\.run\.app$/.test(origin)
+      ? origin
+      : ALLOWED_ORIGINS[0];
   return {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
   };
 }
 
@@ -73,19 +123,91 @@ Deno.serve(async (req: Request) => {
       return jsonResp(req, await listAll());
     }
 
+    if (action === 'seed-all-units') {
+      const defaultPassword = String(body?.defaultPassword || '');
+      if (defaultPassword.length < 8) {
+        return jsonResp(req, { error: 'Password awal minimal 8 karakter.' }, 400);
+      }
+
+      const { data: existingProfiles } = await adminClient.from('profiles').select('username');
+      const existingSet = new Set((existingProfiles || []).map((p) => String(p.username).toLowerCase()));
+
+      let createdCount = 0;
+      let skippedCount = 0;
+      const errors: string[] = [];
+
+      for (const preset of ALL_UNIT_ACCOUNTS) {
+        if (existingSet.has(preset.username)) {
+          skippedCount += 1;
+          continue;
+        }
+        const email = toAuthEmail(preset.username);
+        const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
+          email,
+          password: defaultPassword,
+          email_confirm: true,
+        });
+        if (createErr || !created?.user) {
+          // If auth account already exists without profile, treat as skipped instead of aborting
+          if (createErr?.message?.toLowerCase().includes('already')) {
+            skippedCount += 1;
+          } else {
+            errors.push(`${preset.username}: ${createErr?.message || 'gagal dibuat'}`);
+          }
+          continue;
+        }
+        const { error: profErr } = await adminClient.from('profiles').insert({
+          id: created.user.id,
+          username: preset.username,
+          nama_lengkap: preset.namaLengkap,
+          jabatan: preset.jabatan,
+          role: preset.role,
+          unit_code: preset.unitCode,
+          status_aktif: true,
+        });
+        if (profErr) {
+          await adminClient.auth.admin.deleteUser(created.user.id);
+          errors.push(`${preset.username}: ${profErr.message}`);
+          continue;
+        }
+        createdCount += 1;
+      }
+
+      await adminClient.from('audit_logs').insert({
+        action: 'INSERT',
+        entity: 'profiles',
+        entity_id: 'SEED_ALL_UNITS',
+        unit_code: 'ALL',
+        actor_id: actorProfile.id,
+        actor_username: actorProfile.username,
+        actor_name: actorProfile.nama_lengkap,
+        actor_role: actorProfile.role,
+        summary: `Membuat akun massal unit: ${createdCount} dibuat, ${skippedCount} dilewati${errors.length ? `, ${errors.length} gagal` : ''}`,
+      });
+
+      return jsonResp(req, {
+        createdCount,
+        skippedCount,
+        errors,
+        ...(await listAll()),
+      });
+    }
+
     if (action === 'create-or-update') {
-      const email = String(body?.email || '').trim().toLowerCase();
-      const username = String(body?.username || email.split('@')[0] || '').trim().toLowerCase();
+      const rawEmail = String(body?.email || '').trim().toLowerCase();
+      const rawUsername = String(body?.username || rawEmail.split('@')[0] || '');
+      const username = sanitizeUsername(rawUsername);
+      const authEmail = toAuthEmail(username, rawEmail);
       const namaLengkap = String(body?.namaLengkap || '').trim();
       const jabatan = String(body?.jabatan || 'Staf Unit').trim();
-      const role = ['SUPER_ADMIN', 'MANAJEMEN', 'KEPALA_UNIT', 'STAF_UNIT'].includes(body?.role)
-        ? body.role
-        : 'STAF_UNIT';
-      const unitCode = role === 'SUPER_ADMIN' || role === 'MANAJEMEN' ? 'ALL' : String(body?.unitCode || 'RAD');
+      const role = VALID_ROLES.includes(body?.role) ? body.role : 'STAF_UNIT';
+      const requestedUnit = String(body?.unitCode || 'RAD');
+      const safeUnit = VALID_UNITS.includes(requestedUnit as (typeof VALID_UNITS)[number]) ? requestedUnit : 'RAD';
+      const unitCode = role === 'SUPER_ADMIN' || role === 'MANAJEMEN' ? 'ALL' : safeUnit;
       const password = String(body?.password || '');
 
       if (!username || !namaLengkap) {
-        return jsonResp(req, { error: 'Username/Email dan Nama Lengkap wajib diisi.' }, 400);
+        return jsonResp(req, { error: 'Username (huruf/angka/titik/strip) dan Nama Lengkap wajib diisi.' }, 400);
       }
 
       const { data: existingProf } = await adminClient
@@ -103,14 +225,14 @@ Deno.serve(async (req: Request) => {
           await adminClient.auth.admin.updateUserById(existingProf.id, { password });
         }
       } else {
-        if (!email.includes('@')) {
-          return jsonResp(req, { error: 'Masukkan alamat email yang valid untuk akun Supabase Auth baru.' }, 400);
+        if (!authEmail.includes('@')) {
+          return jsonResp(req, { error: 'Username tidak valid untuk pembuatan akun.' }, 400);
         }
         if (password.length < 6) {
           return jsonResp(req, { error: 'Password awal minimal 6 karakter.' }, 400);
         }
         const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
-          email,
+          email: authEmail,
           password,
           email_confirm: true,
         });
