@@ -79,6 +79,117 @@ export const RM_OUTPATIENT_POLI_LIST = [
 
 export const RM_KELAS_LIST = ['Kelas 1', 'Kelas 2', 'Kelas 3', 'VIP', 'VVIP', 'ISO', 'ICU', 'NICU/PICU'];
 
+export const RM_TINDAK_LANJUT_OPTIONS = [
+  'Pulang',
+  'Pulang Sehat / Sembuh',
+  'Kontrol Poliklinik',
+  'Kembali ke FKTP',
+  'Rujuk PRB',
+  'Konsul Internal',
+  'Rawat Bersama (2 DPJP)',
+  'Rujuk Eksternal',
+  'Dirawat / Rawat Inap',
+  'Rawat Inap Terjadwal',
+  'Atas Permintaan Sendiri (APS)',
+  'Meninggal',
+];
+
+export const RM_RS_RUJUKAN_OPTIONS = [
+  'RSUD Karawang - Kab. Karawang',
+  'RS Bayukarta - Kab. Karawang',
+  'RS Primaya Karawang - Kab. Karawang',
+  'RS Hermina Karawang - Kab. Karawang',
+  'RS Lira Medika - Kab. Karawang',
+  'RS Mandaya Karawang - Kab. Karawang',
+  'RS Rosela Karawang - Kab. Karawang',
+  'RS Hastien - Kab. Karawang',
+  'RS Dewi Sri - Kab. Karawang',
+  'RS Karya Husada - Kab. Karawang',
+  'RS Islam Karawang - Kab. Karawang',
+  'RS Izza - Kab. Karawang',
+  'RSUP Dr. Hasan Sadikin (RSHS) - Kota Bandung',
+  'RSUPN Dr. Cipto Mangunkusumo (RSCM) - Kota Jakarta Pusat',
+  'RSUP Persahabatan - Kota Jakarta Timur',
+  'RS Jantung dan Pembuluh Darah Harapan Kita - Kota Jakarta Barat',
+  'RS Kanker Dharmais - Kota Jakarta Barat',
+  'RS Mata Cicendo - Kota Bandung',
+];
+
+export interface RmPeriodDateFilter {
+  hari: string; // 'ALL' | '01'..'31'
+  bulan: string; // 'ALL' | '01'..'12'
+  triwulan: string; // 'ALL' | 'Q1' | 'Q2' | 'Q3' | 'Q4'
+  tahun: string; // 'ALL' | '2026' | ...
+  kalender: string; // '' | 'YYYY-MM-DD'
+}
+
+export function getQuarterFromMonth(monthNum: number): 'Q1' | 'Q2' | 'Q3' | 'Q4' {
+  if (monthNum <= 3) return 'Q1';
+  if (monthNum <= 6) return 'Q2';
+  if (monthNum <= 9) return 'Q3';
+  return 'Q4';
+}
+
+export function matchesRmPeriodDateFilter(dateIso: string, periodYm: string, f: RmPeriodDateFilter): boolean {
+  const cleanDate = normalizeRmDate(dateIso);
+  const ym = cleanDate ? cleanDate.slice(0, 7) : normalizeLockPeriodYm(periodYm);
+  const yr = ym ? ym.slice(0, 4) : '';
+  const mo = ym ? ym.slice(5, 7) : '';
+  const dy = cleanDate ? cleanDate.slice(8, 10) : '';
+
+  if (f.kalender) {
+    return cleanDate === f.kalender;
+  }
+  if (f.tahun !== 'ALL' && yr !== f.tahun) return false;
+  if (f.triwulan !== 'ALL') {
+    const moNum = Number(mo);
+    if (!moNum || getQuarterFromMonth(moNum) !== f.triwulan) return false;
+  }
+  if (f.bulan !== 'ALL' && mo !== f.bulan) return false;
+  if (f.hari !== 'ALL' && dy !== f.hari) return false;
+  return true;
+}
+
+export function computeUsiaPasien(tglLahirIso: string, refDateIso?: string): string {
+  const birth = normalizeRmDate(tglLahirIso);
+  if (!birth) return '';
+  const ref = normalizeRmDate(refDateIso) || new Date().toISOString().slice(0, 10);
+  const b = new Date(`${birth}T00:00:00Z`);
+  const r = new Date(`${ref}T00:00:00Z`);
+  if (Number.isNaN(b.getTime()) || Number.isNaN(r.getTime()) || b > r) return '';
+
+  let years = r.getUTCFullYear() - b.getUTCFullYear();
+  let months = r.getUTCMonth() - b.getUTCMonth();
+  let days = r.getUTCDate() - b.getUTCDate();
+  if (days < 0) {
+    const prevMonthLastDay = new Date(Date.UTC(r.getUTCFullYear(), r.getUTCMonth(), 0)).getUTCDate();
+    days += prevMonthLastDay;
+    months -= 1;
+  }
+  if (months < 0) {
+    months += 12;
+    years -= 1;
+  }
+  if (years >= 2) return `${years} thn`;
+  if (years === 1) return months > 0 ? `1 thn ${months} bln` : '1 thn';
+  if (months >= 1) return days > 0 ? `${months} bln ${days} hr` : `${months} bln`;
+  return `${Math.max(0, days)} hr`;
+}
+
+export function suggestGenderFromName(namaPasien: string): 'Laki-laki' | 'Perempuan' | '' {
+  const s = String(namaPasien || '').trim().toUpperCase();
+  if (/^(TN\.?|BPK\.?|BAPAK|SDR\.?|MR\.?)\s/.test(s)) return 'Laki-laki';
+  if (/^(NY\.?|NN\.?|IBU|SDRI\.?|MRS\.?|MS\.?)\s/.test(s)) return 'Perempuan';
+  return '';
+}
+
+export function buildKonsulSepId(parentSep?: string, noRm?: string, isRanap?: boolean): string {
+  const prefix = isRanap ? 'RB' : 'KONSUL';
+  const base = extractCanonicalBpjsSep(parentSep) || normalizeRmKey(noRm) || Date.now().toString(36).toUpperCase();
+  const suffix = String(Math.floor(100 + Math.random() * 899));
+  return `${prefix}_${base.slice(-8)}_${suffix}`;
+}
+
 /* ============================================================================
  * Period Lock Guards (Kunci Periode Bulanan — Tanpa Verifikasi Berkas)
  * ============================================================================ */
@@ -461,7 +572,7 @@ export function splitIcdCodes(val: string | undefined | null): string[] {
 export function isKonsulInternalRecord(noSep: string, jenisLayanan?: string): boolean {
   const s = String(noSep || '').trim().toUpperCase();
   const l = String(jenisLayanan || '').trim().toUpperCase();
-  if (l === 'IGD' || l === 'RAWAT INAP') return false;
+  if (l === 'IGD') return false;
   return /^(KONSUL|RB)_/.test(s);
 }
 
@@ -486,6 +597,8 @@ export function computeCodingAndCompleteness(params: {
   icd9: string;
   tarifInacbg: number;
   statusPending: 'Ya' | 'Tidak';
+  forceKonsul?: boolean;
+  forceBayiSehat?: boolean;
 }): {
   statusKoding: RmCodingStatus;
   statusAkhir: RmFinalStatus;
@@ -496,8 +609,10 @@ export function computeCodingAndCompleteness(params: {
 } {
   const cleanSep = String(params.noSep || '').trim();
   const isKonsulInternal =
-    params.jenisRawat === 'Rawat Jalan' && isKonsulInternalRecord(cleanSep, params.jenisLayanan);
-  const isBayiSehat = isBayiSehatRecord(cleanSep, params.namaPasien, params.jenisRawat);
+    Boolean(params.forceKonsul) || isKonsulInternalRecord(cleanSep, params.jenisLayanan);
+  const isBayiSehat =
+    !isKonsulInternal &&
+    (Boolean(params.forceBayiSehat) || isBayiSehatRecord(cleanSep, params.namaPasien, params.jenisRawat));
   const hasIcd10 = splitIcdCodes(params.icd10).length > 0;
   const hasIcd9 = splitIcdCodes(params.icd9).length > 0;
   const statusKoding: RmCodingStatus =

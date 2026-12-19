@@ -1131,6 +1131,7 @@ export type RmImportKind = 'REKAP_INAP' | 'REKAP_JALAN' | 'SEMONGKO' | 'TXT_EKLA
 export interface RmClaimInap {
   id: string;
   noSep: string;
+  parentSep?: string;
   namaPasien: string;
   noRm: string;
   hakKelas: string;
@@ -1149,9 +1150,11 @@ export interface RmClaimInap {
   alasanPending: string;
   rujukEksternal: 'Ya' | 'Tidak';
   rsRujukan: string;
+  tindakLanjut?: string;
   statusKoding: RmCodingStatus;
   statusAkhir: RmFinalStatus;
   isBayiSehat: boolean;
+  isKonsulInternal?: boolean;
   jenisKelamin: 'Laki-laki' | 'Perempuan' | '';
   tanggalLahir: string; // YYYY-MM-DD or ''
   usiaPasien: string;

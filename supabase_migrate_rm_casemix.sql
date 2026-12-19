@@ -11,6 +11,7 @@
 create table if not exists public.rm_claims_inap (
   id text primary key,
   no_sep text not null default '-',
+  parent_sep text not null default '',
   nama_pasien text not null,
   no_rm text not null default '',
   hak_kelas text not null default '',
@@ -29,9 +30,11 @@ create table if not exists public.rm_claims_inap (
   alasan_pending text not null default '',
   rujuk_eksternal text not null default 'Tidak' check (rujuk_eksternal in ('Ya', 'Tidak')),
   rs_rujukan text not null default '',
+  tindak_lanjut text not null default '',
   status_koding text not null default 'Belum' check (status_koding in ('Sudah', 'Belum')),
   status_akhir text not null default 'BELUM LENGKAP' check (status_akhir in ('LENGKAP', 'BELUM LENGKAP', 'PENDING')),
   is_bayi_sehat boolean not null default false,
+  is_konsul_internal boolean not null default false,
   jenis_kelamin text not null default '',
   tanggal_lahir text not null default '',
   usia_pasien text not null default '',
@@ -40,6 +43,10 @@ create table if not exists public.rm_claims_inap (
   updated_by text not null default '',
   updated_at timestamptz not null default now()
 );
+
+alter table public.rm_claims_inap add column if not exists parent_sep text not null default '';
+alter table public.rm_claims_inap add column if not exists tindak_lanjut text not null default '';
+alter table public.rm_claims_inap add column if not exists is_konsul_internal boolean not null default false;
 
 create index if not exists idx_rm_inap_period_koding on public.rm_claims_inap(period_ym, status_koding);
 create index if not exists idx_rm_inap_sep on public.rm_claims_inap(no_sep);

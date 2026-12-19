@@ -17,6 +17,7 @@ import {
   canManageRmLocks,
   canWriteRm,
   computeCodingAndCompleteness,
+  computeUsiaPasien,
   extractCanonicalBpjsSep,
   extractPeriodYmFromRecord,
   findActiveLockForPeriod,
@@ -56,6 +57,7 @@ function mapInap(r: Record<string, unknown>): RmClaimInap {
   return {
     id: String(r.id || ''),
     noSep: String(r.no_sep || '-'),
+    parentSep: String(r.parent_sep || ''),
     namaPasien: String(r.nama_pasien || ''),
     noRm: String(r.no_rm || ''),
     hakKelas: String(r.hak_kelas || ''),
@@ -74,9 +76,11 @@ function mapInap(r: Record<string, unknown>): RmClaimInap {
     alasanPending: String(r.alasan_pending || ''),
     rujukEksternal: r.rujuk_eksternal === 'Ya' ? 'Ya' : 'Tidak',
     rsRujukan: String(r.rs_rujukan || ''),
+    tindakLanjut: String(r.tindak_lanjut || ''),
     statusKoding: r.status_koding === 'Sudah' ? 'Sudah' : 'Belum',
     statusAkhir: (String(r.status_akhir || 'BELUM LENGKAP') as RmClaimInap['statusAkhir']),
     isBayiSehat: Boolean(r.is_bayi_sehat),
+    isKonsulInternal: Boolean(r.is_konsul_internal),
     jenisKelamin: (String(r.jenis_kelamin || '') as RmClaimInap['jenisKelamin']),
     tanggalLahir: String(r.tanggal_lahir || ''),
     usiaPasien: String(r.usia_pasien || ''),
@@ -91,6 +95,7 @@ function inapToDb(r: RmClaimInap) {
   return {
     id: r.id,
     no_sep: r.noSep,
+    parent_sep: r.parentSep || '',
     nama_pasien: r.namaPasien,
     no_rm: r.noRm,
     hak_kelas: r.hakKelas,
@@ -109,9 +114,11 @@ function inapToDb(r: RmClaimInap) {
     alasan_pending: r.alasanPending,
     rujuk_eksternal: r.rujukEksternal,
     rs_rujukan: r.rsRujukan,
+    tindak_lanjut: r.tindakLanjut || '',
     status_koding: r.statusKoding,
     status_akhir: r.statusAkhir,
     is_bayi_sehat: r.isBayiSehat,
+    is_konsul_internal: Boolean(r.isKonsulInternal),
     jenis_kelamin: r.jenisKelamin,
     tanggal_lahir: r.tanggalLahir,
     usia_pasien: r.usiaPasien,
@@ -287,7 +294,7 @@ async function loadRmBundle(): Promise<RmBootstrapBundle> {
 
 function buildInap(b: Record<string, unknown>, actorName: string, old?: RmClaimInap): RmClaimInap {
   const rawSep = String(b.noSep ?? old?.noSep ?? '-').trim() || '-';
-  const noSep = rawSep === '-' ? '-' : extractCanonicalBpjsSep(rawSep) || rawSep;
+  const noSep = rawSep === '-' || /^(KONSUL|RB)_/i.test(rawSep) ? rawSep : extractCanonicalBpjsSep(rawSep) || rawSep;
   const namaPasien = String(b.namaPasien ?? old?.namaPasien ?? '').trim();
   const tglReg = normalizeRmDate(b.tanggalRegistrasi ?? old?.tanggalRegistrasi ?? '', noSep);
   const tglPulang = normalizeRmDate(b.tanggalPulang ?? old?.tanggalPulang ?? '', noSep);
@@ -298,6 +305,7 @@ function buildInap(b: Record<string, unknown>, actorName: string, old?: RmClaimI
   const tarif = parseTarifNumber(b.tarifInacbg ?? old?.tarifInacbg ?? 0);
   const statusPending: 'Ya' | 'Tidak' = (b.statusPending ?? old?.statusPending) === 'Ya' ? 'Ya' : 'Tidak';
   const room = normalizeInpatientRoom(b.namaRuangan ?? old?.namaRuangan ?? '');
+  const tindakLanjut = String(b.tindakLanjut ?? old?.tindakLanjut ?? '').trim();
   const ev = computeCodingAndCompleteness({
     jenisRawat: 'Rawat Inap',
     noSep,
@@ -307,13 +315,20 @@ function buildInap(b: Record<string, unknown>, actorName: string, old?: RmClaimI
     icd9,
     tarifInacbg: tarif,
     statusPending,
+    forceKonsul: typeof b.isKonsulInternal === 'boolean' ? b.isKonsulInternal : old?.isKonsulInternal,
+    forceBayiSehat: typeof b.isBayiSehat === 'boolean' ? b.isBayiSehat : undefined,
   });
-  const rs = normalizeRsRujukan(b.rsRujukan ?? old?.rsRujukan ?? '');
+  const rs = normalizeRsRujukan(b.rsRujukan ?? old?.rsRujukan ?? '', tindakLanjut);
   const rujukEksternal: 'Ya' | 'Tidak' =
     b.rujukEksternal === 'Ya' || b.rujukEksternal === 'Tidak' ? b.rujukEksternal : rs.rujukEksternal;
+  const tglLahir = normalizeRmDate(b.tanggalLahir ?? old?.tanggalLahir ?? '');
+  const usiaRaw = String(b.usiaPasien ?? old?.usiaPasien ?? '').trim();
+  const usiaPasien = usiaRaw || computeUsiaPasien(tglLahir, tglReg || tglAcuan);
+
   return {
     id: old?.id || `RM-RI-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
     noSep,
+    parentSep: String(b.parentSep ?? old?.parentSep ?? '').trim(),
     namaPasien,
     noRm: String(b.noRm ?? old?.noRm ?? '').trim(),
     hakKelas: String(b.hakKelas ?? old?.hakKelas ?? '').trim(),
@@ -327,17 +342,19 @@ function buildInap(b: Record<string, unknown>, actorName: string, old?: RmClaimI
     namaDpjp: normalizeDpjpName(b.namaDpjp ?? old?.namaDpjp ?? ''),
     icd10,
     icd9,
-    tarifInacbg: ev.isBayiSehat ? 0 : tarif,
+    tarifInacbg: ev.isBayiSehat || ev.isKonsulInternal ? 0 : tarif,
     statusPending,
     alasanPending: statusPending === 'Ya' ? String(b.alasanPending ?? old?.alasanPending ?? '').trim() : '',
     rujukEksternal,
     rsRujukan: rujukEksternal === 'Ya' ? rs.rsRujukan || String(b.rsRujukan ?? old?.rsRujukan ?? '').trim() : '',
+    tindakLanjut,
     statusKoding: ev.statusKoding,
     statusAkhir: ev.statusAkhir,
     isBayiSehat: ev.isBayiSehat,
+    isKonsulInternal: ev.isKonsulInternal,
     jenisKelamin: b.jenisKelamin === 'Perempuan' || b.jenisKelamin === 'Laki-laki' ? b.jenisKelamin : old?.jenisKelamin || '',
-    tanggalLahir: normalizeRmDate(b.tanggalLahir ?? old?.tanggalLahir ?? ''),
-    usiaPasien: String(b.usiaPasien ?? old?.usiaPasien ?? '').trim(),
+    tanggalLahir: tglLahir,
+    usiaPasien,
     catatan: String(b.catatan ?? old?.catatan ?? '').trim(),
     sourceImport: String(b.sourceImport ?? old?.sourceImport ?? 'Input Manual'),
     updatedBy: actorName,
@@ -368,10 +385,15 @@ function buildJalan(b: Record<string, unknown>, actorName: string, old?: RmClaim
     icd9,
     tarifInacbg: tarif,
     statusPending,
+    forceKonsul: typeof b.isKonsulInternal === 'boolean' ? b.isKonsulInternal : old?.isKonsulInternal,
   });
   const rs = normalizeRsRujukan(b.rsRujukan ?? old?.rsRujukan ?? '', tindakLanjut);
   const rujukEksternal: 'Ya' | 'Tidak' =
     b.rujukEksternal === 'Ya' || b.rujukEksternal === 'Tidak' ? b.rujukEksternal : rs.rujukEksternal;
+  const tglLahir = normalizeRmDate(b.tanggalLahir ?? old?.tanggalLahir ?? '');
+  const usiaRaw = String(b.usiaPasien ?? old?.usiaPasien ?? '').trim();
+  const usiaPasien = usiaRaw || computeUsiaPasien(tglLahir, tglReg || tglAcuan);
+
   return {
     id: old?.id || `RM-RJ-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
     noSep,
@@ -397,8 +419,8 @@ function buildJalan(b: Record<string, unknown>, actorName: string, old?: RmClaim
     isKonsulInternal: ev.isKonsulInternal,
     masukRanapExcluded: old?.masukRanapExcluded || false,
     jenisKelamin: b.jenisKelamin === 'Perempuan' || b.jenisKelamin === 'Laki-laki' ? b.jenisKelamin : old?.jenisKelamin || '',
-    tanggalLahir: normalizeRmDate(b.tanggalLahir ?? old?.tanggalLahir ?? ''),
-    usiaPasien: String(b.usiaPasien ?? old?.usiaPasien ?? '').trim(),
+    tanggalLahir: tglLahir,
+    usiaPasien,
     catatan: String(b.catatan ?? old?.catatan ?? '').trim(),
     sourceImport: String(b.sourceImport ?? old?.sourceImport ?? 'Input Manual'),
     updatedBy: actorName,
