@@ -8,11 +8,9 @@
   --color-rsud-dark: #166534;
   --color-rsud-deep: #064e3b;
   --color-rsud-mint: #10b981;
-  --color-studio-indigo: #4633c6;
-  --color-studio-coral: #fa6b4e;
-  --color-studio-canvas: #faf8f5;
-  --color-studio-rail: #fcfbf9;
-  --color-studio-panel: #f3efe9;
+  --color-rsud-canvas: #f6faf7;
+  --color-rsud-rail: #fbfdfb;
+  --color-rsud-panel: #ecf4ef;
 }
 
 @layer base {
@@ -31,7 +29,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Custom refined scrollbar */
+  /* Custom refined RSUD Emerald scrollbar */
   ::-webkit-scrollbar {
     width: 6px;
     height: 6px;
@@ -40,11 +38,11 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(120, 113, 108, 0.24);
+    background: rgba(21, 128, 61, 0.24);
     border-radius: 999px;
   }
   .dark ::-webkit-scrollbar-thumb {
-    background: rgba(148, 163, 184, 0.25);
+    background: rgba(16, 185, 129, 0.28);
   }
 }
 
@@ -63,6 +61,6 @@
 
 .rsud-hero-grid-bg {
   background-image:
-    radial-gradient(circle at 12% 18%, rgba(70, 51, 198, 0.08) 0%, transparent 45%),
-    radial-gradient(circle at 88% 82%, rgba(250, 107, 78, 0.08) 0%, transparent 42%);
+    radial-gradient(circle at 12% 18%, rgba(21, 128, 61, 0.08) 0%, transparent 45%),
+    radial-gradient(circle at 88% 82%, rgba(16, 185, 129, 0.09) 0%, transparent 42%);
 }

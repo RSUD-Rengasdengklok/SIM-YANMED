@@ -77,6 +77,7 @@ import { RanapView } from './components/RanapView';
 import { IgdView } from './components/IgdView';
 import { RmView } from './components/RmView';
 import { TvSlideTab, UnifiedTvDisplay } from './components/UnifiedTvDisplay';
+import rsudLogo from './assets/images/logo-rsud-rengasdengklok.png';
 
 type NavTab =
   | 'ringkasan'
@@ -155,6 +156,7 @@ export default function App() {
 
   const [globalSearch, setGlobalSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const [opsFilter, setOpsFilter] = useState<'all' | 'pending' | 'thorax' | 'reject'>('all');
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -651,29 +653,32 @@ export default function App() {
     referralForRecord?.toUnit || (unitScope === 'ALL' ? (user.unitCode === 'ALL' ? 'RAD' : user.unitCode) : unitScope);
 
   return (
-    <div className="min-h-screen bg-[#EFE8DE] dark:bg-[#090B0F] text-[#18181B] dark:text-white p-0 md:p-3 lg:p-4 transition-colors">
+    <div className="min-h-screen bg-[#E6EFE9] dark:bg-[#070E0B] text-[#0F1E17] dark:text-white p-0 md:p-3 lg:p-4 transition-colors">
       {/* Main 3-Column Rounded Workspace Canvas */}
-      <div className="max-w-[1480px] mx-auto min-h-[calc(100vh-2rem)] bg-[#FAF8F5] dark:bg-[#111418] md:rounded-[28px] border border-[#E7E0D6] dark:border-[#1E232D] shadow-[0_24px_70px_-28px_rgba(32,24,18,0.18)] flex overflow-hidden">
+      <div className="max-w-[1480px] mx-auto min-h-[calc(100vh-2rem)] bg-[#F6FAF7] dark:bg-[#0B1410] md:rounded-[28px] border border-[#D4E2D9] dark:border-[#1B2E25] shadow-[0_24px_70px_-28px_rgba(6,78,59,0.2)] flex overflow-hidden">
         {/* Column 1: Minimal Left Icon + Label Rail (Desktop) */}
-        <aside className="hidden md:flex w-[88px] shrink-0 bg-[#FCFAF7] dark:bg-[#14171D] border-r border-[#ECE6DF] dark:border-[#212631] flex-col items-center justify-between py-6 select-none">
+        <aside className="hidden md:flex w-[88px] shrink-0 bg-[#FBFDFB] dark:bg-[#0E1813] border-r border-[#DCE7DF] dark:border-[#1B2D25] flex-col items-center justify-between py-6 select-none">
           <div className="flex flex-col items-center gap-6 w-full min-h-0 flex-1">
-            {/* Two-Tone Geometric Brand Emblem */}
+            {/* Official RSUD Rengasdengklok Logo */}
             <button
               type="button"
               onClick={() => setActiveTab('ringkasan')}
               title="SIM-YANMED RSUD Rengasdengklok"
-              className="w-10 h-10 flex items-center justify-center shrink-0 cursor-pointer transition-transform hover:scale-105"
+              className="w-11 h-11 rounded-2xl bg-white dark:bg-[#13231C] border border-[#DCE7DF] dark:border-[#243B31] p-1 flex items-center justify-center shrink-0 shadow-xs cursor-pointer transition-transform hover:scale-105"
             >
-              <svg viewBox="0 0 40 40" className="w-9 h-9" fill="none" aria-hidden="true">
-                <path
-                  d="M20 4C11.163 4 4 11.163 4 20C4 28.837 11.163 36 20 36C28.837 36 36 28.837 36 20C36 11.163 28.837 4 20 4Z"
-                  fill="#4633C6"
+              {!logoFailed ? (
+                <img
+                  src={rsudLogo}
+                  alt="Logo RSUD Rengasdengklok"
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoFailed(true)}
+                  className="w-full h-full object-contain"
                 />
-                <path
-                  d="M20 14C26.627 14 32 19.373 32 26V34.5C28.8 35.48 24.5 36 20 36C15.5 36 12 31.8 12 26C12 19.373 15.5 14 20 14Z"
-                  fill="#FA6B4E"
-                />
-              </svg>
+              ) : (
+                <span className="w-full h-full rounded-xl bg-[#15803D] text-white font-extrabold text-xs flex items-center justify-center">
+                  RS
+                </span>
+              )}
             </button>
 
             <nav className="flex flex-col items-center gap-1.5 w-full px-1.5 overflow-y-auto no-scrollbar">
@@ -688,14 +693,14 @@ export default function App() {
                     onClick={() => setActiveTab(item.key)}
                     className={`w-full py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
                       active
-                        ? 'text-[#18181B] dark:text-white'
-                        : 'text-[#A1A1AA] dark:text-[#6E7686] hover:text-[#3F3F46] dark:hover:text-[#D4D4D8]'
+                        ? 'text-[#064E3B] dark:text-[#34D399]'
+                        : 'text-[#6B8275] dark:text-[#7E998B] hover:text-[#0F1E17] dark:hover:text-white'
                     }`}
                   >
                     <span
                       className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
                         active
-                          ? 'bg-[#F1ECE6] dark:bg-[#232836] text-[#18181B] dark:text-white'
+                          ? 'bg-[#E6F4EC] dark:bg-[#163125] text-[#15803D] dark:text-[#34D399]'
                           : 'bg-transparent'
                       }`}
                     >
@@ -703,7 +708,7 @@ export default function App() {
                     </span>
                     <span
                       className={`text-[10.5px] leading-tight truncate max-w-[74px] ${
-                        active ? 'font-bold text-[#18181B] dark:text-white' : 'font-medium'
+                        active ? 'font-bold text-[#0F1E17] dark:text-white' : 'font-medium'
                       }`}
                     >
                       {item.shortLabel}
@@ -714,12 +719,12 @@ export default function App() {
             </nav>
           </div>
 
-          <div className="flex flex-col items-center gap-1.5 pt-3 border-t border-[#EFE9E1] dark:border-[#212631] w-full px-2">
+          <div className="flex flex-col items-center gap-1.5 pt-3 border-t border-[#E4EEE7] dark:border-[#1B2D25] w-full px-2">
             <button
               type="button"
               title="Ubah Password"
               onClick={() => setChangePassOpen(true)}
-              className="w-10 h-10 rounded-xl text-[#A1A1AA] dark:text-[#6E7686] hover:bg-[#F3EFE9] dark:hover:bg-[#1E222B] hover:text-[#18181B] dark:hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-10 h-10 rounded-xl text-[#6B8275] dark:text-[#7E998B] hover:bg-[#EAF4EE] dark:hover:bg-[#162920] hover:text-[#15803D] dark:hover:text-[#34D399] flex items-center justify-center transition-colors cursor-pointer"
             >
               <KeyRound className="w-4 h-4" />
             </button>
@@ -727,7 +732,7 @@ export default function App() {
               type="button"
               title="Keluar"
               onClick={handleLogout}
-              className="w-10 h-10 rounded-xl text-[#A1A1AA] dark:text-[#6E7686] hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-10 h-10 rounded-xl text-[#6B8275] dark:text-[#7E998B] hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
             </button>
@@ -735,10 +740,10 @@ export default function App() {
         </aside>
 
         {/* Column 2: Center Workspace Content */}
-        <div className="flex-1 min-w-0 flex flex-col bg-[#FAF8F5] dark:bg-[#111418]">
+        <div className="flex-1 min-w-0 flex flex-col bg-[#F6FAF7] dark:bg-[#0B1410]">
           {/* Clean Minimal Single-Row Header */}
-          <header className="px-5 sm:px-8 pt-6 pb-4 flex items-center justify-between gap-4 sticky top-0 z-30 bg-[#FAF8F5]/95 dark:bg-[#111418]/95 backdrop-blur-xs">
-            <h1 className="text-xl sm:text-[22px] font-bold tracking-tight text-[#18181B] dark:text-white whitespace-nowrap shrink-0">
+          <header className="px-5 sm:px-8 pt-6 pb-4 flex items-center justify-between gap-4 sticky top-0 z-30 bg-[#F6FAF7]/95 dark:bg-[#0B1410]/95 backdrop-blur-xs">
+            <h1 className="text-xl sm:text-[22px] font-bold tracking-tight text-[#0F1E17] dark:text-white whitespace-nowrap shrink-0">
               {activeNavMeta?.label || 'Overview'}
             </h1>
 
@@ -746,8 +751,8 @@ export default function App() {
             <div className="flex items-center gap-2 sm:gap-2.5 ml-auto">
               {/* Expandable Search Input */}
               {searchOpen ? (
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white dark:bg-[#1A1E26] border border-[#E7E0D6] dark:border-[#272D3B] w-44 sm:w-56 shadow-xs">
-                  <Search className="w-3.5 h-3.5 text-[#78716C] shrink-0" />
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] w-44 sm:w-56 shadow-xs">
+                  <Search className="w-3.5 h-3.5 text-[#55695E] shrink-0" />
                   <input
                     value={globalSearch}
                     onChange={(e) => {
@@ -758,7 +763,7 @@ export default function App() {
                     }}
                     placeholder="Cari No. RM / tindakan..."
                     autoFocus
-                    className="bg-transparent text-xs text-[#18181B] dark:text-white placeholder:text-[#A1A1AA] focus:outline-none w-full"
+                    className="bg-transparent text-xs text-[#0F1E17] dark:text-white placeholder:text-[#789083] focus:outline-none w-full"
                   />
                   <button
                     type="button"
@@ -767,7 +772,7 @@ export default function App() {
                       setSearchOpen(false);
                     }}
                     aria-label="Tutup pencarian"
-                    className="text-[#A1A1AA] hover:text-[#18181B] dark:hover:text-white cursor-pointer"
+                    className="text-[#789083] hover:text-[#0F1E17] dark:hover:text-white cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -778,7 +783,7 @@ export default function App() {
                   onClick={() => setSearchOpen(true)}
                   title="Cari transaksi / No. RM"
                   aria-label="Cari transaksi"
-                  className="w-9 h-9 rounded-full hover:bg-[#EFEAE2] dark:hover:bg-[#1D212B] flex items-center justify-center text-[#18181B] dark:text-[#E4E4E7] transition-colors cursor-pointer shrink-0"
+                  className="w-9 h-9 rounded-full hover:bg-[#E7F2EB] dark:hover:bg-[#162720] flex items-center justify-center text-[#0F1E17] dark:text-[#E2F1E8] transition-colors cursor-pointer shrink-0"
                 >
                   <Search className="w-[18px] h-[18px]" />
                 </button>
@@ -790,7 +795,7 @@ export default function App() {
                   value={unitScope}
                   onChange={(e) => setUnitScope(e.target.value as UnitCode | 'ALL')}
                   aria-label="Pilih Unit Dashboard"
-                  className="hidden sm:block px-3 py-1.5 rounded-full bg-white dark:bg-[#1A1E26] border border-[#E7E0D6] dark:border-[#272D3B] text-xs font-semibold text-[#18181B] dark:text-white max-w-[165px] cursor-pointer"
+                  className="hidden sm:block px-3 py-1.5 rounded-full bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] text-xs font-semibold text-[#0F1E17] dark:text-white max-w-[165px] cursor-pointer"
                 >
                   <option value="ALL">Semua 15 Unit</option>
                   {HOSPITAL_UNITS.map((u) => (
@@ -811,25 +816,25 @@ export default function App() {
                   }}
                   title="Notifikasi Real-time"
                   aria-label="Notifikasi"
-                  className="relative w-9 h-9 rounded-full hover:bg-[#EFEAE2] dark:hover:bg-[#1D212B] flex items-center justify-center text-[#18181B] dark:text-[#E4E4E7] transition-colors cursor-pointer shrink-0"
+                  className="relative w-9 h-9 rounded-full hover:bg-[#E7F2EB] dark:hover:bg-[#162720] flex items-center justify-center text-[#0F1E17] dark:text-[#E2F1E8] transition-colors cursor-pointer shrink-0"
                 >
                   <Bell className="w-[18px] h-[18px]" />
                   {unreadCount > 0 && (
-                    <span className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FA6B4E] text-white text-[9px] font-bold font-mono flex items-center justify-center">
+                    <span className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white text-[9px] font-bold font-mono flex items-center justify-center">
                       {unreadCount > 9 ? '9+' : unreadCount}
                     </span>
                   )}
                 </button>
 
                 {notifOpen && (
-                  <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-[#171B23] border border-[#E7E0D6] dark:border-[#262C3A] rounded-3xl shadow-2xl p-4 z-50 space-y-3">
+                  <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] rounded-3xl shadow-2xl p-4 z-50 space-y-3">
                     <div className="flex items-center justify-between">
-                      <h4 className="text-sm font-bold text-[#18181B] dark:text-white">Notifikasi Real-time</h4>
+                      <h4 className="text-sm font-bold text-[#0F1E17] dark:text-white">Notifikasi Real-time</h4>
                       {unreadCount > 0 && (
                         <button
                           type="button"
                           onClick={handleMarkAllRead}
-                          className="text-xs font-semibold text-[#4633C6] dark:text-[#A5B4FC] hover:underline cursor-pointer"
+                          className="text-xs font-semibold text-[#15803D] dark:text-[#34D399] hover:underline cursor-pointer"
                         >
                           Tandai semua dibaca
                         </button>
@@ -843,24 +848,24 @@ export default function App() {
                             key={n.id}
                             className={`p-3 rounded-2xl border text-xs ${
                               unread
-                                ? 'bg-[#F5F3FF] dark:bg-[#1F1D36] border-[#DDD6FE] dark:border-[#3730A3]'
-                                : 'bg-[#FAF8F5] dark:bg-[#12151B] border-[#EFEAE2] dark:border-[#222732]'
+                                ? 'bg-[#F3FAF5] dark:bg-[#15281F] border-[#C6E4D0] dark:border-[#244A39]'
+                                : 'bg-[#FAFBF9] dark:bg-[#0E1814] border-[#E8EFEA] dark:border-[#1E3129]'
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <p className="font-bold text-[#18181B] dark:text-white">{n.title}</p>
+                              <p className="font-bold text-[#0F1E17] dark:text-white">{n.title}</p>
                               {unread && (
                                 <button
                                   type="button"
                                   onClick={() => handleMarkRead(n.id)}
-                                  className="text-[#4633C6] dark:text-[#A5B4FC] cursor-pointer shrink-0"
+                                  className="text-[#15803D] dark:text-[#34D399] cursor-pointer shrink-0"
                                 >
                                   <Check className="w-3.5 h-3.5" />
                                 </button>
                               )}
                             </div>
-                            <p className="text-[#71717A] dark:text-[#9CA3AF] mt-1">{n.message}</p>
-                            <p className="text-[10px] font-mono text-[#8A847D] dark:text-[#8E96A4] mt-1">{n.createdAt}</p>
+                            <p className="text-[#55695E] dark:text-[#9BB2A5] mt-1">{n.message}</p>
+                            <p className="text-[10px] font-mono text-[#55695E] dark:text-[#9BB2A5] mt-1">{n.createdAt}</p>
                           </div>
                         );
                       })}
@@ -875,7 +880,7 @@ export default function App() {
                 onClick={() => setDarkMode((v) => !v)}
                 title={darkMode ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'}
                 aria-label="Ubah tema"
-                className="w-9 h-9 rounded-full hover:bg-[#EFEAE2] dark:hover:bg-[#1D212B] flex items-center justify-center text-[#18181B] dark:text-[#E4E4E7] transition-colors cursor-pointer shrink-0"
+                className="w-9 h-9 rounded-full hover:bg-[#E7F2EB] dark:hover:bg-[#162720] flex items-center justify-center text-[#0F1E17] dark:text-[#E2F1E8] transition-colors cursor-pointer shrink-0"
               >
                 {darkMode ? <Sun className="w-[18px] h-[18px]" /> : <Moon className="w-[18px] h-[18px]" />}
               </button>
@@ -887,9 +892,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleQuickExcelExport}
-                      className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white dark:bg-[#1A1E26] border border-[#E7E0D6] dark:border-[#272D3B] hover:border-[#4633C6] text-[#18181B] dark:text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                      className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#E8F5EC] dark:bg-[#163125] hover:bg-[#D5ECDC] dark:hover:bg-[#1E4432] text-[#15803D] dark:text-[#34D399] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                     >
-                      <Download className="w-3.5 h-3.5 text-[#4633C6] dark:text-[#A5B4FC]" />
+                      <Download className="w-3.5 h-3.5" />
                       Export
                     </button>
                   )}
@@ -903,7 +908,7 @@ export default function App() {
                         setRecordModalAi(false);
                         setRecordModalOpen(true);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#FA6B4E] hover:bg-[#EA583C] text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#064E3B] hover:bg-[#053D2E] dark:bg-[#15803D] dark:hover:bg-[#166534] text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Input Data
@@ -920,13 +925,13 @@ export default function App() {
                       aria-expanded={profileOpen}
                       aria-haspopup="menu"
                       title={`Profil Akun · ${user.namaLengkap}`}
-                      className="inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full bg-white dark:bg-[#1A1E26] border border-[#E7E0D6] dark:border-[#272D3B] hover:border-[#4633C6] transition-colors cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-full bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] hover:border-[#15803D] transition-colors cursor-pointer shrink-0"
                     >
-                      <span className="w-7 h-7 rounded-full bg-[#4633C6] text-white text-[11px] font-bold flex items-center justify-center shrink-0 select-none">
+                      <span className="w-7 h-7 rounded-full bg-[#064E3B] dark:bg-[#15803D] text-white text-[11px] font-bold flex items-center justify-center shrink-0 select-none">
                         {getInitials(user.namaLengkap)}
                       </span>
                       <ChevronDown
-                        className={`w-3.5 h-3.5 text-[#78716C] dark:text-[#9CA3AF] transition-transform ${
+                        className={`w-3.5 h-3.5 text-[#55695E] dark:text-[#9BB2A5] transition-transform ${
                           profileOpen ? 'rotate-180' : ''
                         }`}
                       />
@@ -935,23 +940,23 @@ export default function App() {
                     {profileOpen && (
                       <div
                         role="menu"
-                        className="absolute right-0 mt-2 w-72 bg-white dark:bg-[#171B23] border border-[#E7E0D6] dark:border-[#262C3A] rounded-3xl shadow-2xl p-2 z-50"
+                        className="absolute right-0 mt-2 w-72 bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] rounded-3xl shadow-2xl p-2 z-50"
                       >
-                        <div className="p-3 rounded-2xl bg-[#FAF8F5] dark:bg-[#12151B] border border-[#EFEAE2] dark:border-[#222732] flex items-start gap-3">
-                          <div className="w-10 h-10 rounded-2xl bg-[#4633C6] text-white text-sm font-bold flex items-center justify-center shrink-0 select-none">
+                        <div className="p-3 rounded-2xl bg-[#F6FAF7] dark:bg-[#0D1713] border border-[#E6EEE9] dark:border-[#1E3129] flex items-start gap-3">
+                          <div className="w-10 h-10 rounded-2xl bg-[#064E3B] dark:bg-[#15803D] text-white text-sm font-bold flex items-center justify-center shrink-0 select-none">
                             {getInitials(user.namaLengkap)}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <p className="text-sm font-bold text-[#18181B] dark:text-white truncate">
+                            <p className="text-sm font-bold text-[#0F1E17] dark:text-white truncate">
                               {user.namaLengkap}
                             </p>
-                            <p className="text-[11px] font-mono text-[#78716C] dark:text-[#9CA3AF] truncate">
+                            <p className="text-[11px] font-mono text-[#55695E] dark:text-[#9BB2A5] truncate">
                               @{user.username}
                             </p>
-                            <p className="text-[11px] font-semibold text-[#4633C6] dark:text-[#A5B4FC] mt-1 truncate">
+                            <p className="text-[11px] font-semibold text-[#15803D] dark:text-[#34D399] mt-1 truncate">
                               {ROLE_LABELS[user.role]}
                             </p>
-                            <p className="text-[11px] text-[#78716C] dark:text-[#9CA3AF] truncate">
+                            <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] truncate">
                               {user.unitCode === 'ALL'
                                 ? 'Akses Lintas 15 Unit'
                                 : UNIT_MAP[user.unitCode]?.shortName || user.unitCode}
@@ -968,9 +973,9 @@ export default function App() {
                               setProfileOpen(false);
                               setEditProfileOpen(true);
                             }}
-                            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-xs font-semibold text-[#18181B] dark:text-white hover:bg-[#FAF8F5] dark:hover:bg-[#1E222B] transition-colors cursor-pointer"
+                            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-xs font-semibold text-[#0F1E17] dark:text-white hover:bg-[#F3FAF5] dark:hover:bg-[#15281F] transition-colors cursor-pointer"
                           >
-                            <UserCog className="w-4 h-4 text-[#4633C6] dark:text-[#A5B4FC]" />
+                            <UserCog className="w-4 h-4 text-[#15803D] dark:text-[#34D399]" />
                             <span>Edit Profil</span>
                           </button>
                           <button
@@ -980,14 +985,14 @@ export default function App() {
                               setProfileOpen(false);
                               setChangePassOpen(true);
                             }}
-                            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-xs font-semibold text-[#18181B] dark:text-white hover:bg-[#FAF8F5] dark:hover:bg-[#1E222B] transition-colors cursor-pointer"
+                            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-xs font-semibold text-[#0F1E17] dark:text-white hover:bg-[#F3FAF5] dark:hover:bg-[#15281F] transition-colors cursor-pointer"
                           >
-                            <KeyRound className="w-4 h-4 text-[#4633C6] dark:text-[#A5B4FC]" />
+                            <KeyRound className="w-4 h-4 text-[#15803D] dark:text-[#34D399]" />
                             <span>Ubah Password</span>
                           </button>
                         </div>
 
-                        <div className="my-1.5 border-t border-[#EFEAE2] dark:border-[#222732]" />
+                        <div className="my-1.5 border-t border-[#E6EEE9] dark:border-[#1E3129]" />
 
                         <button
                           type="button"
@@ -1039,7 +1044,7 @@ export default function App() {
                 />
 
                 {/* Mobile/Tablet Right Rail Flow */}
-                <div className="lg:hidden rounded-[24px] overflow-hidden border border-[#EAE4DC] dark:border-[#222732]">
+                <div className="lg:hidden rounded-[24px] overflow-hidden border border-[#DCE7DF] dark:border-[#1D3027]">
                   <OverviewRightRail
                     user={user}
                     analytics={analytics}
@@ -1062,23 +1067,23 @@ export default function App() {
                   />
                 </div>
 
-                {/* 15-Unit Cross-Comparison Matrix (Below fold, clean warm styling) */}
+                {/* 15-Unit Cross-Comparison Matrix (Below fold, RSUD Emerald styling) */}
                 {unitScope === 'ALL' && (
                   <section className="space-y-4">
                     <div className="flex items-center gap-4">
-                      <h3 className="text-[16px] font-bold text-[#18181B] dark:text-white whitespace-nowrap">
+                      <h3 className="text-[16px] font-bold text-[#0F1E17] dark:text-white whitespace-nowrap">
                         Performa 15 Unit Pelayanan
                       </h3>
-                      <div className="flex-1 h-px bg-[#EAE4DC] dark:bg-[#232832]" />
-                      <span className="text-xs font-mono text-[#8A847D] dark:text-[#8E96A4] whitespace-nowrap">
+                      <div className="flex-1 h-px bg-[#DCE7DF] dark:bg-[#1E3129]" />
+                      <span className="text-xs font-mono text-[#15803D] dark:text-[#34D399] font-semibold whitespace-nowrap">
                         6 Yanmed · 9 Penunjang
                       </span>
                     </div>
 
-                    <div className="bg-white dark:bg-[#171B23] border border-[#EAE4DC] dark:border-[#232832] rounded-[24px] p-4 sm:p-5 overflow-x-auto">
+                    <div className="bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] rounded-[24px] p-4 sm:p-5 overflow-x-auto">
                       <table className="w-full text-left border-collapse text-sm">
                         <thead>
-                          <tr className="border-b border-[#EFEAE2] dark:border-[#222732] text-[11px] font-semibold text-[#8A847D] dark:text-[#8E96A4]">
+                          <tr className="border-b border-[#E6EFE9] dark:border-[#243B31] text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
                             <th className="py-2.5 px-3">Unit</th>
                             <th className="py-2.5 px-3">Kategori</th>
                             <th className="py-2.5 px-3 text-right">Volume</th>
@@ -1089,24 +1094,24 @@ export default function App() {
                             <th className="py-2.5 px-3 text-right">Status</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#F4EFE9] dark:divide-[#1F242E]">
+                        <tbody className="divide-y divide-[#EEF4F0] dark:divide-[#1D2F27]">
                           {analytics.byUnit.map((u) => (
                             <tr
                               key={u.unitCode}
                               onClick={() => setUnitScope(u.unitCode)}
-                              className="hover:bg-[#FAF8F5] dark:hover:bg-[#1C212B] cursor-pointer transition-colors"
+                              className="hover:bg-[#F3FAF5] dark:hover:bg-[#15241D] cursor-pointer transition-colors"
                             >
-                              <td className="py-2.5 px-3 font-semibold text-[#18181B] dark:text-white whitespace-nowrap">
+                              <td className="py-2.5 px-3 font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">
                                 {u.shortName}
                               </td>
-                              <td className="py-2.5 px-3 text-xs text-[#78716C] dark:text-[#9CA3AF] whitespace-nowrap">
+                              <td className="py-2.5 px-3 text-xs text-[#55695E] dark:text-[#9BB2A5] whitespace-nowrap">
                                 {u.category}
                               </td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#18181B] dark:text-white">{u.total}</td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#78716C] dark:text-[#9CA3AF]">{u.pending}</td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#0F1E17] dark:text-white">{u.total}</td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5]">{u.pending}</td>
                               <td className="py-2.5 px-3 text-right font-mono tabular-nums text-red-600 dark:text-red-400">{u.kritis}</td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#78716C] dark:text-[#9CA3AF]">{u.avgMinutes} mnt</td>
-                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-[#18181B] dark:text-white">{formatPct(u.capaianSla)}</td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5]">{u.avgMinutes} mnt</td>
+                              <td className="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-[#0F1E17] dark:text-white">{formatPct(u.capaianSla)}</td>
                               <td className="py-2.5 px-3 text-right">
                                 <span className={`text-xs font-bold ${u.status === 'TERCAPAI' ? 'text-[#15803D] dark:text-[#34D399]' : 'text-amber-600 dark:text-amber-400'}`}>
                                   {u.status}
@@ -1421,7 +1426,7 @@ export default function App() {
       </div>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-[#FCFAF7] dark:bg-[#14171D] border-t border-[#EAE4DC] dark:border-[#222732] px-2 py-2 flex items-center justify-around z-40">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-[#FBFDFB] dark:bg-[#0E1813] border-t border-[#DCE7DF] dark:border-[#1B2D25] px-2 py-2 flex items-center justify-around z-40">
         {visibleNav.slice(0, 5).map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.key;
@@ -1431,7 +1436,7 @@ export default function App() {
               type="button"
               onClick={() => setActiveTab(item.key)}
               className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-xl text-[10px] font-semibold cursor-pointer ${
-                active ? 'text-[#4633C6] dark:text-[#A5B4FC]' : 'text-[#8A847D] dark:text-[#8E96A4]'
+                active ? 'text-[#15803D] dark:text-[#34D399]' : 'text-[#55695E] dark:text-[#9BB2A5]'
               }`}
             >
               <Icon className="w-4 h-4" />

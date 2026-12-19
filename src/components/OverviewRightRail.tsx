@@ -8,7 +8,6 @@ import {
 } from '../shared/types';
 import { ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
 import { formatPct } from '../shared/dateUtils';
-import coordinatorAvatar from '../assets/images/avatar_coordinator_1797696385241.jpg';
 
 interface OverviewRightRailProps {
   user: UserProfile;
@@ -25,12 +24,12 @@ interface OverviewRightRailProps {
 }
 
 const AVATAR_SWATCHES = [
+  'bg-[#E6F5EC] text-[#15803D] dark:bg-[#163125] dark:text-[#34D399]',
   'bg-[#E6F4F1] text-[#0F766E] dark:bg-[#13332E] dark:text-[#5EEAD4]',
-  'bg-[#FEF0EC] text-[#D94F33] dark:bg-[#381C16] dark:text-[#FDA4AF]',
-  'bg-[#EEEBFF] text-[#4633C6] dark:bg-[#231C4A] dark:text-[#A5B4FC]',
-  'bg-[#FEF6E4] text-[#B45309] dark:bg-[#332612] dark:text-[#FCD34D]',
-  'bg-[#EAF3FF] text-[#1D4ED8] dark:bg-[#152847] dark:text-[#93C5FD]',
-  'bg-[#FCECF4] text-[#BE185D] dark:bg-[#381629] dark:text-[#F9A8D4]',
+  'bg-[#ECFDF5] text-[#065F46] dark:bg-[#0F2E24] dark:text-[#6EE7B7]',
+  'bg-[#EBF5FF] text-[#0369A1] dark:bg-[#12293F] dark:text-[#7DD3FC]',
+  'bg-[#FEF7E6] text-[#B45309] dark:bg-[#332612] dark:text-[#FCD34D]',
+  'bg-[#F1F5F2] text-[#334155] dark:bg-[#1B2B24] dark:text-[#CBD5E1]',
 ];
 
 function getInitials(name: string): string {
@@ -55,7 +54,6 @@ export function OverviewRightRail({
 }: OverviewRightRailProps) {
   const [query, setQuery] = useState('');
   const [directoryTab, setDirectoryTab] = useState<'units' | 'queue'>('units');
-  const [imgFailed, setImgFailed] = useState(false);
 
   const pendingQueue = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -111,8 +109,8 @@ export function OverviewRightRail({
   };
 
   return (
-    <aside className="w-full lg:w-[300px] xl:w-[324px] shrink-0 bg-[#F3EFE9] dark:bg-[#161920] border-t lg:border-t-0 lg:border-l border-[#EAE4DC] dark:border-[#222732] px-6 py-7 flex flex-col gap-7">
-      {/* User Profile Card */}
+    <aside className="w-full lg:w-[300px] xl:w-[324px] shrink-0 bg-[#ECF4EF] dark:bg-[#101B16] border-t lg:border-t-0 lg:border-l border-[#D9E7DE] dark:border-[#1D3027] px-6 py-7 flex flex-col gap-7">
+      {/* User Profile Card with Dynamic RSUD Emerald Initials Avatar */}
       <div className="flex flex-col items-center text-center">
         <button
           type="button"
@@ -120,48 +118,38 @@ export function OverviewRightRail({
           title="Edit Profil Akun"
           className="group relative flex flex-col items-center cursor-pointer focus:outline-none"
         >
-          <div className="w-[104px] h-[104px] rounded-[26px] bg-[#72C8B6] overflow-hidden shadow-[0_12px_28px_-14px_rgba(15,23,42,0.28)] ring-2 ring-white/70 dark:ring-[#262C38] transition-transform duration-200 group-hover:scale-[1.02]">
-            {!imgFailed ? (
-              <img
-                src={coordinatorAvatar}
-                alt={user.namaLengkap}
-                referrerPolicy="no-referrer"
-                onError={() => setImgFailed(true)}
-                className="w-full h-full object-cover object-top"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-2xl font-extrabold text-white">
-                {getInitials(user.namaLengkap)}
-              </div>
-            )}
+          <div className="w-[104px] h-[104px] rounded-[26px] bg-gradient-to-br from-[#064E3B] via-[#0F6A44] to-[#15803D] shadow-[0_14px_30px_-14px_rgba(6,78,59,0.5)] ring-4 ring-white/80 dark:ring-[#1E3329] flex items-center justify-center transition-transform duration-200 group-hover:scale-[1.03]">
+            <span className="text-[32px] font-extrabold tracking-tight text-white select-none">
+              {getInitials(user.namaLengkap)}
+            </span>
           </div>
-          <span className="-mt-3.5 relative z-10 px-3.5 py-1 rounded-full bg-white dark:bg-[#232834] text-[#52525B] dark:text-[#E4E4E7] text-[11px] font-semibold shadow-[0_4px_12px_-4px_rgba(0,0,0,0.14)] whitespace-nowrap">
+          <span className="-mt-3.5 relative z-10 px-3.5 py-1 rounded-full bg-white dark:bg-[#172820] text-[#15803D] dark:text-[#34D399] border border-[#DCE7DF] dark:border-[#243B31] text-[11px] font-bold shadow-[0_4px_12px_-4px_rgba(6,78,59,0.18)] whitespace-nowrap">
             {ROLE_LABELS[user.role]}
           </span>
         </button>
 
-        <h3 className="mt-3.5 text-[16px] font-bold text-[#18181B] dark:text-white leading-snug">
+        <h3 className="mt-3.5 text-[16px] font-bold text-[#0F1E17] dark:text-white leading-snug">
           {user.namaLengkap}
         </h3>
-        <p className="text-xs text-[#8A847D] dark:text-[#8E96A4] mt-0.5 truncate max-w-full">
+        <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] mt-0.5 truncate max-w-full">
           @{user.username} · {user.unitCode === 'ALL' ? 'Lintas 15 Unit' : UNIT_MAP[user.unitCode]?.shortName}
         </p>
 
         {/* Two-column KPI stats with vertical hairline divider */}
         <div className="w-full mt-6 pt-1 grid grid-cols-2 items-center">
-          <div className="flex flex-col items-center pr-3 border-r border-[#E2DBD2] dark:border-[#2A303D]">
-            <span className="text-[22px] font-extrabold font-mono tabular-nums text-[#18181B] dark:text-white leading-none">
+          <div className="flex flex-col items-center pr-3 border-r border-[#D3E3D9] dark:border-[#21362C]">
+            <span className="text-[22px] font-extrabold font-mono tabular-nums text-[#0F1E17] dark:text-white leading-none">
               {analytics.kpi.totalKunjungan}
             </span>
-            <span className="text-[11px] font-medium text-[#8A847D] dark:text-[#8E96A4] mt-1.5">
+            <span className="text-[11px] font-medium text-[#55695E] dark:text-[#9BB2A5] mt-1.5">
               Layanan
             </span>
           </div>
           <div className="flex flex-col items-center pl-3">
-            <span className="text-[22px] font-extrabold font-mono tabular-nums text-[#18181B] dark:text-white leading-none">
+            <span className="text-[22px] font-extrabold font-mono tabular-nums text-[#15803D] dark:text-[#34D399] leading-none">
               {Math.round(analytics.kpi.capaianSla)}%
             </span>
-            <span className="text-[11px] font-medium text-[#8A847D] dark:text-[#8E96A4] mt-1.5">
+            <span className="text-[11px] font-medium text-[#55695E] dark:text-[#9BB2A5] mt-1.5">
               Capaian SLA
             </span>
           </div>
@@ -171,11 +159,11 @@ export function OverviewRightRail({
       {/* Directory List ("Unit Layanan" & "Antrean") */}
       <div className="flex-1 flex flex-col min-h-0">
         <div className="flex items-center justify-between gap-2 mb-3.5">
-          <h4 className="text-[16px] font-bold text-[#18181B] dark:text-white">
+          <h4 className="text-[16px] font-bold text-[#0F1E17] dark:text-white">
             {directoryTab === 'units' ? 'Unit Layanan' : 'Antrean Aktif'}
           </h4>
           <div className="flex items-center gap-2.5">
-            <span className="text-xs font-mono tabular-nums font-medium text-[#8A847D] dark:text-[#8E96A4]">
+            <span className="text-xs font-mono tabular-nums font-semibold text-[#55695E] dark:text-[#9BB2A5]">
               {directoryTab === 'units' ? analytics.byUnit.length : pendingQueue.length}
             </span>
             {canQuickInput && (
@@ -183,7 +171,7 @@ export function OverviewRightRail({
                 type="button"
                 onClick={onQuickInput}
                 title="Input Data Baru"
-                className="w-6 h-6 rounded-full bg-[#FA6B4E] hover:bg-[#EA583C] text-white flex items-center justify-center shadow-[0_4px_12px_-3px_rgba(250,107,78,0.65)] transition-transform hover:scale-105 cursor-pointer shrink-0"
+                className="w-6 h-6 rounded-full bg-[#15803D] hover:bg-[#166534] text-white flex items-center justify-center shadow-[0_4px_12px_-3px_rgba(21,128,61,0.55)] transition-transform hover:scale-105 cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
               </button>
@@ -192,25 +180,25 @@ export function OverviewRightRail({
         </div>
 
         {/* Rounded white pill search */}
-        <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-white dark:bg-[#1E222B] shadow-[0_4px_14px_-8px_rgba(24,24,27,0.14)] mb-3">
-          <Search className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
+        <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-white dark:bg-[#14231C] border border-[#DCE7DF] dark:border-[#22382E] shadow-[0_4px_14px_-8px_rgba(6,78,59,0.12)] mb-3">
+          <Search className="w-3.5 h-3.5 text-[#55695E] dark:text-[#9BB2A5] shrink-0" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={directoryTab === 'units' ? 'Cari unit layanan...' : 'Cari pasien / No. RM...'}
-            className="w-full bg-transparent text-xs text-[#18181B] dark:text-white placeholder:text-[#A1A1AA] focus:outline-none"
+            className="w-full bg-transparent text-xs text-[#0F1E17] dark:text-white placeholder:text-[#789083] dark:placeholder:text-[#6E877A] focus:outline-none"
           />
         </div>
 
         {/* Clean segmented toggle */}
-        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#EAE4DC]/80 dark:bg-[#1E222B] mb-3.5">
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#DFECE4] dark:bg-[#16261F] mb-3.5">
           <button
             type="button"
             onClick={() => setDirectoryTab('units')}
             className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
               directoryTab === 'units'
-                ? 'bg-white dark:bg-[#2A303E] text-[#18181B] dark:text-white shadow-xs'
-                : 'text-[#78716C] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
+                ? 'bg-white dark:bg-[#1E352B] text-[#0F1E17] dark:text-white shadow-xs'
+                : 'text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
             }`}
           >
             15 Unit
@@ -220,8 +208,8 @@ export function OverviewRightRail({
             onClick={() => setDirectoryTab('queue')}
             className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
               directoryTab === 'queue'
-                ? 'bg-white dark:bg-[#2A303E] text-[#18181B] dark:text-white shadow-xs'
-                : 'text-[#78716C] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
+                ? 'bg-white dark:bg-[#1E352B] text-[#0F1E17] dark:text-white shadow-xs'
+                : 'text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
             }`}
           >
             Antrean ({pendingQueue.length})
@@ -242,20 +230,20 @@ export function OverviewRightRail({
                     onClick={() => handleUnitClick(u.unitCode)}
                     className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-2xl text-left transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-white dark:bg-[#232834] shadow-xs'
-                        : 'hover:bg-white/65 dark:hover:bg-[#1E222B]'
+                        ? 'bg-white dark:bg-[#172820] shadow-xs ring-1 ring-[#C6E4D0] dark:ring-[#244A39]'
+                        : 'hover:bg-white/75 dark:hover:bg-[#15241D]'
                     }`}
                   >
                     <div
-                      className={`w-10 h-10 rounded-full flex items-center justify-center text-[11px] font-extrabold font-mono shrink-0 ring-2 ring-white dark:ring-[#161920] ${swatch}`}
+                      className={`w-10 h-10 rounded-full flex items-center justify-center text-[11px] font-extrabold font-mono shrink-0 ring-2 ring-white dark:ring-[#101B16] ${swatch}`}
                     >
                       {u.unitCode.slice(0, 3)}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-bold text-[#18181B] dark:text-white truncate">
+                      <p className="text-[13px] font-bold text-[#0F1E17] dark:text-white truncate">
                         {u.shortName}
                       </p>
-                      <p className="text-[11px] font-mono tabular-nums text-[#8A847D] dark:text-[#8E96A4] truncate mt-0.5">
+                      <p className="text-[11px] font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5] truncate mt-0.5">
                         {u.total} layanan · {formatPct(u.capaianSla)}
                       </p>
                     </div>
@@ -263,7 +251,7 @@ export function OverviewRightRail({
                 );
               })
             ) : (
-              <p className="text-xs text-[#8A847D] dark:text-[#8E96A4] text-center py-6">
+              <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] text-center py-6">
                 Unit tidak ditemukan.
               </p>
             )
@@ -275,27 +263,27 @@ export function OverviewRightRail({
                   key={rec.id}
                   type="button"
                   onClick={() => onOpenVerify(rec)}
-                  className="w-full flex items-center gap-3 px-2.5 py-2 rounded-2xl text-left hover:bg-white/75 dark:hover:bg-[#1E222B] transition-colors cursor-pointer group"
+                  className="w-full flex items-center gap-3 px-2.5 py-2 rounded-2xl text-left hover:bg-white/80 dark:hover:bg-[#15241D] transition-colors cursor-pointer group"
                 >
                   <div
-                    className={`w-10 h-10 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ring-2 ring-white dark:ring-[#161920] ${swatch}`}
+                    className={`w-10 h-10 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ring-2 ring-white dark:ring-[#101B16] ${swatch}`}
                   >
                     {getInitials(rec.namaPasien)}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-bold text-[#18181B] dark:text-white truncate">
+                    <p className="text-[13px] font-bold text-[#0F1E17] dark:text-white truncate">
                       {rec.namaPasien}
                     </p>
-                    <p className="text-[11px] text-[#8A847D] dark:text-[#8E96A4] truncate mt-0.5">
+                    <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] truncate mt-0.5">
                       {UNIT_MAP[rec.unitCode]?.shortName} · <span className="font-mono tabular-nums">{rec.waktuDaftar}</span>
                     </p>
                   </div>
-                  <CheckCircle2 className="w-4 h-4 text-[#A1A1AA] group-hover:text-[#15803D] dark:group-hover:text-[#34D399] shrink-0 transition-colors" />
+                  <CheckCircle2 className="w-4 h-4 text-[#8DA598] group-hover:text-[#15803D] dark:group-hover:text-[#34D399] shrink-0 transition-colors" />
                 </button>
               );
             })
           ) : (
-            <p className="text-xs text-[#8A847D] dark:text-[#8E96A4] text-center py-6">
+            <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] text-center py-6">
               Seluruh antrean verifikasi telah selesai.
             </p>
           )}
