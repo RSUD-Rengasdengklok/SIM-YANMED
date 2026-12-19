@@ -50,6 +50,7 @@ import {
   RanapTransferModal,
 } from './RanapEpisodeModals';
 import { RanapCensusPanel } from './RanapCensusPanel';
+import { IcdMasterBrowser } from './IcdMasterBrowser';
 import { RanapAnalyticsPanel } from './RanapAnalyticsPanel';
 
 type RanapSubTab = 'board' | 'pasien' | 'sensus' | 'analitik' | 'master';
@@ -1027,28 +1028,8 @@ export function RanapView({
               </div>
             </div>
 
-            <div className={`${CARD_CLS} p-5 space-y-3`}>
-              <h4 className="text-sm font-bold text-[#0F1E17] dark:text-white">
-                Referensi ICD-10 ({ranap.references.icd10List.length} Diagnosis)
-              </h4>
-              <div className="max-h-72 overflow-y-auto pr-1 space-y-1.5">
-                {ranap.references.icd10List.map((icd) => (
-                  <div
-                    key={icd.kode}
-                    className="flex items-start justify-between gap-2 text-xs py-1 border-b border-[#EEF3F0] dark:border-[#1D2F27] last:border-b-0"
-                  >
-                    <div>
-                      <span className="font-mono font-bold text-[#15803D] dark:text-[#34D399] mr-2">
-                        {icd.kode}
-                      </span>
-                      <span className="text-[#0F1E17] dark:text-slate-200">{icd.nama}</span>
-                    </div>
-                    <span className="text-[10px] text-[#55695E] dark:text-[#9BB2A5] shrink-0">
-                      {icd.spesialisasi}
-                    </span>
-                  </div>
-                ))}
-              </div>
+            <div className={`${CARD_CLS} p-5`}>
+              <IcdMasterBrowser defaultKind="icd10" compact onToast={onToast} />
             </div>
           </div>
         </div>

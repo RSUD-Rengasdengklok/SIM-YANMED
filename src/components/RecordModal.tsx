@@ -22,7 +22,8 @@ import {
   RHESUS_OPTIONS,
 } from '../shared/bdrs';
 import type { BdrsRequestStatus, BloodGroup, RhesusType } from '../shared/types';
-import { RANAP_ICD10_LIST } from '../shared/ranap';
+import { IcdAutocomplete } from './IcdAutocomplete';
+import { applyIcdTagToText, parseIcdTagFromText } from '../lib/icdCatalog';
 
 interface RecordModalProps {
   open: boolean;
@@ -86,6 +87,8 @@ export function RecordModal({
   const [bdrsHb, setBdrsHb] = useState('');
   const [bdrsStatus, setBdrsStatus] = useState<BdrsRequestStatus>('Menunggu');
   const [showDropdown, setShowDropdown] = useState(false);
+  const [selectedIcd10, setSelectedIcd10] = useState<{ code: string; display: string } | null>(null);
+  const [selectedIcd9, setSelectedIcd9] = useState<{ code: string; display: string } | null>(null);
 
   const [showAiBox, setShowAiBox] = useState(initialOpenAi);
   const [aiNote, setAiNote] = useState('');
@@ -161,6 +164,14 @@ export function RecordModal({
       setWaktuEkspertise(editRecord.waktuEkspertise);
       setCatatanKlinis(editRecord.catatanKlinis || '');
       setNilaiTambahan(editRecord.nilaiTambahan || '');
+      const parsed10 = parseIcdTagFromText('icd10', editRecord.catatanKlinis || '');
+      setSelectedIcd10(parsed10 ? { code: parsed10.code, display: parsed10.display } : null);
+      const parsed9 = parseIcdTagFromText('icd9', editRecord.nilaiTambahan || '');
+      setSelectedIcd9(
+        parsed9 && (editRecord.unitCode === 'RM' || editRecord.unitCode === 'IBS')
+          ? { code: parsed9.code, display: parsed9.display }
+          : null
+      );
     } else if (fromReferral) {
       setUnitCode(fromReferral.toUnit);
       setTanggalDmy(formatDmy(todayIso));
@@ -181,6 +192,9 @@ export function RecordModal({
       setWaktuEkspertise('');
       setCatatanKlinis(fromReferral.catatanKlinis);
       setNilaiTambahan('');
+      const ref10 = parseIcdTagFromText('icd10', fromReferral.catatanKlinis || '');
+      setSelectedIcd10(ref10 ? { code: ref10.code, display: ref10.display } : null);
+      setSelectedIcd9(null);
       setStatusFilm('Tanpa Film (Digital)');
     } else {
       const targetUnit = defaultUnit;
@@ -206,6 +220,8 @@ export function RecordModal({
       setWaktuEkspertise('');
       setCatatanKlinis('');
       setNilaiTambahan('');
+      setSelectedIcd10(null);
+      setSelectedIcd9(null);
     }
   }, [open, editRecord, fromReferral, defaultUnit, defaultStaffName, initialOpenAi, master]);
 
@@ -423,6 +439,10 @@ export function RecordModal({
                     setUnitCode(next);
                     setJenisPemeriksaan('');
                     setModalitas(UNIT_MAP[next].defaultLocations[0] || '');
+                    if (next !== 'RM' && next !== 'IBS') {
+                      setSelectedIcd9(null);
+                      setNilaiTambahan((prev) => applyIcdTagToText('icd9', prev, null));
+                    }
                   }}
                   className="w-full px-3.5 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
                 >
@@ -809,38 +829,49 @@ export function RecordModal({
               </>
             )}
 
-            {unitCode === 'RI' && (
-              <div className="sm:col-span-3 pt-2 border-t border-[#E2E9E5] dark:border-[#22362D] grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold mb-1 text-[#064E3B] dark:text-emerald-300">
-                    Pilih Cepat Diagnosis ICD-10 (Opsional)
-                  </label>
-                  <select
-                    defaultValue=""
-                    onChange={(e) => {
-                      const code = e.target.value;
-                      const found = RANAP_ICD10_LIST.find((x) => x.kode === code);
-                      if (found) {
-                        setCatatanKlinis(`${found.kode} — ${found.nama}`);
-                      }
-                    }}
-                    className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
-                  >
-                    <option value="">— Pilih dari 25 referensi ICD-10 —</option>
-                    {RANAP_ICD10_LIST.map((item) => (
-                      <option key={item.kode} value={item.kode}>
-                        {item.kode} — {item.nama} ({item.spesialisasi})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="flex items-end">
-                  <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] leading-relaxed">
-                    Untuk kelola Bed Board 123 bed, sensus 3 shift, &amp; discharge, gunakan menu <strong>Rawat Inap</strong>.
-                  </p>
-                </div>
+            <div className="sm:col-span-3 pt-2 border-t border-[#E2E9E5] dark:border-[#22362D] grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={unitCode === 'RM' || unitCode === 'IBS' ? '' : 'sm:col-span-2'}>
+                <IcdAutocomplete
+                  kind="icd10"
+                  label="Diagnosis ICD-10 (Opsional · 25 Tersering + 18.542 Resmi)"
+                  valueCode={selectedIcd10?.code || ''}
+                  valueDisplay={selectedIcd10?.display || ''}
+                  onSelect={(entry) => {
+                    setSelectedIcd10(entry);
+                    setCatatanKlinis((prev) => applyIcdTagToText('icd10', prev, entry));
+                  }}
+                  onClear={() => {
+                    setSelectedIcd10(null);
+                    setCatatanKlinis((prev) => applyIcdTagToText('icd10', prev, null));
+                  }}
+                  helperText={
+                    unitCode === 'RI'
+                      ? 'Untuk kelola Bed Board 123 bed, sensus 3 shift, & discharge, gunakan menu Rawat Inap.'
+                      : 'Tersimpan otomatis di kolom catatan klinis tanpa menimpa teks manual Anda.'
+                  }
+                />
               </div>
-            )}
+
+              {(unitCode === 'RM' || unitCode === 'IBS') && (
+                <div>
+                  <IcdAutocomplete
+                    kind="icd9"
+                    label="Kode Tindakan ICD-9-CM (Opsional · 4.626 Resmi)"
+                    valueCode={selectedIcd9?.code || ''}
+                    valueDisplay={selectedIcd9?.display || ''}
+                    onSelect={(entry) => {
+                      setSelectedIcd9(entry);
+                      setNilaiTambahan((prev) => applyIcdTagToText('icd9', prev, entry));
+                    }}
+                    onClear={() => {
+                      setSelectedIcd9(null);
+                      setNilaiTambahan((prev) => applyIcdTagToText('icd9', prev, null));
+                    }}
+                    helperText="Khusus Rekam Medis & IBS. Tersimpan rapi di ringkasan hasil/tindakan."
+                  />
+                </div>
+              )}
+            </div>
 
             {/* 2-Stage Timing */}
             <div>

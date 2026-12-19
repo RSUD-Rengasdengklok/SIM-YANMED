@@ -3,6 +3,7 @@ import { Plus, Save, Trash2 } from 'lucide-react';
 import { MasterDataBundle, QualityTargets, UnitCode } from '../shared/types';
 import { HOSPITAL_UNITS, UNIT_MAP } from '../shared/unitsData';
 import { apiFetch } from '../lib/api';
+import { IcdMasterBrowser } from './IcdMasterBrowser';
 
 interface MasterDataViewProps {
   master: MasterDataBundle;
@@ -12,7 +13,7 @@ interface MasterDataViewProps {
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-type MasterTab = 'doctor' | 'staff' | 'exam' | 'modality' | 'targets';
+type MasterTab = 'doctor' | 'staff' | 'exam' | 'modality' | 'icd' | 'targets';
 
 export function MasterDataView({
   master,
@@ -151,6 +152,7 @@ export function MasterDataView({
               ['staff', 'Petugas Unit'],
               ['exam', 'Tindakan'],
               ['modality', 'Modalitas'],
+              ['icd', 'Kamus ICD'],
               ['targets', 'Target SLA'],
             ] as const
           ).map(([key, label]) => (
@@ -170,7 +172,7 @@ export function MasterDataView({
         </div>
       </div>
 
-      {tab !== 'targets' && (
+      {tab !== 'targets' && tab !== 'icd' && (
         <div className="flex flex-wrap items-center gap-3">
           <input
             value={search}
@@ -461,6 +463,11 @@ export function MasterDataView({
             </button>
           </div>
         </form>
+      )}
+      {tab === 'icd' && (
+        <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl p-5">
+          <IcdMasterBrowser defaultKind="icd10" onToast={onToast} />
+        </div>
       )}
     </div>
   );

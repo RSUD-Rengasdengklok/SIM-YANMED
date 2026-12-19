@@ -20,6 +20,7 @@ import {
 } from '../shared/ranap';
 import { detectActiveShift } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
+import { IcdAutocomplete } from './IcdAutocomplete';
 
 const INPUT_CLS =
   'w-full px-3 py-2 rounded-xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#DCE5DF] dark:border-[#243B31] text-xs text-[#0F1E17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#15803D]/25 focus:border-[#15803D]';
@@ -149,10 +150,9 @@ export function RanapAdmissionModal({
 
   const transferPreview = jamBedReady ? diffMinutesWrap(jamBedReady, jamMasuk) : null;
 
-  const handleIcdSelect = (code: string) => {
-    setKodeIcd10(code);
-    const match = references.icd10List.find((x) => x.kode === code);
-    if (match) setDiagnosisMasuk(match.nama);
+  const handleIcdSelect = (entry: { code: string; display: string }) => {
+    setKodeIcd10(entry.code);
+    setDiagnosisMasuk(entry.display);
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -381,21 +381,19 @@ export function RanapAdmissionModal({
                 ))}
               </select>
             </div>
-            <div>
-              <label className={LABEL_CLS}>Pilih Cepat ICD-10 Tersering</label>
-              <select
-                value={references.icd10List.some((x) => x.kode === kodeIcd10) ? kodeIcd10 : ''}
-                onChange={(e) => handleIcdSelect(e.target.value)}
-                className={INPUT_CLS}
-              >
-                <option value="">-- 25 Diagnosis ICD-10 Tersering --</option>
-                {references.icd10List.map((i) => (
-                  <option key={i.kode} value={i.kode}>
-                    {i.kode} · {i.nama}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <IcdAutocomplete
+              kind="icd10"
+              label="Cari Diagnosis ICD-10 (25 Tersering + 18.542 Resmi)"
+              labelClassName={LABEL_CLS}
+              inputClassName={`${INPUT_CLS} pl-8 pr-8`}
+              valueCode={kodeIcd10}
+              valueDisplay={diagnosisMasuk}
+              onSelect={handleIcdSelect}
+              onClear={() => {
+                setKodeIcd10('');
+              }}
+              placeholder="Ketik kode (A91) atau nama penyakit (dengue)..."
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
