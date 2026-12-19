@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeftRight,
+  BedDouble,
   Bell,
   Check,
   CheckCircle2,
@@ -66,10 +67,13 @@ import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { EditProfileModal } from './components/EditProfileModal';
 import { SimrsImportModal } from './components/SimrsImportModal';
 import { BdrsView } from './components/BdrsView';
+import { RanapView } from './components/RanapView';
+import { RanapTvDisplay } from './components/RanapTvDisplay';
 
 type NavTab =
   | 'ringkasan'
   | 'operasional'
+  | 'ranap'
   | 'bdrs'
   | 'integrasi'
   | 'laporan'
@@ -122,6 +126,8 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<NavTab>('ringkasan');
   const [bdrsRefreshTick, setBdrsRefreshTick] = useState(0);
+  const [ranapRefreshTick, setRanapRefreshTick] = useState(0);
+  const [tvDisplayOpen, setTvDisplayOpen] = useState(false);
   const [unitScope, setUnitScope] = useState<UnitCode | 'ALL'>('ALL');
   const [filter, setFilter] = useState<PeriodFilter>({
     periodeTipe: 'Tahunan',
@@ -386,6 +392,8 @@ export default function App() {
             refreshAnalytics(unitScope, filter);
           } else if (msg.event === 'bdrs:updated') {
             setBdrsRefreshTick((n) => n + 1);
+          } else if (msg.event === 'ranap:updated') {
+            setRanapRefreshTick((n) => n + 1);
           } else if (msg.event === 'record:deleted') {
             const { id } = msg.payload as { id: string };
             setRecords((prev) => prev.filter((p) => p.id !== id));
@@ -565,7 +573,15 @@ export default function App() {
   if (!user) {
     return (
       <>
-        <LoginView onSuccess={handleLoginSuccess} supabaseConfigured={supabaseConfigured} />
+        {tvDisplayOpen ? (
+          <RanapTvDisplay onClose={() => setTvDisplayOpen(false)} />
+        ) : (
+          <LoginView
+            onSuccess={handleLoginSuccess}
+            supabaseConfigured={supabaseConfigured}
+            onOpenTvDisplay={() => setTvDisplayOpen(true)}
+          />
+        )}
         <ToastStack toasts={toasts} />
       </>
     );
@@ -589,6 +605,12 @@ export default function App() {
   const navItems: Array<{ key: NavTab; label: string; icon: typeof LayoutGrid; show: boolean }> = [
     { key: 'ringkasan', label: 'Ringkasan', icon: LayoutGrid, show: can('dashboard') },
     { key: 'operasional', label: 'Operasional', icon: ClipboardList, show: can('dashboard') },
+    {
+      key: 'ranap',
+      label: 'Rawat Inap',
+      icon: BedDouble,
+      show: user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode),
+    },
     { key: 'bdrs', label: 'BDRS', icon: Droplets, show: user.unitCode === 'ALL' || user.unitCode === 'BDR' },
     { key: 'integrasi', label: 'Integrasi', icon: ArrowLeftRight, show: can('integrasi_rujukan') },
     { key: 'laporan', label: 'Laporan', icon: FileBarChart2, show: can('generate_laporan') },
@@ -1260,6 +1282,18 @@ export default function App() {
               <AuditLogView logs={auditLogs} unitScope={unitScope} />
             )}
 
+            {activeTab === 'ranap' &&
+              (user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode)) && (
+                <RanapView
+                  user={user}
+                  master={master}
+                  isDark={darkMode}
+                  onOpenTvDisplay={() => setTvDisplayOpen(true)}
+                  onToast={pushToast}
+                  refreshTrigger={ranapRefreshTick}
+                />
+              )}
+
             {activeTab === 'bdrs' && (user.unitCode === 'ALL' || user.unitCode === 'BDR') && (
               <BdrsView
                 user={user}
@@ -1407,6 +1441,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {tvDisplayOpen && <RanapTvDisplay onClose={() => setTvDisplayOpen(false)} />}
 
       <ToastStack toasts={toasts} />
     </div>

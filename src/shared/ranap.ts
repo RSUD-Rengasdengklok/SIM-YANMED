@@ -1,0 +1,760 @@
+import type {
+  RanapAnalyticsResult,
+  RanapBed,
+  RanapClassCode,
+  RanapEfficiencyMetrics,
+  RanapEpisode,
+  RanapIcd10Item,
+  RanapMonthlyPoint,
+  RanapPublicTvClassSummary,
+  RanapPublicTvSummary,
+  RanapPublicTvZoneSummary,
+  RanapQualityIndicator,
+  RanapQualityLog,
+  RanapReferences,
+  RanapSettings,
+  RanapShiftCensus,
+  RanapZoneCode,
+  RanapZoneMeta,
+  ShiftCode,
+} from './types.ts';
+import { INPATIENT_BEDS } from './inpatientRooms.ts';
+
+export const RANAP_ZONES: RanapZoneMeta[] = [
+  { kode: 'Z01', nama: 'Zona Fatmawati', lantai: 'Lantai 3', peruntukan: 'KIA (Kebidanan & Kandungan)', totalBed: 17 },
+  { kode: 'Z02', nama: 'Zona Soekarni', lantai: 'Lantai 4', peruntukan: 'Dewasa Laki-laki (Bedah & Penyakit Dalam)', totalBed: 17 },
+  { kode: 'Z03', nama: 'Zona Sutan Syahrir', lantai: 'Lantai 5', peruntukan: 'Anak (Pediatri)', totalBed: 32 },
+  { kode: 'Z04', nama: 'Zona Soekarno', lantai: 'Lantai 6', peruntukan: 'Bebas (VVIP, VIP, Kelas 1)', totalBed: 26 },
+  { kode: 'Z05', nama: 'Zona M. Hatta', lantai: 'Lantai 5', peruntukan: 'Dewasa Perempuan (Bedah & Penyakit Dalam)', totalBed: 31 },
+];
+
+export const RANAP_ZONE_NAME_TO_CODE: Record<string, RanapZoneCode> = {
+  'Zona Fatmawati': 'Z01',
+  'Zona Soekarni': 'Z02',
+  'Zona Sutan Syahrir': 'Z03',
+  'Zona Soekarno': 'Z04',
+  'Zona M. Hatta': 'Z05',
+};
+
+export const RANAP_ZONE_MAP: Record<RanapZoneCode, RanapZoneMeta> = {
+  Z01: RANAP_ZONES[0],
+  Z02: RANAP_ZONES[1],
+  Z03: RANAP_ZONES[2],
+  Z04: RANAP_ZONES[3],
+  Z05: RANAP_ZONES[4],
+};
+
+export const RANAP_CLASS_ORDER: RanapClassCode[] = [
+  'VVIP',
+  'VIP',
+  'Kelas 1',
+  'Kelas 2',
+  'Kelas 3',
+  'ISO',
+];
+
+export const RANAP_JAMINAN_LIST = [
+  'BPJS Kesehatan',
+  'UHC / Karawang Sehat',
+  'Umum',
+  'Jasa Raharja',
+  'Asuransi Swasta',
+  'Perusahaan',
+  'Kemenkes RI',
+];
+
+export const RANAP_ASAL_MASUK_LIST = [
+  'IGD',
+  'Rawat Jalan',
+  'PONEK / VK',
+  'Pindah Zona',
+  'ICU / HCU / Perina',
+  'Rujukan Faskes Lain',
+];
+
+export const RANAP_ASAL_FASKES_LIST = [
+  'Datang Sendiri',
+  'Rumah Sakit',
+  'Puskesmas',
+  'Klinik',
+];
+
+export const RANAP_CARA_KELUAR_LIST = [
+  'Pulang Sembuh / Perbaikan',
+  'Pulang Paksa (APS)',
+  'Dirujuk',
+  'Meninggal < 48 Jam',
+  'Meninggal >= 48 Jam',
+  'Pindah Zona / Ruang Intensif',
+];
+
+export const RANAP_JENIS_INSIDEN_LIST = [
+  'Tidak Cedera',
+  'KPC (Kondisi Potensial Cedera)',
+  'KNC (Kejadian Nyaris Cedera)',
+  'KTC (Kejadian Tidak Cedera)',
+  'KTD (Kejadian Tidak Diharapkan)',
+  'Sentinel',
+];
+
+export const RANAP_SKP_LIST = [
+  'SKP 1 · Ketepatan Identifikasi Pasien',
+  'SKP 2 · Komunikasi Efektif',
+  'SKP 3 · Keamanan Obat High-Alert',
+  'SKP 4 · Kepastian Tepat Lokasi/Prosedur/Pasien',
+  'SKP 5 · Pengurangan Risiko Infeksi',
+  'SKP 6 · Pengurangan Risiko Pasien Jatuh',
+];
+
+export const RANAP_PPI_LIST = [
+  'Tidak Ada',
+  'Phlebitis',
+  'ISD',
+  'ISK',
+  'IDO',
+  'HAP',
+  'VAP',
+];
+
+export const RANAP_ICD10_LIST: RanapIcd10Item[] = [
+  { kode: 'A91', nama: 'Dengue Haemorrhagic Fever (DHF)', spesialisasi: 'Anak / Penyakit Dalam' },
+  { kode: 'A01.0', nama: 'Demam Tifoid (Typhoid Fever)', spesialisasi: 'Anak / Penyakit Dalam' },
+  { kode: 'J18.0', nama: 'Bronkopneumonia', spesialisasi: 'Anak / Penyakit Dalam' },
+  { kode: 'A09', nama: 'Gastroenteritis Akut (GEA) dengan Dehidrasi', spesialisasi: 'Anak / Penyakit Dalam' },
+  { kode: 'K30', nama: 'Dispepsia Fungsional / Sindrom Dispepsia', spesialisasi: 'Penyakit Dalam' },
+  { kode: 'I10', nama: 'Hipertensi Esensial / Urgensi', spesialisasi: 'Penyakit Dalam' },
+  { kode: 'E11', nama: 'Diabetes Melitus Tipe 2', spesialisasi: 'Penyakit Dalam' },
+  { kode: 'O80', nama: 'Partus Spontan Tunggal', spesialisasi: 'Kebidanan & Kandungan' },
+  { kode: 'O82', nama: 'Persalinan Sectio Caesarea (SC)', spesialisasi: 'Kebidanan & Kandungan' },
+  { kode: 'O14', nama: 'Preeklampsia Berat (PEB)', spesialisasi: 'Kebidanan & Kandungan' },
+  { kode: 'O21', nama: 'Hiperemesis Gravidarum', spesialisasi: 'Kebidanan & Kandungan' },
+  { kode: 'O03', nama: 'Abortus Inkomplit / Spontan', spesialisasi: 'Kebidanan & Kandungan' },
+  { kode: 'K35', nama: 'Apendisitis Akut', spesialisasi: 'Bedah' },
+  { kode: 'K40', nama: 'Hernia Inguinalis', spesialisasi: 'Bedah' },
+  { kode: 'A15', nama: 'Tuberkulosis (TB) Paru Terkonfirmasi', spesialisasi: 'Penyakit Dalam' },
+  { kode: 'N39.0', nama: 'Infeksi Saluran Kemih (ISK)', spesialisasi: 'Penyakit Dalam / Anak' },
+  { kode: 'R56.0', nama: 'Kejang Demam Sederhana / Kompleks', spesialisasi: 'Anak' },
+  { kode: 'J45', nama: 'Asma Bronkial Eksaserbasi Akut', spesialisasi: 'Anak / Penyakit Dalam' },
+  { kode: 'I50', nama: 'Gagal Jantung Kongestif (CHF)', spesialisasi: 'Penyakit Dalam' },
+  { kode: 'I63', nama: 'Stroke Iskemik / Infark Serebri', spesialisasi: 'Penyakit Dalam' },
+  { kode: 'N18', nama: 'Penyakit Ginjal Kronis (CKD)', spesialisasi: 'Penyakit Dalam' },
+  { kode: 'D64.9', nama: 'Anemia Berat', spesialisasi: 'Penyakit Dalam / Obgyn' },
+  { kode: 'L02', nama: 'Abses Kutis / Selulitis', spesialisasi: 'Bedah' },
+  { kode: 'S06', nama: 'Cedera Kepala Ringan / Sedang', spesialisasi: 'Bedah' },
+  { kode: 'K80', nama: 'Kolelitiasis / Kolesistitis Akut', spesialisasi: 'Bedah / Penyakit Dalam' },
+];
+
+export const DEFAULT_RANAP_SETTINGS: RanapSettings = {
+  borMin: 60,
+  borMax: 85,
+  alosMin: 3,
+  alosMax: 9,
+  toiMin: 1,
+  toiMax: 3,
+  btoMinThn: 40,
+  btoMaxThn: 50,
+  ndrMaxPermil: 25,
+  gdrMaxPermil: 45,
+  targetAsesmen24J: 100,
+  targetVisite: 80,
+  targetJatuh: 100,
+  targetIdentifikasi: 100,
+  targetApsMax: 5,
+  targetHaisMax: 1.5,
+  targetTransferMenit: 60,
+  targetPulangMenit: 120,
+};
+
+export const DEFAULT_RANAP_REFERENCES: RanapReferences = {
+  jaminan: RANAP_JAMINAN_LIST,
+  asalMasuk: RANAP_ASAL_MASUK_LIST,
+  asalFaskes: RANAP_ASAL_FASKES_LIST,
+  caraKeluar: RANAP_CARA_KELUAR_LIST,
+  jenisInsiden: RANAP_JENIS_INSIDEN_LIST,
+  sasaranKeselamatan: RANAP_SKP_LIST,
+  surveilancePpi: RANAP_PPI_LIST,
+  icd10List: RANAP_ICD10_LIST,
+};
+
+export const MONTH_LABELS_ID = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+export const MONTH_SHORT_ID = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+];
+
+export function buildInitialRanapBeds(nowIso = new Date().toISOString()): RanapBed[] {
+  return INPATIENT_BEDS.map((b) => {
+    const kodeZona = RANAP_ZONE_NAME_TO_CODE[b.zona] || 'Z01';
+    const bedNum = b.bed.replace(/[^0-9]/g, '') || '1';
+    return {
+      id: `${kodeZona}-${b.kamar}-B${bedNum}`,
+      kodeBed: b.kode,
+      kodeZona,
+      namaZona: b.zona,
+      lantai: b.lantai,
+      peruntukan: b.peruntukan,
+      noKamar: b.kamar,
+      noBed: b.bed,
+      kelas: b.kelas as RanapClassCode,
+      statusBed: 'READY',
+      catatanBed: '',
+      updatedAt: nowIso,
+    };
+  });
+}
+
+export function getTodayWibIso(): string {
+  const now = new Date();
+  const wib = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return wib.toISOString().slice(0, 10);
+}
+
+export function getCurrentWibTime(): string {
+  const now = new Date();
+  const wib = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return wib.toISOString().slice(11, 16);
+}
+
+export function computeRanapAgeGroup(tanggalLahir: string, refDate = getTodayWibIso()): { usiaThn: number; kategoriUsia: RanapEpisode['kategoriUsia'] } {
+  const birth = new Date(`${tanggalLahir}T00:00:00Z`);
+  const ref = new Date(`${refDate}T00:00:00Z`);
+  if (Number.isNaN(birth.getTime()) || Number.isNaN(ref.getTime())) {
+    return { usiaThn: 0, kategoriUsia: 'Dewasa' };
+  }
+  const diffDays = Math.max(0, Math.floor((ref.getTime() - birth.getTime()) / 86400000));
+  let years = ref.getUTCFullYear() - birth.getUTCFullYear();
+  const m = ref.getUTCMonth() - birth.getUTCMonth();
+  if (m < 0 || (m === 0 && ref.getUTCDate() < birth.getUTCDate())) {
+    years -= 1;
+  }
+  const usiaThn = Math.max(0, years);
+  if (diffDays <= 28) return { usiaThn, kategoriUsia: 'Neonatus' };
+  if (usiaThn < 5) return { usiaThn, kategoriUsia: 'Balita' };
+  if (usiaThn < 18) return { usiaThn, kategoriUsia: 'Anak' };
+  if (usiaThn >= 60) return { usiaThn, kategoriUsia: 'Lansia' };
+  return { usiaThn, kategoriUsia: 'Dewasa' };
+}
+
+export function parseTimeToMinutes(hhmm: string): number | null {
+  const m = String(hhmm || '').trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+export function diffMinutesWrap(startHhmm: string, endHhmm: string): number | null {
+  const s = parseTimeToMinutes(startHhmm);
+  const e = parseTimeToMinutes(endHhmm);
+  if (s === null || e === null) return null;
+  let d = e - s;
+  if (d < 0) d += 1440;
+  return d;
+}
+
+export function calculateLosDays(tglMasuk: string, tglKeluar: string): number {
+  const a = new Date(`${tglMasuk}T00:00:00Z`);
+  const b = new Date(`${tglKeluar}T00:00:00Z`);
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return 1;
+  const diff = Math.round((b.getTime() - a.getTime()) / 86400000);
+  return Math.max(1, diff);
+}
+
+export function isVisiteTimeCompliant(jamVisite: string): boolean {
+  const mins = parseTimeToMinutes(jamVisite);
+  if (mins === null) return false;
+  return mins >= 6 * 60 && mins <= 14 * 60;
+}
+
+export function evaluateAsesmen24JStatus(
+  asesmenKepSelesai: string,
+  asesmenMedisSelesai: string
+): RanapEpisode['statusAsesmen24J'] {
+  const hasKep = Boolean(String(asesmenKepSelesai || '').trim());
+  const hasMed = Boolean(String(asesmenMedisSelesai || '').trim());
+  if (hasKep && hasMed) return 'Patuh';
+  if (!hasKep && !hasMed) return 'Menunggu';
+  return 'Tidak Patuh';
+}
+
+export function getQuarterFromIso(isoDate: string): string {
+  const m = Number(isoDate.slice(5, 7)) || 1;
+  if (m <= 3) return 'Q1';
+  if (m <= 6) return 'Q2';
+  if (m <= 9) return 'Q3';
+  return 'Q4';
+}
+
+export function buildPublicTvSummary(beds: RanapBed[], nowIso = new Date().toISOString()): RanapPublicTvSummary {
+  const zoneMap = new Map<RanapZoneCode, RanapPublicTvZoneSummary>();
+  for (const z of RANAP_ZONES) {
+    zoneMap.set(z.kode, {
+      kodeZona: z.kode,
+      namaZona: z.nama,
+      lantai: z.lantai,
+      peruntukan: z.peruntukan,
+      total: 0,
+      ready: 0,
+      occupied: 0,
+      cleaning: 0,
+      maintenance: 0,
+      borPercent: 0,
+    });
+  }
+
+  const classMap = new Map<RanapClassCode, RanapPublicTvClassSummary>();
+  for (const cls of RANAP_CLASS_ORDER) {
+    classMap.set(cls, {
+      kelas: cls,
+      total: 0,
+      ready: 0,
+      occupied: 0,
+      cleaning: 0,
+      maintenance: 0,
+    });
+  }
+
+  let total = 0;
+  let ready = 0;
+  let occupied = 0;
+  let cleaning = 0;
+  let maintenance = 0;
+
+  // Zero-PII projection: strictly room/zone/class/status only
+  const publicBeds = beds.map((b) => {
+    total += 1;
+    if (b.statusBed === 'READY') ready += 1;
+    else if (b.statusBed === 'OCCUPIED') occupied += 1;
+    else if (b.statusBed === 'CLEANING') cleaning += 1;
+    else maintenance += 1;
+
+    const zs = zoneMap.get(b.kodeZona);
+    if (zs) {
+      zs.total += 1;
+      if (b.statusBed === 'READY') zs.ready += 1;
+      else if (b.statusBed === 'OCCUPIED') zs.occupied += 1;
+      else if (b.statusBed === 'CLEANING') zs.cleaning += 1;
+      else zs.maintenance += 1;
+    }
+
+    const cs = classMap.get(b.kelas);
+    if (cs) {
+      cs.total += 1;
+      if (b.statusBed === 'READY') cs.ready += 1;
+      else if (b.statusBed === 'OCCUPIED') cs.occupied += 1;
+      else if (b.statusBed === 'CLEANING') cs.cleaning += 1;
+      else cs.maintenance += 1;
+    }
+
+    return {
+      id: b.id,
+      kodeZona: b.kodeZona,
+      namaZona: b.namaZona,
+      lantai: b.lantai,
+      peruntukan: b.peruntukan,
+      noKamar: b.noKamar,
+      noBed: b.noBed,
+      kelas: b.kelas,
+      statusBed: b.statusBed,
+    };
+  });
+
+  const zones = Array.from(zoneMap.values()).map((z) => ({
+    ...z,
+    borPercent: z.total > 0 ? Number(((z.occupied / z.total) * 100).toFixed(1)) : 0,
+  }));
+
+  const classes = Array.from(classMap.values()).filter((c) => c.total > 0);
+
+  return {
+    updatedAt: nowIso,
+    totals: {
+      total,
+      ready,
+      occupied,
+      cleaning,
+      maintenance,
+      borPercent: total > 0 ? Number(((occupied / total) * 100).toFixed(1)) : 0,
+    },
+    zones,
+    classes,
+    beds: publicBeds,
+  };
+}
+
+export function computeSuggestedShiftCensus(
+  episodes: RanapEpisode[],
+  tanggal: string,
+  kodeZona: RanapZoneCode,
+  sif: ShiftCode
+): Omit<RanapShiftCensus, 'id' | 'petugasPj' | 'statusKonfirmasi' | 'catatanOperan' | 'timestampKonfirmasi' | 'nihilMutasi'> {
+  const zoneMeta = RANAP_ZONE_MAP[kodeZona];
+  const zoneEps = episodes.filter((e) => e.kodeZona === kodeZona);
+
+  // Patients occupying before this date/shift
+  const pasienAwal = zoneEps.filter((e) => {
+    if (e.tglMasuk < tanggal) {
+      return !e.tglKeluar || e.tglKeluar >= tanggal;
+    }
+    if (e.tglMasuk === tanggal) {
+      return (sif === 'SIF 2' && e.sifMasuk === 'SIF 1') || (sif === 'SIF 3' && (e.sifMasuk === 'SIF 1' || e.sifMasuk === 'SIF 2'));
+    }
+    return false;
+  }).length;
+
+  const sameDateIn = zoneEps.filter((e) => e.tglMasuk === tanggal && e.sifMasuk === sif);
+  const pasienMasuk = sameDateIn.filter((e) => e.asalMasuk !== 'Pindah Zona').length;
+  const pindahMasuk = sameDateIn.filter((e) => e.asalMasuk === 'Pindah Zona').length;
+
+  const sameDateOut = zoneEps.filter((e) => e.tglKeluar === tanggal && e.statusRawat !== 'DIRAWAT');
+  const pulangHidup = sameDateOut.filter(
+    (e) => e.statusRawat === 'PULANG' && !e.caraKeluar.toLowerCase().includes('aps')
+  ).length;
+  const pulangAps = sameDateOut.filter((e) => e.caraKeluar.toLowerCase().includes('aps')).length;
+  const dirujuk = sameDateOut.filter((e) => e.statusRawat === 'DIRUJUK').length;
+  const meninggalKurang48 = sameDateOut.filter(
+    (e) => e.statusRawat === 'MENINGGAL' && e.kategoriMeninggal === '< 48 Jam'
+  ).length;
+  const meninggalLebih48 = sameDateOut.filter(
+    (e) => e.statusRawat === 'MENINGGAL' && e.kategoriMeninggal === '>= 48 Jam'
+  ).length;
+  const pindahKeluar = sameDateOut.filter((e) => e.statusRawat === 'PINDAH_ZONA').length;
+
+  const pasienSisaAkhir = Math.max(
+    0,
+    pasienAwal + pasienMasuk + pindahMasuk - (pulangHidup + pulangAps + dirujuk + meninggalKurang48 + meninggalLebih48 + pindahKeluar)
+  );
+
+  return {
+    tanggal,
+    periodeBulan: tanggal.slice(0, 7),
+    periodeTriwulan: getQuarterFromIso(tanggal),
+    tahun: Number(tanggal.slice(0, 4)) || new Date().getFullYear(),
+    kodeZona,
+    namaZona: zoneMeta.nama,
+    sif,
+    pasienAwal,
+    pasienMasuk,
+    pindahMasuk,
+    pulangHidup,
+    pulangAps,
+    dirujuk,
+    meninggalKurang48,
+    meninggalLebih48,
+    pindahKeluar,
+    pasienSisaAkhir,
+  };
+}
+
+function getDateRangeForPeriod(
+  periodType: 'Bulanan' | 'Triwulan' | 'Tahunan',
+  year: number,
+  month: number,
+  quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4'
+): { start: string; end: string; days: number; label: string } {
+  if (periodType === 'Bulanan') {
+    const mm = String(month).padStart(2, '0');
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    return {
+      start: `${year}-${mm}-01`,
+      end: `${year}-${mm}-${String(lastDay).padStart(2, '0')}`,
+      days: lastDay,
+      label: `${MONTH_LABELS_ID[month - 1]} ${year}`,
+    };
+  }
+  if (periodType === 'Triwulan') {
+    const qIdx = quarter === 'Q1' ? 0 : quarter === 'Q2' ? 3 : quarter === 'Q3' ? 6 : 9;
+    const startM = qIdx + 1;
+    const endM = qIdx + 3;
+    const lastDay = new Date(Date.UTC(year, endM, 0)).getUTCDate();
+    const start = `${year}-${String(startM).padStart(2, '0')}-01`;
+    const end = `${year}-${String(endM).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    const d1 = new Date(`${start}T00:00:00Z`).getTime();
+    const d2 = new Date(`${end}T00:00:00Z`).getTime();
+    const days = Math.round((d2 - d1) / 86400000) + 1;
+    return { start, end, days, label: `Triwulan ${quarter} ${year}` };
+  }
+  const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  return {
+    start: `${year}-01-01`,
+    end: `${year}-12-31`,
+    days: isLeap ? 366 : 365,
+    label: `Tahun ${year}`,
+  };
+}
+
+function overlapDays(epStart: string, epEnd: string, winStart: string, winEnd: string): number {
+  const s = epStart > winStart ? epStart : winStart;
+  const e = epEnd < winEnd ? epEnd : winEnd;
+  if (e < s) return 0;
+  const ds = new Date(`${s}T00:00:00Z`).getTime();
+  const de = new Date(`${e}T00:00:00Z`).getTime();
+  return Math.max(1, Math.round((de - ds) / 86400000) + 1);
+}
+
+function calcEfficiency(
+  episodes: RanapEpisode[],
+  jumlahBed: number,
+  winStart: string,
+  winEnd: string,
+  days: number
+): RanapEfficiencyMetrics {
+  const today = getTodayWibIso();
+  const effectiveEnd = winEnd < today ? winEnd : today;
+  let hariPerawatan = 0;
+  for (const ep of episodes) {
+    const epEnd = ep.tglKeluar || (ep.statusRawat === 'DIRAWAT' ? effectiveEnd : ep.tglMasuk);
+    hariPerawatan += overlapDays(ep.tglMasuk, epEnd, winStart, winEnd);
+  }
+
+  const pasienMasuk = episodes.filter((e) => e.tglMasuk >= winStart && e.tglMasuk <= winEnd).length;
+  const keluarList = episodes.filter(
+    (e) => e.statusRawat !== 'DIRAWAT' && e.tglKeluar && e.tglKeluar >= winStart && e.tglKeluar <= winEnd
+  );
+
+  const pasienKeluarTotal = keluarList.length;
+  const totalLamaDirawat = keluarList.reduce(
+    (acc, e) => acc + (e.lamaDirawatLos ?? calculateLosDays(e.tglMasuk, e.tglKeluar)),
+    0
+  );
+  const pasienMeninggalKurang48 = keluarList.filter(
+    (e) => e.statusRawat === 'MENINGGAL' && e.kategoriMeninggal === '< 48 Jam'
+  ).length;
+  const pasienMeninggalLebih48 = keluarList.filter(
+    (e) => e.statusRawat === 'MENINGGAL' && e.kategoriMeninggal === '>= 48 Jam'
+  ).length;
+  const pasienKeluarHidup = Math.max(0, pasienKeluarTotal - pasienMeninggalKurang48 - pasienMeninggalLebih48);
+
+  const denomBedDays = Math.max(1, jumlahBed * days);
+  const bor = Number(((hariPerawatan / denomBedDays) * 100).toFixed(1));
+  const alos = pasienKeluarTotal > 0 ? Number((totalLamaDirawat / pasienKeluarTotal).toFixed(2)) : 0;
+  const toi = pasienKeluarTotal > 0
+    ? Number((Math.max(0, jumlahBed * days - hariPerawatan) / pasienKeluarTotal).toFixed(2))
+    : 0;
+  const bto = jumlahBed > 0 ? Number((pasienKeluarTotal / jumlahBed).toFixed(2)) : 0;
+  const btoAnnualized = days > 0 ? Number(((bto * 365) / days).toFixed(1)) : 0;
+  const ndr = pasienKeluarTotal > 0 ? Number(((pasienMeninggalLebih48 / pasienKeluarTotal) * 1000).toFixed(1)) : 0;
+  const gdr = pasienKeluarTotal > 0
+    ? Number((((pasienMeninggalKurang48 + pasienMeninggalLebih48) / pasienKeluarTotal) * 1000).toFixed(1))
+    : 0;
+
+  return {
+    jumlahBed,
+    jumlahHariPeriode: days,
+    hariPerawatan,
+    totalLamaDirawat,
+    pasienKeluarTotal,
+    pasienKeluarHidup,
+    pasienMeninggalKurang48,
+    pasienMeninggalLebih48,
+    pasienMasuk,
+    bor,
+    alos,
+    toi,
+    bto,
+    btoAnnualized,
+    ndr,
+    gdr,
+  };
+}
+
+function buildQualityIndicator(
+  kode: string,
+  kategori: RanapQualityIndicator['kategori'],
+  nama: string,
+  numerator: number,
+  denominator: number,
+  targetValue: number,
+  targetLabel: string,
+  direction: 'min' | 'max'
+): RanapQualityIndicator {
+  const capaian = denominator > 0 ? Number(((numerator / denominator) * 100).toFixed(1)) : 0;
+  let status: RanapQualityIndicator['status'] = 'BELUM ADA DATA';
+  if (denominator > 0) {
+    status = direction === 'min' ? (capaian >= targetValue ? 'TERCAPAI' : 'EVALUASI') : (capaian <= targetValue ? 'TERCAPAI' : 'EVALUASI');
+  }
+  return {
+    kode,
+    kategori,
+    nama,
+    numerator,
+    denominator,
+    capaian,
+    satuan: '%',
+    targetLabel,
+    targetValue,
+    direction,
+    status,
+  };
+}
+
+export function computeRanapAnalytics(
+  beds: RanapBed[],
+  episodes: RanapEpisode[],
+  qualityLogs: RanapQualityLog[],
+  settings: RanapSettings,
+  zoneScope: RanapZoneCode | 'ALL',
+  periodType: 'Bulanan' | 'Triwulan' | 'Tahunan',
+  year: number,
+  month: number,
+  quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4'
+): RanapAnalyticsResult {
+  const range = getDateRangeForPeriod(periodType, year, month, quarter);
+  const scopedBeds = zoneScope === 'ALL' ? beds : beds.filter((b) => b.kodeZona === zoneScope);
+  const scopedEpisodes = zoneScope === 'ALL' ? episodes : episodes.filter((e) => e.kodeZona === zoneScope);
+  const scopedQuality = zoneScope === 'ALL' ? qualityLogs : qualityLogs.filter((q) => q.kodeZona === zoneScope);
+
+  const efficiency = calcEfficiency(scopedEpisodes, scopedBeds.length || 123, range.start, range.end, range.days);
+
+  const periodEps = scopedEpisodes.filter(
+    (e) =>
+      (e.tglMasuk >= range.start && e.tglMasuk <= range.end) ||
+      (e.tglKeluar && e.tglKeluar >= range.start && e.tglKeluar <= range.end)
+  );
+  const periodDischarged = scopedEpisodes.filter(
+    (e) => e.statusRawat !== 'DIRAWAT' && e.tglKeluar && e.tglKeluar >= range.start && e.tglKeluar <= range.end
+  );
+  const periodLogs = scopedQuality.filter((q) => q.tanggal >= range.start && q.tanggal <= range.end);
+
+  const asesmenPatuh = periodEps.filter((e) => e.statusAsesmen24J === 'Patuh').length;
+  const identPatuh = periodEps.filter((e) => e.identifikasiPasien === 'Ya').length;
+  const jatuhPatuh = periodEps.filter((e) => e.upayaCegahJatuh === 'Ya').length;
+  const jatuhCacat = periodEps.filter((e) => e.kejadianJatuhCacat === 'Ya').length;
+  const haisCount = periodEps.filter((e) => e.kejadianHais === 'Ya').length;
+  const idoCount = periodEps.filter((e) => e.kejadianIdo === 'Ya').length;
+  const apsCount = periodDischarged.filter((e) => e.caraKeluar.toLowerCase().includes('aps')).length;
+  const transferWithTime = periodEps.filter((e) => e.durasiTransferMenit !== null);
+  const transferPatuh = transferWithTime.filter((e) => (e.durasiTransferMenit ?? 999) <= settings.targetTransferMenit).length;
+  const pulangWithTime = periodDischarged.filter((e) => e.durasiDokumenPulangMenit !== null);
+  const pulangPatuh = pulangWithTime.filter((e) => (e.durasiDokumenPulangMenit ?? 999) <= settings.targetPulangMenit).length;
+  const visitePatuh = periodLogs.filter((q) => q.statusVisite === 'Patuh').length;
+
+  const indicators: RanapQualityIndicator[] = [
+    buildQualityIndicator('IND-01', 'IMP-U', 'Kelengkapan Asesmen Awal Medis & Kep <= 24 Jam', asesmenPatuh, periodEps.length, settings.targetAsesmen24J, `>= ${settings.targetAsesmen24J}%`, 'min'),
+    buildQualityIndicator('IND-02', 'INM', 'Kepatuhan Waktu Visite Dokter (06:00-14:00 WIB)', visitePatuh, periodLogs.length, settings.targetVisite, `>= ${settings.targetVisite}%`, 'min'),
+    buildQualityIndicator('IND-03', 'INM', 'Kepatuhan Identifikasi Pasien', identPatuh, periodEps.length, settings.targetIdentifikasi, `>= ${settings.targetIdentifikasi}%`, 'min'),
+    buildQualityIndicator('IND-04', 'INM', 'Kepatuhan Upaya Pencegahan Risiko Jatuh', jatuhPatuh, periodEps.length, settings.targetJatuh, `>= ${settings.targetJatuh}%`, 'min'),
+    buildQualityIndicator('IND-05', 'SPM', 'Kejadian Pasien Jatuh Berakibat Kecacatan', jatuhCacat, periodEps.length, 0, '0%', 'max'),
+    buildQualityIndicator('IND-06', 'SPM', 'Angka Kejadian Infeksi Nosokomial (HAIs)', haisCount, periodEps.length, settings.targetHaisMax, `<= ${settings.targetHaisMax}%`, 'max'),
+    buildQualityIndicator('IND-07', 'SPM', 'Angka Infeksi Daerah Operasi (IDO)', idoCount, periodEps.length, 2, '<= 2%', 'max'),
+    buildQualityIndicator('IND-08', 'SPM', 'Angka Pulang Atas Permintaan Sendiri (APS)', apsCount, periodDischarged.length, settings.targetApsMax, `<= ${settings.targetApsMax}%`, 'max'),
+    buildQualityIndicator('IND-09', 'PERDIR', `Ketepatan Transfer Pasien Baru (<= ${settings.targetTransferMenit} mnt)`, transferPatuh, transferWithTime.length, 85, '>= 85%', 'min'),
+    buildQualityIndicator('IND-10', 'PERDIR', `Ketepatan Dokumen Pulang (<= ${settings.targetPulangMenit} mnt)`, pulangPatuh, pulangWithTime.length, 85, '>= 85%', 'min'),
+  ];
+
+  // Top 10 ICD-10
+  const icdMap = new Map<string, { kode: string; nama: string; jumlah: number }>();
+  for (const ep of periodEps) {
+    const k = (ep.kodeIcd10 || 'LAIN').trim().toUpperCase();
+    const nama = ep.diagnosisMasuk || ep.diagnosisKeluar || k;
+    const prev = icdMap.get(k);
+    if (prev) prev.jumlah += 1;
+    else icdMap.set(k, { kode: k, nama, jumlah: 1 });
+  }
+  const topIcd10 = Array.from(icdMap.values())
+    .sort((a, b) => b.jumlah - a.jumlah)
+    .slice(0, 10);
+
+  const countBy = (items: string[]) => {
+    const m = new Map<string, number>();
+    for (const it of items) {
+      const key = it.trim() || 'Lainnya';
+      m.set(key, (m.get(key) || 0) + 1);
+    }
+    return Array.from(m.entries())
+      .map(([label, jumlah]) => ({ label, jumlah }))
+      .sort((a, b) => b.jumlah - a.jumlah);
+  };
+
+  const byJaminan = countBy(periodEps.map((e) => e.jenisJaminan));
+  const byAsalMasuk = countBy(periodEps.map((e) => e.asalMasuk));
+  const byCaraKeluar = countBy(periodDischarged.map((e) => e.caraKeluar));
+
+  const byZone = RANAP_ZONES.map((z) => {
+    const zBeds = beds.filter((b) => b.kodeZona === z.kode);
+    const zEps = episodes.filter((e) => e.kodeZona === z.kode);
+    const zEff = calcEfficiency(zEps, zBeds.length || z.totalBed, range.start, range.end, range.days);
+    const aktif = zBeds.filter((b) => b.statusBed === 'OCCUPIED').length;
+    return {
+      kodeZona: z.kode,
+      namaZona: z.nama,
+      totalBed: zBeds.length || z.totalBed,
+      aktif,
+      admisi: zEff.pasienMasuk,
+      pulang: zEff.pasienKeluarTotal,
+      bor: zEff.bor,
+      alos: zEff.alos,
+      toi: zEff.toi,
+      bto: zEff.bto,
+      ndr: zEff.ndr,
+      gdr: zEff.gdr,
+    };
+  });
+
+  const monthly: RanapMonthlyPoint[] = [];
+  for (let m = 1; m <= 12; m += 1) {
+    const mm = String(m).padStart(2, '0');
+    const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
+    const mStart = `${year}-${mm}-01`;
+    const mEnd = `${year}-${mm}-${String(lastDay).padStart(2, '0')}`;
+    const mEff = calcEfficiency(scopedEpisodes, scopedBeds.length || 123, mStart, mEnd, lastDay);
+    const mEps = scopedEpisodes.filter((e) => e.tglMasuk >= mStart && e.tglMasuk <= mEnd);
+    const mOut = scopedEpisodes.filter((e) => e.statusRawat !== 'DIRAWAT' && e.tglKeluar >= mStart && e.tglKeluar <= mEnd);
+    const mLogs = scopedQuality.filter((q) => q.tanggal >= mStart && q.tanggal <= mEnd);
+    const mTr = mEps.filter((e) => e.durasiTransferMenit !== null);
+    const mPl = mOut.filter((e) => e.durasiDokumenPulangMenit !== null);
+    monthly.push({
+      monthIndex: m,
+      label: `${MONTH_LABELS_ID[m - 1]} ${year}`,
+      shortLabel: MONTH_SHORT_ID[m - 1],
+      admisi: mEff.pasienMasuk,
+      pulang: mEff.pasienKeluarTotal,
+      hariPerawatan: mEff.hariPerawatan,
+      bor: mEff.bor,
+      alos: mEff.alos,
+      toi: mEff.toi,
+      bto: mEff.bto,
+      ndr: mEff.ndr,
+      gdr: mEff.gdr,
+      transferPatuhPct: mTr.length > 0 ? Number(((mTr.filter((e) => (e.durasiTransferMenit ?? 999) <= settings.targetTransferMenit).length / mTr.length) * 100).toFixed(1)) : 0,
+      pulangPatuhPct: mPl.length > 0 ? Number(((mPl.filter((e) => (e.durasiDokumenPulangMenit ?? 999) <= settings.targetPulangMenit).length / mPl.length) * 100).toFixed(1)) : 0,
+      visitePatuhPct: mLogs.length > 0 ? Number(((mLogs.filter((q) => q.statusVisite === 'Patuh').length / mLogs.length) * 100).toFixed(1)) : 0,
+      asesmen24JPct: mEps.length > 0 ? Number(((mEps.filter((e) => e.statusAsesmen24J === 'Patuh').length / mEps.length) * 100).toFixed(1)) : 0,
+      apsCount: mOut.filter((e) => e.caraKeluar.toLowerCase().includes('aps')).length,
+      haisCount: mEps.filter((e) => e.kejadianHais === 'Ya').length,
+      meninggalCount: mEff.pasienMeninggalKurang48 + mEff.pasienMeninggalLebih48,
+    });
+  }
+
+  const inEfficientRegion =
+    efficiency.bor >= settings.borMin &&
+    efficiency.bor <= settings.borMax &&
+    efficiency.alos >= settings.alosMin &&
+    efficiency.alos <= settings.alosMax &&
+    efficiency.toi >= settings.toiMin &&
+    efficiency.toi <= settings.toiMax;
+
+  return {
+    scopeLabel: zoneScope === 'ALL' ? 'Semua 5 Zona Rawat Inap (123 Bed)' : `${RANAP_ZONE_MAP[zoneScope].nama} (${scopedBeds.length} Bed)`,
+    periodLabel: range.label,
+    efficiency,
+    indicators,
+    topIcd10,
+    byJaminan,
+    byAsalMasuk,
+    byCaraKeluar,
+    byZone,
+    monthly,
+    barberJohnsonPoint: {
+      toi: efficiency.toi,
+      alos: efficiency.alos,
+      bor: efficiency.bor,
+      btoAnnualized: efficiency.btoAnnualized,
+      inEfficientRegion,
+    },
+  };
+}

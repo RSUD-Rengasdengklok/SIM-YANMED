@@ -22,6 +22,7 @@ import {
   RHESUS_OPTIONS,
 } from '../shared/bdrs';
 import type { BdrsRequestStatus, BloodGroup, RhesusType } from '../shared/types';
+import { RANAP_ICD10_LIST } from '../shared/ranap';
 
 interface RecordModalProps {
   open: boolean;
@@ -806,6 +807,39 @@ export function RecordModal({
                   </select>
                 </div>
               </>
+            )}
+
+            {unitCode === 'RI' && (
+              <div className="sm:col-span-3 pt-2 border-t border-[#E2E9E5] dark:border-[#22362D] grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold mb-1 text-[#064E3B] dark:text-emerald-300">
+                    Pilih Cepat Diagnosis ICD-10 (Opsional)
+                  </label>
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      const found = RANAP_ICD10_LIST.find((x) => x.kode === code);
+                      if (found) {
+                        setCatatanKlinis(`${found.kode} — ${found.nama}`);
+                      }
+                    }}
+                    className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
+                  >
+                    <option value="">— Pilih dari 25 referensi ICD-10 —</option>
+                    {RANAP_ICD10_LIST.map((item) => (
+                      <option key={item.kode} value={item.kode}>
+                        {item.kode} — {item.nama} ({item.spesialisasi})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-end">
+                  <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] leading-relaxed">
+                    Untuk kelola Bed Board 123 bed, sensus 3 shift, &amp; discharge, gunakan menu <strong>Rawat Inap</strong>.
+                  </p>
+                </div>
+              </div>
             )}
 
             {/* 2-Stage Timing */}

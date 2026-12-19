@@ -16,12 +16,13 @@ export const ASAL_PASIEN_DEFAULT = [
 
 export const JAMINAN_DEFAULT = [
   'BPJS Kesehatan',
-  'UHC',
+  'UHC / Karawang Sehat',
   'Umum',
-  'Global Fund',
-  'Asuransi',
+  'Jasa Raharja',
+  'Asuransi Swasta',
   'Perusahaan',
   'Kemenkes RI',
+  'Global Fund',
 ];
 
 export const UKURAN_FILM_DEFAULT = ['Tidak Cetak', '8 x 10', '11 x 14', '14 x 17'];

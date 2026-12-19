@@ -6,6 +6,10 @@ import {
   MasterDataBundle,
   NotificationItem,
   QualityTargets,
+  RanapBootstrapBundle,
+  RanapEpisode,
+  RanapQualityLog,
+  RanapShiftCensus,
   ReportLogItem,
   RolePermissionsMap,
   ServiceRecord,
@@ -13,6 +17,20 @@ import {
   UnitCode,
   UserProfile,
 } from '../src/shared/types.ts';
+import {
+  buildInitialRanapBeds,
+  calculateLosDays,
+  computeRanapAgeGroup,
+  computeSuggestedShiftCensus,
+  DEFAULT_RANAP_REFERENCES,
+  DEFAULT_RANAP_SETTINGS,
+  diffMinutesWrap,
+  getQuarterFromIso,
+  getTodayWibIso,
+  isVisiteTimeCompliant,
+  RANAP_ICD10_LIST,
+  RANAP_ZONES,
+} from '../src/shared/ranap.ts';
 import {
   addDaysIso,
   DEFAULT_BDRS_COMPONENTS,
@@ -58,6 +76,293 @@ export interface PersistedState {
   auditLogs: AuditLogItem[];
   reportLogs: ReportLogItem[];
   bdrs?: BdrsBootstrapBundle;
+  ranap?: RanapBootstrapBundle;
+}
+
+export function createInitialRanapSeed(): RanapBootstrapBundle {
+  const todayIso = getTodayWibIso();
+  const nowIso = new Date().toISOString();
+  const beds = buildInitialRanapBeds(nowIso);
+  const episodes: RanapEpisode[] = [];
+  const qualityLogs: RanapQualityLog[] = [];
+  const census: RanapShiftCensus[] = [];
+
+  const syntheticNames = [
+    ['Ny. Sari Wulandari', 'Perempuan'], ['Tn. Hendra Gunawan', 'Laki-laki'],
+    ['An. Raffa Pratama', 'Laki-laki'], ['Ny. Dewi Lestari', 'Perempuan'],
+    ['Tn. Agus Santoso', 'Laki-laki'], ['Ny. Fitriani Rahma', 'Perempuan'],
+    ['An. Keisha Putri', 'Perempuan'], ['Tn. Dedi Kurniawan', 'Laki-laki'],
+    ['Ny. Rina Marlina', 'Perempuan'], ['Tn. Eko Prasetyo', 'Laki-laki'],
+    ['Ny. Nadia Safitri', 'Perempuan'], ['An. Bima Saputra', 'Laki-laki'],
+    ['Tn. Wahyu Hidayat', 'Laki-laki'], ['Ny. Yuni Kartika', 'Perempuan'],
+    ['Tn. Bambang Wijaya', 'Laki-laki'], ['Ny. Maya Puspita', 'Perempuan'],
+    ['An. Alif Rahman', 'Laki-laki'], ['Tn. Irfan Hakim', 'Laki-laki'],
+    ['Ny. Tuti Handayani', 'Perempuan'], ['Tn. Rudi Hartono', 'Laki-laki'],
+  ] as const;
+
+  const zoneDoctors: Record<string, string[]> = {
+    Z01: ['dr. Yandi Jayaprana, Sp.OG', 'dr. Jeffri Syahputra, Sp.OG', 'dr. Pasca Alfajra, Sp.OG'],
+    Z02: ['dr. Ryan Tresna Putra, Sp.PD', 'dr. Ditto Ruldifar Pribadi, Sp.B'],
+    Z03: ['dr. Erick Kristianto Adityatama, Sp.A'],
+    Z04: ['dr. Rury Maharani Adna, Sp.PD', 'dr. Ryan Tresna Putra, Sp.PD', 'dr. Ditto Ruldifar Pribadi, Sp.B'],
+    Z05: ['dr. Rury Maharani Adna, Sp.PD', 'dr. Fitriani Tri Rahayu, Sp.N', 'dr. Ditto Ruldifar Pribadi, Sp.B'],
+  };
+
+  const jaminanPool = ['BPJS Kesehatan', 'BPJS Kesehatan', 'UHC / Karawang Sehat', 'Umum', 'BPJS Kesehatan', 'Asuransi Swasta'];
+  const asalPool = ['IGD', 'Rawat Jalan', 'PONEK / VK', 'IGD', 'Rujukan Faskes Lain'];
+  const shiftPool: ShiftCode[] = ['SIF 1', 'SIF 2', 'SIF 3'];
+
+  const shiftDate = (daysAgo: number) => addDaysIso(todayIso, -daysAgo);
+
+  // Active OCCUPIED beds (~55% occupied across all 5 zones, plus a few CLEANING & MAINTENANCE)
+  const targetOccupiedPerZone: Record<string, number> = { Z01: 10, Z02: 11, Z03: 20, Z04: 15, Z05: 19 };
+  let epSeq = 1;
+
+  for (const z of RANAP_ZONES) {
+    const zBeds = beds.filter((b) => b.kodeZona === z.kode);
+    const occCount = Math.min(zBeds.length, targetOccupiedPerZone[z.kode] || 8);
+    for (let i = 0; i < occCount; i += 1) {
+      const bed = zBeds[i];
+      const [nama, jk] = syntheticNames[(epSeq + i) % syntheticNames.length];
+      const daysIn = (epSeq % 5) + 1;
+      const tglMasuk = shiftDate(daysIn);
+      const birthYear = z.kode === 'Z03' ? 2018 + (i % 6) : z.kode === 'Z01' ? 1992 + (i % 10) : 1962 + (i % 38);
+      const tanggalLahir = `${birthYear}-${String(((i % 12) + 1)).padStart(2, '0')}-${String(((i % 24) + 1)).padStart(2, '0')}`;
+      const age = computeRanapAgeGroup(tanggalLahir, tglMasuk);
+      const icd = RANAP_ICD10_LIST[(epSeq * 3 + i) % RANAP_ICD10_LIST.length];
+      const dpjpList = zoneDoctors[z.kode];
+      const dpjp = dpjpList[i % dpjpList.length];
+      const jamBedReady = `${String(7 + (i % 12)).padStart(2, '0')}:00`;
+      const transferMins = 22 + ((epSeq * 7) % 52);
+      const readyMins = (7 + (i % 12)) * 60;
+      const inMins = (readyMins + transferMins) % 1440;
+      const jamMasuk = `${String(Math.floor(inMins / 60)).padStart(2, '0')}:${String(inMins % 60).padStart(2, '0')}`;
+      const epId = `RNP-${tglMasuk.slice(0, 4)}-${String(epSeq).padStart(4, '0')}`;
+
+      const ep: RanapEpisode = {
+        id: epId,
+        timestampInput: nowIso,
+        periodeBulan: tglMasuk.slice(0, 7),
+        periodeTriwulan: getQuarterFromIso(tglMasuk),
+        tahun: Number(tglMasuk.slice(0, 4)),
+        sifMasuk: shiftPool[epSeq % 3],
+        petugasInput: 'Perawat Jaga Rawat Inap',
+        kodeZona: z.kode,
+        namaZona: z.nama,
+        noKamar: bed.noKamar,
+        noBed: bed.noBed,
+        kelasPerawatan: bed.kelas,
+        bedId: bed.id,
+        statusRawat: 'DIRAWAT',
+        noRm: `00-${String(140000 + epSeq * 13).padStart(6, '0')}`,
+        namaPasien: nama,
+        nik: '',
+        jenisKelamin: z.kode === 'Z01' ? 'Perempuan' : z.kode === 'Z02' ? 'Laki-laki' : jk,
+        tanggalLahir,
+        usiaThn: age.usiaThn,
+        kategoriUsia: age.kategoriUsia,
+        jenisJaminan: jaminanPool[epSeq % jaminanPool.length],
+        asalMasuk: z.kode === 'Z01' && i % 2 === 0 ? 'PONEK / VK' : asalPool[epSeq % asalPool.length],
+        asalFaskes: i % 4 === 0 ? 'Puskesmas' : 'Datang Sendiri',
+        jenisKunjungan: i % 3 === 0 ? 'Lama' : 'Baru',
+        statusPasien: bed.kelas === 'ISO' ? 'Infeksius' : 'Non Infeksius',
+        tglMasuk,
+        jamBedReady,
+        jamMasuk,
+        durasiTransferMenit: diffMinutesWrap(jamBedReady, jamMasuk),
+        dpjp,
+        spesialisasi: icd.spesialisasi,
+        kodeIcd10: icd.kode,
+        diagnosisMasuk: icd.nama,
+        diagnosisKeluar: '',
+        kasusTb: icd.kode === 'A15' ? 'Ya' : 'Tidak',
+        identifikasiPasien: 'Ya',
+        skorRisikoJatuh: i % 4 === 0 ? 'Tinggi' : i % 2 === 0 ? 'Sedang' : 'Rendah',
+        asesmenKepSelesai: `${tglMasuk}T09:30`,
+        asesmenMedisSelesai: `${tglMasuk}T11:15`,
+        statusAsesmen24J: 'Patuh',
+        upayaCegahJatuh: 'Ya',
+        kejadianJatuhCacat: 'Tidak',
+        kejadianHais: 'Tidak',
+        kejadianIdo: 'Tidak',
+        jenisInsiden: 'Tidak Cedera',
+        sasaranKeselamatan: 'SKP 1 · Ketepatan Identifikasi Pasien',
+        surveilancePpi: 'Tidak Ada',
+        rencanaPulang: i % 6 === 0,
+        tglKeluar: '',
+        jamAccPulang: '',
+        jamKeluar: '',
+        durasiDokumenPulangMenit: null,
+        caraKeluar: '',
+        kategoriMeninggal: '',
+        lamaDirawatLos: null,
+        alasanRujuk: '',
+        alasanAps: '',
+        catatanKlinis: i % 6 === 0 ? 'Menunggu resume medis & administrasi pulang.' : '',
+        updatedAt: nowIso,
+      };
+      episodes.push(ep);
+      bed.statusBed = 'OCCUPIED';
+      bed.activeEpisodeId = ep.id;
+
+      // Add a sample visite log for each active patient
+      const jamVisite = i % 5 === 0 ? '14:35' : `${String(8 + (i % 5)).padStart(2, '0')}:20`;
+      qualityLogs.push({
+        id: `VSL-${String(epSeq).padStart(4, '0')}`,
+        tanggal: todayIso,
+        periodeBulan: todayIso.slice(0, 7),
+        kodeZona: z.kode,
+        namaZona: z.nama,
+        episodeId: ep.id,
+        noRm: ep.noRm,
+        namaPasien: ep.namaPasien,
+        dpjp: ep.dpjp,
+        jamVisite,
+        visiteOleh: ep.dpjp,
+        statusVisite: isVisiteTimeCompliant(jamVisite) ? 'Patuh' : 'Tidak Patuh',
+        observasiIdentifikasi: 'Ya',
+        observasiJatuh: 'Ya',
+        petugasPencatat: 'Perawat Jaga Rawat Inap',
+        createdAt: nowIso,
+      });
+
+      epSeq += 1;
+    }
+
+    // Mark 1 bed CLEANING and occasionally 1 MAINTENANCE per zone for realistic board
+    if (zBeds[occCount]) {
+      zBeds[occCount].statusBed = 'CLEANING';
+      zBeds[occCount].catatanBed = 'Pembersihan & disinfeksi pasca pasien pulang';
+    }
+    if ((z.kode === 'Z02' || z.kode === 'Z05') && zBeds[occCount + 1]) {
+      zBeds[occCount + 1].statusBed = 'MAINTENANCE';
+      zBeds[occCount + 1].catatanBed = 'Perbaikan regulator oksigen dinding';
+    }
+  }
+
+  // Historical discharged episodes over past 11 months for rich Barber-Johnson & trend charts
+  const currentYear = Number(todayIso.slice(0, 4));
+  const currentMonth = Number(todayIso.slice(5, 7));
+  for (let m = 1; m <= currentMonth; m += 1) {
+    const dischargedInMonth = 28;
+    for (let k = 0; k < dischargedInMonth; k += 1) {
+      const z = RANAP_ZONES[(m + k) % RANAP_ZONES.length];
+      const zBed = beds.find((b) => b.kodeZona === z.kode)!;
+      const [nama, jk] = syntheticNames[(epSeq + k) % syntheticNames.length];
+      const icd = RANAP_ICD10_LIST[(m * 2 + k) % RANAP_ICD10_LIST.length];
+      const los = 3 + ((m + k) % 5);
+      const startDay = Math.min(20, 1 + (k % 19));
+      const tglMasuk = `${currentYear}-${String(m).padStart(2, '0')}-${String(startDay).padStart(2, '0')}`;
+      const rawOut = addDaysIso(tglMasuk, los);
+      const tglKeluar = rawOut > todayIso ? todayIso : rawOut;
+      const isAps = k === 13;
+      const isRujuk = k === 21;
+      const isMatiLt48 = k === 25 && m % 3 === 0;
+      const isMatiGte48 = k === 26 && m % 4 === 0;
+      const statusRawat: RanapEpisode['statusRawat'] =
+        isMatiLt48 || isMatiGte48 ? 'MENINGGAL' : isRujuk ? 'DIRUJUK' : 'PULANG';
+      const caraKeluar = isMatiLt48
+        ? 'Meninggal < 48 Jam'
+        : isMatiGte48
+          ? 'Meninggal >= 48 Jam'
+          : isRujuk
+            ? 'Dirujuk'
+            : isAps
+              ? 'Pulang Paksa (APS)'
+              : 'Pulang Sembuh / Perbaikan';
+      const docMins = k % 7 === 0 ? 135 : 70 + ((k * 9) % 45);
+      const dpjpList = zoneDoctors[z.kode];
+      const dpjp = dpjpList[k % dpjpList.length];
+      const epId = `RNP-${currentYear}-${String(epSeq).padStart(4, '0')}`;
+      episodes.push({
+        id: epId,
+        timestampInput: nowIso,
+        periodeBulan: tglMasuk.slice(0, 7),
+        periodeTriwulan: getQuarterFromIso(tglMasuk),
+        tahun: currentYear,
+        sifMasuk: shiftPool[k % 3],
+        petugasInput: 'Perawat Jaga Rawat Inap',
+        kodeZona: z.kode,
+        namaZona: z.nama,
+        noKamar: zBed.noKamar,
+        noBed: zBed.noBed,
+        kelasPerawatan: zBed.kelas,
+        bedId: zBed.id,
+        statusRawat,
+        noRm: `00-${String(120000 + epSeq * 17).padStart(6, '0')}`,
+        namaPasien: nama,
+        nik: '',
+        jenisKelamin: z.kode === 'Z01' ? 'Perempuan' : z.kode === 'Z02' ? 'Laki-laki' : jk,
+        tanggalLahir: z.kode === 'Z03' ? '2020-05-12' : '1984-08-19',
+        usiaThn: z.kode === 'Z03' ? 6 : 42,
+        kategoriUsia: z.kode === 'Z03' ? 'Anak' : 'Dewasa',
+        jenisJaminan: jaminanPool[(m + k) % jaminanPool.length],
+        asalMasuk: asalPool[(m + k) % asalPool.length],
+        asalFaskes: 'Datang Sendiri',
+        jenisKunjungan: k % 2 === 0 ? 'Baru' : 'Lama',
+        statusPasien: 'Non Infeksius',
+        tglMasuk,
+        jamBedReady: '08:00',
+        jamMasuk: k % 8 === 0 ? '09:15' : '08:40',
+        durasiTransferMenit: k % 8 === 0 ? 75 : 40,
+        dpjp,
+        spesialisasi: icd.spesialisasi,
+        kodeIcd10: icd.kode,
+        diagnosisMasuk: icd.nama,
+        diagnosisKeluar: icd.nama,
+        kasusTb: icd.kode === 'A15' ? 'Ya' : 'Tidak',
+        identifikasiPasien: 'Ya',
+        skorRisikoJatuh: k % 3 === 0 ? 'Sedang' : 'Rendah',
+        asesmenKepSelesai: `${tglMasuk}T09:10`,
+        asesmenMedisSelesai: k % 11 === 0 ? '' : `${tglMasuk}T11:30`,
+        statusAsesmen24J: k % 11 === 0 ? 'Tidak Patuh' : 'Patuh',
+        upayaCegahJatuh: 'Ya',
+        kejadianJatuhCacat: 'Tidak',
+        kejadianHais: k === 18 && m % 3 === 0 ? 'Ya' : 'Tidak',
+        kejadianIdo: 'Tidak',
+        jenisInsiden: 'Tidak Cedera',
+        sasaranKeselamatan: 'SKP 1 · Ketepatan Identifikasi Pasien',
+        surveilancePpi: k === 18 && m % 3 === 0 ? 'Phlebitis' : 'Tidak Ada',
+        rencanaPulang: false,
+        tglKeluar,
+        jamAccPulang: '10:00',
+        jamKeluar: `${String(10 + Math.floor(docMins / 60)).padStart(2, '0')}:${String(docMins % 60).padStart(2, '0')}`,
+        durasiDokumenPulangMenit: docMins,
+        caraKeluar,
+        kategoriMeninggal: isMatiLt48 ? '< 48 Jam' : isMatiGte48 ? '>= 48 Jam' : '',
+        lamaDirawatLos: calculateLosDays(tglMasuk, tglKeluar),
+        alasanRujuk: isRujuk ? 'Memerlukan tindakan sub-spesialis lanjutan' : '',
+        alasanAps: isAps ? 'Permintaan keluarga' : '',
+        catatanKlinis: '',
+        updatedAt: nowIso,
+      });
+      epSeq += 1;
+    }
+  }
+
+  // Initial shift census entries for yesterday & today SIF 1
+  const yesterday = addDaysIso(todayIso, -1);
+  for (const z of RANAP_ZONES) {
+    const sug = computeSuggestedShiftCensus(episodes, yesterday, z.kode, 'SIF 1');
+    census.push({
+      id: `SNS-${yesterday}-${z.kode}-SIF1`,
+      ...sug,
+      petugasPj: `Perawat Jaga ${z.nama}`,
+      nihilMutasi: sug.pasienMasuk === 0 && sug.pulangHidup === 0,
+      statusKonfirmasi: 'Terkonfirmasi',
+      catatanOperan: 'Operan rutin shift berjalan tertib dan kondusif.',
+      timestampKonfirmasi: nowIso,
+    });
+  }
+
+  return {
+    beds,
+    episodes,
+    qualityLogs,
+    census,
+    settings: { ...DEFAULT_RANAP_SETTINGS },
+    references: structuredClone(DEFAULT_RANAP_REFERENCES),
+  };
 }
 
 export function createInitialBdrsSeed(): BdrsBootstrapBundle {
@@ -659,5 +964,6 @@ export function createInitialSeedState(): PersistedState {
     auditLogs,
     reportLogs,
     bdrs: createInitialBdrsSeed(),
+    ranap: createInitialRanapSeed(),
   };
 }

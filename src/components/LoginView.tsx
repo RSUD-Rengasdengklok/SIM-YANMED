@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { ArrowRight, Eye, EyeOff, Info, Lock, User } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Info, Lock, Tv, User } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { RoleCode, UnitCode, UserProfile } from '../shared/types';
 import { ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
@@ -26,9 +26,10 @@ interface LoginSuccessPayload {
 interface LoginViewProps {
   onSuccess: (payload: LoginSuccessPayload) => void;
   supabaseConfigured: boolean;
+  onOpenTvDisplay?: () => void;
 }
 
-export function LoginView({ onSuccess, supabaseConfigured }: LoginViewProps) {
+export function LoginView({ onSuccess, supabaseConfigured, onOpenTvDisplay }: LoginViewProps) {
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -158,11 +159,23 @@ export function LoginView({ onSuccess, supabaseConfigured }: LoginViewProps) {
           </div>
         </div>
 
-        <div className="hidden md:flex items-center gap-3 shrink-0">
-          <span className="text-xs font-semibold text-[#164A33] dark:text-emerald-100/90 whitespace-nowrap">
-            Pelayanan &amp; Penunjang Medis Terpadu
-          </span>
-          <span className="w-10 h-px bg-[#15803D]/70 dark:bg-emerald-300/60" aria-hidden="true" />
+        <div className="flex items-center gap-3 shrink-0">
+          {onOpenTvDisplay && (
+            <button
+              type="button"
+              onClick={onOpenTvDisplay}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/85 dark:bg-[#0D1A14]/85 hover:bg-white dark:hover:bg-[#13261E] border border-[#C3DEC9] dark:border-[#24513C] text-[#064E3B] dark:text-emerald-300 text-xs font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <Tv className="w-3.5 h-3.5" />
+              <span>Layar TV Bed</span>
+            </button>
+          )}
+          <div className="hidden md:flex items-center gap-3">
+            <span className="text-xs font-semibold text-[#164A33] dark:text-emerald-100/90 whitespace-nowrap">
+              Pelayanan &amp; Penunjang Medis Terpadu
+            </span>
+            <span className="w-10 h-px bg-[#15803D]/70 dark:bg-emerald-300/60" aria-hidden="true" />
+          </div>
         </div>
       </header>
 
@@ -290,6 +303,17 @@ export function LoginView({ onSuccess, supabaseConfigured }: LoginViewProps) {
               <span>{loading ? 'Memverifikasi...' : 'Masuk'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
+
+            {onOpenTvDisplay && (
+              <button
+                type="button"
+                onClick={onOpenTvDisplay}
+                className="w-full py-2.5 px-5 rounded-full bg-[#E8F5EC]/90 dark:bg-[#132E22]/90 hover:bg-[#D5ECDC] dark:hover:bg-[#193A2C] border border-[#C3DEC9] dark:border-[#24513C] text-[#064E3B] dark:text-emerald-300 text-xs font-bold transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
+              >
+                <Tv className="w-3.5 h-3.5" />
+                <span>Layar TV Ketersediaan Bed (Publik)</span>
+              </button>
+            )}
           </form>
 
           {/* Subtle Divider + Contextual Footer / Demo Quick Access */}

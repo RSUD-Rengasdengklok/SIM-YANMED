@@ -633,4 +633,330 @@ export interface BdrsAnalyticsResult {
   registerRows: BdrsRegisterRow[];
 }
 
+// --- Instalasi Rawat Inap (SIM-RANAP) Domain Types ---
 
+export type RanapZoneCode = 'Z01' | 'Z02' | 'Z03' | 'Z04' | 'Z05';
+export type RanapBedStatus = 'READY' | 'OCCUPIED' | 'CLEANING' | 'MAINTENANCE';
+export type RanapEpisodeStatus = 'DIRAWAT' | 'PULANG' | 'DIRUJUK' | 'MENINGGAL' | 'PINDAH_ZONA';
+export type RanapClassCode = 'VVIP' | 'VIP' | 'Kelas 1' | 'Kelas 2' | 'Kelas 3' | 'ISO';
+export type RanapAgeGroup = 'Neonatus' | 'Balita' | 'Anak' | 'Dewasa' | 'Lansia';
+export type RanapRiskLevel = 'Rendah' | 'Sedang' | 'Tinggi';
+
+export interface RanapZoneMeta {
+  kode: RanapZoneCode;
+  nama: string;
+  lantai: string;
+  peruntukan: string;
+  totalBed: number;
+}
+
+export interface RanapBed {
+  id: string; // e.g., Z01-301-B1
+  kodeBed: string; // e.g., RI-BED-001
+  kodeZona: RanapZoneCode;
+  namaZona: string;
+  lantai: string;
+  peruntukan: string;
+  noKamar: string;
+  noBed: string;
+  kelas: RanapClassCode;
+  statusBed: RanapBedStatus;
+  activeEpisodeId?: string;
+  catatanBed: string;
+  updatedAt: string;
+}
+
+export interface RanapEpisode {
+  id: string;
+  timestampInput: string;
+  periodeBulan: string; // YYYY-MM
+  periodeTriwulan: string; // Q1-Q4
+  tahun: number;
+  sifMasuk: ShiftCode;
+  petugasInput: string;
+  kodeZona: RanapZoneCode;
+  namaZona: string;
+  noKamar: string;
+  noBed: string;
+  kelasPerawatan: RanapClassCode;
+  bedId: string;
+  statusRawat: RanapEpisodeStatus;
+  // Identitas & Admisi
+  noRm: string;
+  namaPasien: string;
+  nik: string;
+  jenisKelamin: 'Laki-laki' | 'Perempuan';
+  tanggalLahir: string; // YYYY-MM-DD
+  usiaThn: number;
+  kategoriUsia: RanapAgeGroup;
+  jenisJaminan: string;
+  asalMasuk: string;
+  asalFaskes: string;
+  jenisKunjungan: 'Baru' | 'Lama';
+  statusPasien: 'Non Infeksius' | 'Infeksius';
+  tglMasuk: string; // YYYY-MM-DD
+  jamBedReady: string; // HH:MM
+  jamMasuk: string; // HH:MM
+  durasiTransferMenit: number | null;
+  dpjp: string;
+  spesialisasi: string;
+  kodeIcd10: string;
+  diagnosisMasuk: string;
+  diagnosisKeluar: string;
+  kasusTb: 'Tidak' | 'Ya';
+  identifikasiPasien: 'Ya' | 'Tidak';
+  skorRisikoJatuh: RanapRiskLevel;
+  // Mutu & Keselamatan
+  asesmenKepSelesai: string; // YYYY-MM-DDTHH:MM or HH:MM or ''
+  asesmenMedisSelesai: string; // YYYY-MM-DDTHH:MM or HH:MM or ''
+  statusAsesmen24J: 'Patuh' | 'Tidak Patuh' | 'Menunggu';
+  upayaCegahJatuh: 'Ya' | 'Tidak';
+  kejadianJatuhCacat: 'Tidak' | 'Ya';
+  kejadianHais: 'Tidak' | 'Ya';
+  kejadianIdo: 'Tidak' | 'Ya';
+  jenisInsiden: string;
+  sasaranKeselamatan: string;
+  surveilancePpi: string;
+  rencanaPulang: boolean;
+  // Kepulangan / Discharge
+  tglKeluar: string; // YYYY-MM-DD or ''
+  jamAccPulang: string; // HH:MM or ''
+  jamKeluar: string; // HH:MM or ''
+  durasiDokumenPulangMenit: number | null;
+  caraKeluar: string;
+  kategoriMeninggal: '' | '< 48 Jam' | '>= 48 Jam';
+  lamaDirawatLos: number | null;
+  alasanRujuk: string;
+  alasanAps: string;
+  catatanKlinis: string;
+  updatedAt: string;
+}
+
+export interface RanapQualityLog {
+  id: string;
+  tanggal: string; // YYYY-MM-DD
+  periodeBulan: string;
+  kodeZona: RanapZoneCode;
+  namaZona: string;
+  episodeId: string;
+  noRm: string;
+  namaPasien: string;
+  dpjp: string;
+  jamVisite: string; // HH:MM
+  visiteOleh: string;
+  statusVisite: 'Patuh' | 'Tidak Patuh';
+  observasiIdentifikasi: 'Ya' | 'Tidak';
+  observasiJatuh: 'Ya' | 'Tidak';
+  petugasPencatat: string;
+  createdAt: string;
+}
+
+export interface RanapShiftCensus {
+  id: string;
+  tanggal: string; // YYYY-MM-DD
+  periodeBulan: string;
+  periodeTriwulan: string;
+  tahun: number;
+  kodeZona: RanapZoneCode;
+  namaZona: string;
+  sif: ShiftCode;
+  petugasPj: string;
+  pasienAwal: number;
+  pasienMasuk: number;
+  pindahMasuk: number;
+  pulangHidup: number;
+  pulangAps: number;
+  dirujuk: number;
+  meninggalKurang48: number;
+  meninggalLebih48: number;
+  pindahKeluar: number;
+  pasienSisaAkhir: number;
+  nihilMutasi: boolean;
+  statusKonfirmasi: 'Terkonfirmasi' | 'Draft';
+  catatanOperan: string;
+  timestampKonfirmasi: string;
+}
+
+export interface RanapIcd10Item {
+  kode: string;
+  nama: string;
+  spesialisasi: string;
+}
+
+export interface RanapSettings {
+  borMin: number;
+  borMax: number;
+  alosMin: number;
+  alosMax: number;
+  toiMin: number;
+  toiMax: number;
+  btoMinThn: number;
+  btoMaxThn: number;
+  ndrMaxPermil: number;
+  gdrMaxPermil: number;
+  targetAsesmen24J: number;
+  targetVisite: number;
+  targetJatuh: number;
+  targetIdentifikasi: number;
+  targetApsMax: number;
+  targetHaisMax: number;
+  targetTransferMenit: number;
+  targetPulangMenit: number;
+}
+
+export interface RanapReferences {
+  jaminan: string[];
+  asalMasuk: string[];
+  asalFaskes: string[];
+  caraKeluar: string[];
+  jenisInsiden: string[];
+  sasaranKeselamatan: string[];
+  surveilancePpi: string[];
+  icd10List: RanapIcd10Item[];
+}
+
+export interface RanapBootstrapBundle {
+  beds: RanapBed[];
+  episodes: RanapEpisode[];
+  qualityLogs: RanapQualityLog[];
+  census: RanapShiftCensus[];
+  settings: RanapSettings;
+  references: RanapReferences;
+}
+
+export interface RanapPublicTvBed {
+  id: string;
+  kodeZona: RanapZoneCode;
+  namaZona: string;
+  lantai: string;
+  peruntukan: string;
+  noKamar: string;
+  noBed: string;
+  kelas: RanapClassCode;
+  statusBed: RanapBedStatus;
+}
+
+export interface RanapPublicTvZoneSummary {
+  kodeZona: RanapZoneCode;
+  namaZona: string;
+  lantai: string;
+  peruntukan: string;
+  total: number;
+  ready: number;
+  occupied: number;
+  cleaning: number;
+  maintenance: number;
+  borPercent: number;
+}
+
+export interface RanapPublicTvClassSummary {
+  kelas: RanapClassCode;
+  total: number;
+  ready: number;
+  occupied: number;
+  cleaning: number;
+  maintenance: number;
+}
+
+export interface RanapPublicTvSummary {
+  updatedAt: string;
+  totals: {
+    total: number;
+    ready: number;
+    occupied: number;
+    cleaning: number;
+    maintenance: number;
+    borPercent: number;
+  };
+  zones: RanapPublicTvZoneSummary[];
+  classes: RanapPublicTvClassSummary[];
+  beds: RanapPublicTvBed[];
+}
+
+export interface RanapEfficiencyMetrics {
+  jumlahBed: number;
+  jumlahHariPeriode: number;
+  hariPerawatan: number;
+  totalLamaDirawat: number;
+  pasienKeluarTotal: number;
+  pasienKeluarHidup: number;
+  pasienMeninggalKurang48: number;
+  pasienMeninggalLebih48: number;
+  pasienMasuk: number;
+  bor: number;
+  alos: number;
+  toi: number;
+  bto: number;
+  btoAnnualized: number;
+  ndr: number;
+  gdr: number;
+}
+
+export interface RanapQualityIndicator {
+  kode: string;
+  kategori: 'IMP-U' | 'INM' | 'SPM' | 'PERDIR';
+  nama: string;
+  numerator: number;
+  denominator: number;
+  capaian: number;
+  satuan: '%' | 'mnt';
+  targetLabel: string;
+  targetValue: number;
+  direction: 'min' | 'max';
+  status: 'TERCAPAI' | 'EVALUASI' | 'BELUM ADA DATA';
+}
+
+export interface RanapMonthlyPoint {
+  monthIndex: number;
+  label: string;
+  shortLabel: string;
+  admisi: number;
+  pulang: number;
+  hariPerawatan: number;
+  bor: number;
+  alos: number;
+  toi: number;
+  bto: number;
+  ndr: number;
+  gdr: number;
+  transferPatuhPct: number;
+  pulangPatuhPct: number;
+  visitePatuhPct: number;
+  asesmen24JPct: number;
+  apsCount: number;
+  haisCount: number;
+  meninggalCount: number;
+}
+
+export interface RanapAnalyticsResult {
+  scopeLabel: string;
+  periodLabel: string;
+  efficiency: RanapEfficiencyMetrics;
+  indicators: RanapQualityIndicator[];
+  topIcd10: Array<{ kode: string; nama: string; jumlah: number }>;
+  byJaminan: Array<{ label: string; jumlah: number }>;
+  byAsalMasuk: Array<{ label: string; jumlah: number }>;
+  byCaraKeluar: Array<{ label: string; jumlah: number }>;
+  byZone: Array<{
+    kodeZona: RanapZoneCode;
+    namaZona: string;
+    totalBed: number;
+    aktif: number;
+    admisi: number;
+    pulang: number;
+    bor: number;
+    alos: number;
+    toi: number;
+    bto: number;
+    ndr: number;
+    gdr: number;
+  }>;
+  monthly: RanapMonthlyPoint[];
+  barberJohnsonPoint: {
+    toi: number;
+    alos: number;
+    bor: number;
+    btoAnnualized: number;
+    inEfficientRegion: boolean;
+  };
+}

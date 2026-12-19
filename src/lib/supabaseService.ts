@@ -39,6 +39,7 @@ import {
 import { computeAnalytics } from '../shared/analytics';
 import { buildDuplicateKey, MAX_SIMRS_IMPORT_ROWS } from '../shared/simrsImport';
 import { handleBdrsSupabaseRequest } from './bdrsSupabase';
+import { fetchPublicRanapTvSupabase, handleRanapSupabaseRequest } from './ranapSupabase';
 
 let cachedProfile: UserProfile | null = null;
 let cachedPermissions: RolePermissionsMap = structuredClone(DEFAULT_ROLE_PERMISSIONS);
@@ -423,6 +424,11 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   // ---- Auth ----
   if (rawPath === '/api/auth/demo-accounts') {
     return { accounts: [], demoEnabled: false } as unknown as T;
+  }
+
+  // ---- Public Zero-PII Layar TV Ketersediaan Bed (tanpa login) ----
+  if (rawPath === '/api/public/ranap-tv' && method === 'GET') {
+    return (await fetchPublicRanapTvSupabase()) as unknown as T;
   }
 
   if (rawPath === '/api/auth/login' && method === 'POST') {
@@ -1272,6 +1278,11 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const bdrsHandled = await handleBdrsSupabaseRequest<T>(rawPath, method, body, cachedProfile);
   if (bdrsHandled !== null) {
     return bdrsHandled;
+  }
+
+  const ranapHandled = await handleRanapSupabaseRequest<T>(rawPath, method, body, cachedProfile);
+  if (ranapHandled !== null) {
+    return ranapHandled;
   }
 
   throw new Error(`Endpoint ${method} ${rawPath} tidak didukung pada mode Supabase.`);

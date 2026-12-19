@@ -1,0 +1,746 @@
+import { supabase } from './supabase';
+import type {
+  RanapBed,
+  RanapBedStatus,
+  RanapBootstrapBundle,
+  RanapEpisode,
+  RanapPublicTvSummary,
+  RanapQualityLog,
+  RanapSettings,
+  RanapShiftCensus,
+  RanapZoneCode,
+  ShiftCode,
+  UserProfile,
+} from '../shared/types';
+import {
+  buildInitialRanapBeds,
+  buildPublicTvSummary,
+  calculateLosDays,
+  computeRanapAgeGroup,
+  DEFAULT_RANAP_REFERENCES,
+  DEFAULT_RANAP_SETTINGS,
+  diffMinutesWrap,
+  evaluateAsesmen24JStatus,
+  getCurrentWibTime,
+  getQuarterFromIso,
+  getTodayWibIso,
+  isVisiteTimeCompliant,
+  RANAP_ZONE_MAP,
+} from '../shared/ranap';
+
+function requireClient() {
+  if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
+  return supabase;
+}
+
+function mapBed(row: Record<string, unknown>): RanapBed {
+  return {
+    id: String(row.id),
+    kodeBed: String(row.kode_bed || row.id),
+    kodeZona: String(row.kode_zona) as RanapZoneCode,
+    namaZona: String(row.nama_zona || ''),
+    lantai: String(row.lantai || ''),
+    peruntukan: String(row.peruntukan || ''),
+    noKamar: String(row.no_kamar || ''),
+    noBed: String(row.no_bed || ''),
+    kelas: String(row.kelas || 'Kelas 3') as RanapBed['kelas'],
+    statusBed: String(row.status_bed || 'READY') as RanapBedStatus,
+    activeEpisodeId: row.active_episode_id ? String(row.active_episode_id) : undefined,
+    catatanBed: String(row.catatan_bed || ''),
+    updatedAt: String(row.updated_at || new Date().toISOString()),
+  };
+}
+
+function mapEpisode(row: Record<string, unknown>): RanapEpisode {
+  return {
+    id: String(row.id),
+    timestampInput: String(row.timestamp_input || ''),
+    periodeBulan: String(row.periode_bulan || ''),
+    periodeTriwulan: String(row.periode_triwulan || ''),
+    tahun: Number(row.tahun || new Date().getFullYear()),
+    sifMasuk: (row.sif_masuk as ShiftCode) || 'SIF 1',
+    petugasInput: String(row.petugas_input || ''),
+    kodeZona: String(row.kode_zona) as RanapZoneCode,
+    namaZona: String(row.nama_zona || ''),
+    noKamar: String(row.no_kamar || ''),
+    noBed: String(row.no_bed || ''),
+    kelasPerawatan: String(row.kelas_perawatan || 'Kelas 3') as RanapEpisode['kelasPerawatan'],
+    bedId: String(row.bed_id || ''),
+    statusRawat: String(row.status_rawat || 'DIRAWAT') as RanapEpisode['statusRawat'],
+    noRm: String(row.no_rm || ''),
+    namaPasien: String(row.nama_pasien || ''),
+    nik: String(row.nik || ''),
+    jenisKelamin: row.jenis_kelamin === 'Perempuan' ? 'Perempuan' : 'Laki-laki',
+    tanggalLahir: String(row.tanggal_lahir || '1985-01-01'),
+    usiaThn: Number(row.usia_thn || 0),
+    kategoriUsia: String(row.kategori_usia || 'Dewasa') as RanapEpisode['kategoriUsia'],
+    jenisJaminan: String(row.jenis_jaminan || 'BPJS Kesehatan'),
+    asalMasuk: String(row.asal_masuk || 'IGD'),
+    asalFaskes: String(row.asal_faskes || 'Datang Sendiri'),
+    jenisKunjungan: row.jenis_kunjungan === 'Lama' ? 'Lama' : 'Baru',
+    statusPasien: row.status_pasien === 'Infeksius' ? 'Infeksius' : 'Non Infeksius',
+    tglMasuk: String(row.tgl_masuk || ''),
+    jamBedReady: String(row.jam_bed_ready || ''),
+    jamMasuk: String(row.jam_masuk || ''),
+    durasiTransferMenit: row.durasi_transfer_menit == null ? null : Number(row.durasi_transfer_menit),
+    dpjp: String(row.dpjp || ''),
+    spesialisasi: String(row.spesialisasi || ''),
+    kodeIcd10: String(row.kode_icd10 || ''),
+    diagnosisMasuk: String(row.diagnosis_masuk || ''),
+    diagnosisKeluar: String(row.diagnosis_keluar || ''),
+    kasusTb: row.kasus_tb === 'Ya' ? 'Ya' : 'Tidak',
+    identifikasiPasien: row.identifikasi_pasien === 'Tidak' ? 'Tidak' : 'Ya',
+    skorRisikoJatuh: String(row.skor_risiko_jatuh || 'Rendah') as RanapEpisode['skorRisikoJatuh'],
+    asesmenKepSelesai: String(row.asesmen_kep_selesai || ''),
+    asesmenMedisSelesai: String(row.asesmen_medis_selesai || ''),
+    statusAsesmen24J: String(row.status_asesmen_24j || 'Menunggu') as RanapEpisode['statusAsesmen24J'],
+    upayaCegahJatuh: row.upaya_cegah_jatuh === 'Tidak' ? 'Tidak' : 'Ya',
+    kejadianJatuhCacat: row.kejadian_jatuh_cacat === 'Ya' ? 'Ya' : 'Tidak',
+    kejadianHais: row.kejadian_hais === 'Ya' ? 'Ya' : 'Tidak',
+    kejadianIdo: row.kejadian_ido === 'Ya' ? 'Ya' : 'Tidak',
+    jenisInsiden: String(row.jenis_insiden || 'Tidak Cedera'),
+    sasaranKeselamatan: String(row.sasaran_keselamatan || 'SKP 1 · Ketepatan Identifikasi Pasien'),
+    surveilancePpi: String(row.surveilance_ppi || 'Tidak Ada'),
+    rencanaPulang: Boolean(row.rencana_pulang),
+    tglKeluar: row.tgl_keluar ? String(row.tgl_keluar) : '',
+    jamAccPulang: String(row.jam_acc_pulang || ''),
+    jamKeluar: String(row.jam_keluar || ''),
+    durasiDokumenPulangMenit: row.durasi_dokumen_pulang_menit == null ? null : Number(row.durasi_dokumen_pulang_menit),
+    caraKeluar: String(row.cara_keluar || ''),
+    kategoriMeninggal: (row.kategori_meninggal as RanapEpisode['kategoriMeninggal']) || '',
+    lamaDirawatLos: row.lama_dirawat_los == null ? null : Number(row.lama_dirawat_los),
+    alasanRujuk: String(row.alasan_rujuk || ''),
+    alasanAps: String(row.alasan_aps || ''),
+    catatanKlinis: String(row.catatan_klinis || ''),
+    updatedAt: String(row.updated_at || ''),
+  };
+}
+
+function episodeToDb(ep: RanapEpisode) {
+  return {
+    id: ep.id,
+    timestamp_input: ep.timestampInput,
+    periode_bulan: ep.periodeBulan,
+    periode_triwulan: ep.periodeTriwulan,
+    tahun: ep.tahun,
+    sif_masuk: ep.sifMasuk,
+    petugas_input: ep.petugasInput,
+    kode_zona: ep.kodeZona,
+    nama_zona: ep.namaZona,
+    no_kamar: ep.noKamar,
+    no_bed: ep.noBed,
+    kelas_perawatan: ep.kelasPerawatan,
+    bed_id: ep.bedId,
+    status_rawat: ep.statusRawat,
+    no_rm: ep.noRm,
+    nama_pasien: ep.namaPasien,
+    nik: ep.nik,
+    jenis_kelamin: ep.jenisKelamin,
+    tanggal_lahir: ep.tanggalLahir,
+    usia_thn: ep.usiaThn,
+    kategori_usia: ep.kategoriUsia,
+    jenis_jaminan: ep.jenisJaminan,
+    asal_masuk: ep.asalMasuk,
+    asal_faskes: ep.asalFaskes,
+    jenis_kunjungan: ep.jenisKunjungan,
+    status_pasien: ep.statusPasien,
+    tgl_masuk: ep.tglMasuk,
+    jam_bed_ready: ep.jamBedReady,
+    jam_masuk: ep.jamMasuk,
+    durasi_transfer_menit: ep.durasiTransferMenit,
+    dpjp: ep.dpjp,
+    spesialisasi: ep.spesialisasi,
+    kode_icd10: ep.kodeIcd10,
+    diagnosis_masuk: ep.diagnosisMasuk,
+    diagnosis_keluar: ep.diagnosisKeluar,
+    kasus_tb: ep.kasusTb,
+    identifikasi_pasien: ep.identifikasiPasien,
+    skor_risiko_jatuh: ep.skorRisikoJatuh,
+    asesmen_kep_selesai: ep.asesmenKepSelesai,
+    asesmen_medis_selesai: ep.asesmenMedisSelesai,
+    status_asesmen_24j: ep.statusAsesmen24J,
+    upaya_cegah_jatuh: ep.upayaCegahJatuh,
+    kejadian_jatuh_cacat: ep.kejadianJatuhCacat,
+    kejadian_hais: ep.kejadianHais,
+    kejadian_ido: ep.kejadianIdo,
+    jenis_insiden: ep.jenisInsiden,
+    sasaran_keselamatan: ep.sasaranKeselamatan,
+    surveilance_ppi: ep.surveilancePpi,
+    rencana_pulang: ep.rencanaPulang,
+    tgl_keluar: ep.tglKeluar || null,
+    jam_acc_pulang: ep.jamAccPulang,
+    jam_keluar: ep.jamKeluar,
+    durasi_dokumen_pulang_menit: ep.durasiDokumenPulangMenit,
+    cara_keluar: ep.caraKeluar,
+    kategori_meninggal: ep.kategoriMeninggal,
+    lama_dirawat_los: ep.lamaDirawatLos,
+    alasan_rujuk: ep.alasanRujuk,
+    alasan_aps: ep.alasanAps,
+    catatan_klinis: ep.catatanKlinis,
+    updated_at: ep.updatedAt,
+  };
+}
+
+function mapQualityLog(row: Record<string, unknown>): RanapQualityLog {
+  return {
+    id: String(row.id),
+    tanggal: String(row.tanggal || ''),
+    periodeBulan: String(row.periode_bulan || ''),
+    kodeZona: String(row.kode_zona) as RanapZoneCode,
+    namaZona: String(row.nama_zona || ''),
+    episodeId: String(row.episode_id || ''),
+    noRm: String(row.no_rm || ''),
+    namaPasien: String(row.nama_pasien || ''),
+    dpjp: String(row.dpjp || ''),
+    jamVisite: String(row.jam_visite || ''),
+    visiteOleh: String(row.visite_oleh || ''),
+    statusVisite: row.status_visite === 'Tidak Patuh' ? 'Tidak Patuh' : 'Patuh',
+    observasiIdentifikasi: row.observasi_identifikasi === 'Tidak' ? 'Tidak' : 'Ya',
+    observasiJatuh: row.observasi_jatuh === 'Tidak' ? 'Tidak' : 'Ya',
+    petugasPencatat: String(row.petugas_pencatat || ''),
+    createdAt: String(row.created_at || ''),
+  };
+}
+
+function mapCensus(row: Record<string, unknown>): RanapShiftCensus {
+  return {
+    id: String(row.id),
+    tanggal: String(row.tanggal || ''),
+    periodeBulan: String(row.periode_bulan || ''),
+    periodeTriwulan: String(row.periode_triwulan || ''),
+    tahun: Number(row.tahun || new Date().getFullYear()),
+    kodeZona: String(row.kode_zona) as RanapZoneCode,
+    namaZona: String(row.nama_zona || ''),
+    sif: (row.sif as ShiftCode) || 'SIF 1',
+    petugasPj: String(row.petugas_pj || ''),
+    pasienAwal: Number(row.pasien_awal || 0),
+    pasienMasuk: Number(row.pasien_masuk || 0),
+    pindahMasuk: Number(row.pindah_masuk || 0),
+    pulangHidup: Number(row.pulang_hidup || 0),
+    pulangAps: Number(row.pulang_aps || 0),
+    dirujuk: Number(row.dirujuk || 0),
+    meninggalKurang48: Number(row.meninggal_kurang48 || 0),
+    meninggalLebih48: Number(row.meninggal_lebih48 || 0),
+    pindahKeluar: Number(row.pindah_keluar || 0),
+    pasienSisaAkhir: Number(row.pasien_sisa_akhir || 0),
+    nihilMutasi: Boolean(row.nihil_mutasi),
+    statusKonfirmasi: row.status_konfirmasi === 'Draft' ? 'Draft' : 'Terkonfirmasi',
+    catatanOperan: String(row.catatan_operan || ''),
+    timestampKonfirmasi: String(row.timestamp_konfirmasi || ''),
+  };
+}
+
+function mapSettings(row?: Record<string, unknown> | null): RanapSettings {
+  if (!row) return { ...DEFAULT_RANAP_SETTINGS };
+  return {
+    borMin: Number(row.bor_min ?? DEFAULT_RANAP_SETTINGS.borMin),
+    borMax: Number(row.bor_max ?? DEFAULT_RANAP_SETTINGS.borMax),
+    alosMin: Number(row.alos_min ?? DEFAULT_RANAP_SETTINGS.alosMin),
+    alosMax: Number(row.alos_max ?? DEFAULT_RANAP_SETTINGS.alosMax),
+    toiMin: Number(row.toi_min ?? DEFAULT_RANAP_SETTINGS.toiMin),
+    toiMax: Number(row.toi_max ?? DEFAULT_RANAP_SETTINGS.toiMax),
+    btoMinThn: Number(row.bto_min_thn ?? DEFAULT_RANAP_SETTINGS.btoMinThn),
+    btoMaxThn: Number(row.bto_max_thn ?? DEFAULT_RANAP_SETTINGS.btoMaxThn),
+    ndrMaxPermil: Number(row.ndr_max_permil ?? DEFAULT_RANAP_SETTINGS.ndrMaxPermil),
+    gdrMaxPermil: Number(row.gdr_max_permil ?? DEFAULT_RANAP_SETTINGS.gdrMaxPermil),
+    targetAsesmen24J: Number(row.target_asesmen_24j ?? DEFAULT_RANAP_SETTINGS.targetAsesmen24J),
+    targetVisite: Number(row.target_visite ?? DEFAULT_RANAP_SETTINGS.targetVisite),
+    targetJatuh: Number(row.target_jatuh ?? DEFAULT_RANAP_SETTINGS.targetJatuh),
+    targetIdentifikasi: Number(row.target_identifikasi ?? DEFAULT_RANAP_SETTINGS.targetIdentifikasi),
+    targetApsMax: Number(row.target_aps_max ?? DEFAULT_RANAP_SETTINGS.targetApsMax),
+    targetHaisMax: Number(row.target_hais_max ?? DEFAULT_RANAP_SETTINGS.targetHaisMax),
+    targetTransferMenit: Number(row.target_transfer_menit ?? DEFAULT_RANAP_SETTINGS.targetTransferMenit),
+    targetPulangMenit: Number(row.target_pulang_menit ?? DEFAULT_RANAP_SETTINGS.targetPulangMenit),
+  };
+}
+
+export async function fetchPublicRanapTvSupabase(): Promise<RanapPublicTvSummary> {
+  const sb = requireClient();
+  const { data, error } = await sb.rpc('get_public_ranap_tv_summary');
+  if (error) {
+    throw new Error(
+      error.message.includes('get_public_ranap_tv_summary')
+        ? 'Layar TV publik belum aktif di Supabase. Jalankan file supabase_seed_ranap.sql di SQL Editor Supabase.'
+        : error.message
+    );
+  }
+  const rows = (data || []) as Record<string, unknown>[];
+  const beds: RanapBed[] =
+    rows.length > 0
+      ? rows.map((r) => ({
+          id: String(r.id),
+          kodeBed: String(r.id),
+          kodeZona: String(r.kode_zona) as RanapZoneCode,
+          namaZona: String(r.nama_zona),
+          lantai: String(r.lantai),
+          peruntukan: String(r.peruntukan),
+          noKamar: String(r.no_kamar),
+          noBed: String(r.no_bed),
+          kelas: String(r.kelas) as RanapBed['kelas'],
+          statusBed: String(r.status_bed) as RanapBedStatus,
+          catatanBed: '',
+          updatedAt: String(r.updated_at || new Date().toISOString()),
+        }))
+      : buildInitialRanapBeds();
+  return buildPublicTvSummary(beds);
+}
+
+async function loadRanapBundle(): Promise<RanapBootstrapBundle> {
+  const sb = requireClient();
+  const [bedsRes, epsRes, qRes, cRes, setRes] = await Promise.all([
+    sb.from('ranap_beds').select('*').order('kode_bed', { ascending: true }),
+    sb.from('ranap_episodes').select('*').order('tgl_masuk', { ascending: false }).limit(2000),
+    sb.from('ranap_quality_logs').select('*').order('tanggal', { ascending: false }).limit(1000),
+    sb.from('ranap_shift_census').select('*').order('tanggal', { ascending: false }).limit(1000),
+    sb.from('ranap_settings').select('*').eq('id', 'DEFAULT').maybeSingle(),
+  ]);
+  if (bedsRes.error) {
+    throw new Error(
+      bedsRes.error.message.includes('ranap_beds')
+        ? 'Tabel Rawat Inap belum tersedia di Supabase. Jalankan file supabase_seed_ranap.sql di SQL Editor Supabase.'
+        : bedsRes.error.message
+    );
+  }
+  return {
+    beds: ((bedsRes.data || []) as Record<string, unknown>[]).map(mapBed),
+    episodes: ((epsRes.data || []) as Record<string, unknown>[]).map(mapEpisode),
+    qualityLogs: ((qRes.data || []) as Record<string, unknown>[]).map(mapQualityLog),
+    census: ((cRes.data || []) as Record<string, unknown>[]).map(mapCensus),
+    settings: mapSettings((setRes.data as Record<string, unknown>) || null),
+    references: structuredClone(DEFAULT_RANAP_REFERENCES),
+  };
+}
+
+export async function handleRanapSupabaseRequest<T>(
+  rawPath: string,
+  method: string,
+  body: Record<string, unknown>,
+  user: UserProfile | null
+): Promise<T | null> {
+  if (!rawPath.startsWith('/api/ranap')) return null;
+  if (!user) throw new Error('Sesi pengguna tidak valid.');
+  const sb = requireClient();
+
+  if (rawPath === '/api/ranap/bootstrap' && method === 'GET') {
+    const ranap = await loadRanapBundle();
+    return { ranap } as unknown as T;
+  }
+
+  // Update bed status (CLEANING -> READY or MAINTENANCE)
+  const bedMatch = rawPath.match(/^\/api\/ranap\/beds\/([^/]+)$/);
+  if (bedMatch && method === 'PATCH') {
+    const bedId = decodeURIComponent(bedMatch[1]);
+    const statusBed = String(body.statusBed || 'READY') as RanapBedStatus;
+    if (statusBed === 'OCCUPIED') {
+      throw new Error('Status OCCUPIED hanya berubah melalui proses Admisi pasien.');
+    }
+    const { error } = await sb
+      .from('ranap_beds')
+      .update({
+        status_bed: statusBed,
+        catatan_bed: String(body.catatanBed ?? ''),
+        active_episode_id: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', bedId);
+    if (error) throw new Error(error.message);
+    return { ranap: await loadRanapBundle(), message: 'Status tempat tidur diperbarui.' } as unknown as T;
+  }
+
+  // Admission
+  if (rawPath === '/api/ranap/episodes' && method === 'POST') {
+    const bedId = String(body.bedId || '').trim();
+    const { data: bedRow, error: bedErr } = await sb.from('ranap_beds').select('*').eq('id', bedId).single();
+    if (bedErr || !bedRow) throw new Error('Tempat tidur tujuan tidak ditemukan.');
+    if (bedRow.status_bed !== 'READY') throw new Error('Tempat tidur tidak berstatus READY.');
+
+    const nowIso = new Date().toISOString();
+    const tglMasuk = String(body.tglMasuk || getTodayWibIso()).slice(0, 10);
+    const tanggalLahir = String(body.tanggalLahir || '1985-01-01').slice(0, 10);
+    const age = computeRanapAgeGroup(tanggalLahir, tglMasuk);
+    const jamBedReady = String(body.jamBedReady || '').slice(0, 5);
+    const jamMasuk = String(body.jamMasuk || getCurrentWibTime()).slice(0, 5);
+    const id = `RNP-${tglMasuk.slice(0, 4)}-${Date.now().toString(36).slice(-5).toUpperCase()}`;
+
+    const ep: RanapEpisode = {
+      id,
+      timestampInput: nowIso,
+      periodeBulan: tglMasuk.slice(0, 7),
+      periodeTriwulan: getQuarterFromIso(tglMasuk),
+      tahun: Number(tglMasuk.slice(0, 4)),
+      sifMasuk: (body.sifMasuk as ShiftCode) || 'SIF 1',
+      petugasInput: user.namaLengkap,
+      kodeZona: String(bedRow.kode_zona) as RanapZoneCode,
+      namaZona: String(bedRow.nama_zona),
+      noKamar: String(bedRow.no_kamar),
+      noBed: String(bedRow.no_bed),
+      kelasPerawatan: String(bedRow.kelas) as RanapEpisode['kelasPerawatan'],
+      bedId,
+      statusRawat: 'DIRAWAT',
+      noRm: String(body.noRm || '').trim(),
+      namaPasien: String(body.namaPasien || '').trim(),
+      nik: String(body.nik || '').trim(),
+      jenisKelamin: body.jenisKelamin === 'Perempuan' ? 'Perempuan' : 'Laki-laki',
+      tanggalLahir,
+      usiaThn: age.usiaThn,
+      kategoriUsia: age.kategoriUsia,
+      jenisJaminan: String(body.jenisJaminan || 'BPJS Kesehatan'),
+      asalMasuk: String(body.asalMasuk || 'IGD'),
+      asalFaskes: String(body.asalFaskes || 'Datang Sendiri'),
+      jenisKunjungan: body.jenisKunjungan === 'Lama' ? 'Lama' : 'Baru',
+      statusPasien: body.statusPasien === 'Infeksius' ? 'Infeksius' : 'Non Infeksius',
+      tglMasuk,
+      jamBedReady,
+      jamMasuk,
+      durasiTransferMenit: jamBedReady ? diffMinutesWrap(jamBedReady, jamMasuk) : null,
+      dpjp: String(body.dpjp || ''),
+      spesialisasi: String(body.spesialisasi || ''),
+      kodeIcd10: String(body.kodeIcd10 || '').trim().toUpperCase(),
+      diagnosisMasuk: String(body.diagnosisMasuk || '').trim(),
+      diagnosisKeluar: '',
+      kasusTb: body.kasusTb === 'Ya' ? 'Ya' : 'Tidak',
+      identifikasiPasien: body.identifikasiPasien === 'Tidak' ? 'Tidak' : 'Ya',
+      skorRisikoJatuh: (body.skorRisikoJatuh as RanapEpisode['skorRisikoJatuh']) || 'Rendah',
+      asesmenKepSelesai: String(body.asesmenKepSelesai || ''),
+      asesmenMedisSelesai: String(body.asesmenMedisSelesai || ''),
+      statusAsesmen24J: evaluateAsesmen24JStatus(String(body.asesmenKepSelesai || ''), String(body.asesmenMedisSelesai || '')),
+      upayaCegahJatuh: body.upayaCegahJatuh === 'Tidak' ? 'Tidak' : 'Ya',
+      kejadianJatuhCacat: 'Tidak',
+      kejadianHais: 'Tidak',
+      kejadianIdo: 'Tidak',
+      jenisInsiden: 'Tidak Cedera',
+      sasaranKeselamatan: String(body.sasaranKeselamatan || 'SKP 1 · Ketepatan Identifikasi Pasien'),
+      surveilancePpi: 'Tidak Ada',
+      rencanaPulang: Boolean(body.rencanaPulang),
+      tglKeluar: '',
+      jamAccPulang: '',
+      jamKeluar: '',
+      durasiDokumenPulangMenit: null,
+      caraKeluar: '',
+      kategoriMeninggal: '',
+      lamaDirawatLos: null,
+      alasanRujuk: '',
+      alasanAps: '',
+      catatanKlinis: String(body.catatanKlinis || ''),
+      updatedAt: nowIso,
+    };
+
+    const { error: insErr } = await sb.from('ranap_episodes').insert(episodeToDb(ep));
+    if (insErr) throw new Error(insErr.message);
+
+    await sb
+      .from('ranap_beds')
+      .update({ status_bed: 'OCCUPIED', active_episode_id: ep.id, updated_at: nowIso })
+      .eq('id', bedId);
+
+    return { ranap: await loadRanapBundle(), episode: ep, message: `Admisi ${ep.namaPasien} berhasil.` } as unknown as T;
+  }
+
+  // Update episode (edit / quality)
+  const epQualityMatch = rawPath.match(/^\/api\/ranap\/episodes\/([^/]+)\/quality$/);
+  if (epQualityMatch && method === 'POST') {
+    const id = decodeURIComponent(epQualityMatch[1]);
+    const { data: epRow, error: epErr } = await sb.from('ranap_episodes').select('*').eq('id', id).single();
+    if (epErr || !epRow) throw new Error('Episode pasien tidak ditemukan.');
+    const nowIso = new Date().toISOString();
+    const asesmenKep = String(body.asesmenKepSelesai ?? epRow.asesmen_kep_selesai ?? '');
+    const asesmenMed = String(body.asesmenMedisSelesai ?? epRow.asesmen_medis_selesai ?? '');
+    const { error: updErr } = await sb
+      .from('ranap_episodes')
+      .update({
+        asesmen_kep_selesai: asesmenKep,
+        asesmen_medis_selesai: asesmenMed,
+        status_asesmen_24j: evaluateAsesmen24JStatus(asesmenKep, asesmenMed),
+        identifikasi_pasien: body.identifikasiPasien ?? epRow.identifikasi_pasien,
+        upaya_cegah_jatuh: body.upayaCegahJatuh ?? epRow.upaya_cegah_jatuh,
+        skor_risiko_jatuh: body.skorRisikoJatuh ?? epRow.skor_risiko_jatuh,
+        kejadian_jatuh_cacat: body.kejadianJatuhCacat ?? epRow.kejadian_jatuh_cacat,
+        kejadian_hais: body.kejadianHais ?? epRow.kejadian_hais,
+        kejadian_ido: body.kejadianIdo ?? epRow.kejadian_ido,
+        jenis_insiden: body.jenisInsiden ?? epRow.jenis_insiden,
+        sasaran_keselamatan: body.sasaranKeselamatan ?? epRow.sasaran_keselamatan,
+        surveilance_ppi: body.surveilancePpi ?? epRow.surveilance_ppi,
+        rencana_pulang: body.rencanaPulang !== undefined ? Boolean(body.rencanaPulang) : Boolean(epRow.rencana_pulang),
+        updated_at: nowIso,
+      })
+      .eq('id', id);
+    if (updErr) throw new Error(updErr.message);
+
+    if (body.jamVisite) {
+      const tgl = String(body.tanggalVisite || getTodayWibIso()).slice(0, 10);
+      const jamVisite = String(body.jamVisite).slice(0, 5);
+      await sb.from('ranap_quality_logs').insert({
+        id: `VSL-${Date.now().toString(36).toUpperCase()}`,
+        tanggal: tgl,
+        periode_bulan: tgl.slice(0, 7),
+        kode_zona: epRow.kode_zona,
+        nama_zona: epRow.nama_zona,
+        episode_id: id,
+        no_rm: epRow.no_rm,
+        nama_pasien: epRow.nama_pasien,
+        dpjp: epRow.dpjp,
+        jam_visite: jamVisite,
+        visite_oleh: String(body.visiteOleh || epRow.dpjp),
+        status_visite: isVisiteTimeCompliant(jamVisite) ? 'Patuh' : 'Tidak Patuh',
+        observasi_identifikasi: body.identifikasiPasien === 'Tidak' ? 'Tidak' : 'Ya',
+        observasi_jatuh: body.upayaCegahJatuh === 'Tidak' ? 'Tidak' : 'Ya',
+        petugas_pencatat: user.namaLengkap,
+      });
+    }
+    return { ranap: await loadRanapBundle(), message: 'Data mutu & visite harian tersimpan.' } as unknown as T;
+  }
+
+  // Transfer / Mutasi
+  const epTransferMatch = rawPath.match(/^\/api\/ranap\/episodes\/([^/]+)\/transfer$/);
+  if (epTransferMatch && method === 'POST') {
+    const id = decodeURIComponent(epTransferMatch[1]);
+    const targetBedId = String(body.targetBedId || '').trim();
+    const { data: epRow } = await sb.from('ranap_episodes').select('*').eq('id', id).single();
+    const { data: targetBed } = await sb.from('ranap_beds').select('*').eq('id', targetBedId).single();
+    if (!epRow || !targetBed) throw new Error('Episode atau bed tujuan tidak ditemukan.');
+    if (targetBed.status_bed !== 'READY') throw new Error('Bed tujuan tidak berstatus READY.');
+
+    const nowIso = new Date().toISOString();
+    const tglMutasi = String(body.tglMutasi || getTodayWibIso()).slice(0, 10);
+    const sameZone = epRow.kode_zona === targetBed.kode_zona;
+
+    await sb
+      .from('ranap_beds')
+      .update({ status_bed: 'CLEANING', active_episode_id: null, catatan_bed: 'Pembersihan pasca mutasi', updated_at: nowIso })
+      .eq('id', epRow.bed_id);
+
+    if (sameZone) {
+      await sb
+        .from('ranap_episodes')
+        .update({
+          bed_id: targetBed.id,
+          no_kamar: targetBed.no_kamar,
+          no_bed: targetBed.no_bed,
+          kelas_perawatan: targetBed.kelas,
+          updated_at: nowIso,
+        })
+        .eq('id', id);
+      await sb
+        .from('ranap_beds')
+        .update({ status_bed: 'OCCUPIED', active_episode_id: id, updated_at: nowIso })
+        .eq('id', targetBed.id);
+    } else {
+      const los = calculateLosDays(String(epRow.tgl_masuk), tglMutasi);
+      await sb
+        .from('ranap_episodes')
+        .update({
+          status_rawat: 'PINDAH_ZONA',
+          tgl_keluar: tglMutasi,
+          jam_keluar: String(body.jamMutasi || getCurrentWibTime()).slice(0, 5),
+          cara_keluar: 'Pindah Zona / Ruang Intensif',
+          lama_dirawat_los: los,
+          rencana_pulang: false,
+          updated_at: nowIso,
+        })
+        .eq('id', id);
+
+      const newId = `RNP-${tglMutasi.slice(0, 4)}-${Date.now().toString(36).slice(-5).toUpperCase()}`;
+      const newEp: RanapEpisode = {
+        ...mapEpisode(epRow as Record<string, unknown>),
+        id: newId,
+        timestampInput: nowIso,
+        periodeBulan: tglMutasi.slice(0, 7),
+        periodeTriwulan: getQuarterFromIso(tglMutasi),
+        tahun: Number(tglMutasi.slice(0, 4)),
+        sifMasuk: (body.sifMasuk as ShiftCode) || 'SIF 1',
+        kodeZona: String(targetBed.kode_zona) as RanapZoneCode,
+        namaZona: String(targetBed.nama_zona),
+        noKamar: String(targetBed.no_kamar),
+        noBed: String(targetBed.no_bed),
+        kelasPerawatan: String(targetBed.kelas) as RanapEpisode['kelasPerawatan'],
+        bedId: String(targetBed.id),
+        statusRawat: 'DIRAWAT',
+        asalMasuk: 'Pindah Zona',
+        tglMasuk: tglMutasi,
+        jamMasuk: String(body.jamMutasi || getCurrentWibTime()).slice(0, 5),
+        tglKeluar: '',
+        jamAccPulang: '',
+        jamKeluar: '',
+        durasiDokumenPulangMenit: null,
+        caraKeluar: '',
+        kategoriMeninggal: '',
+        lamaDirawatLos: null,
+        rencanaPulang: false,
+        catatanKlinis: String(body.catatanKlinis || `Mutasi dari ${epRow.nama_zona}`),
+        updatedAt: nowIso,
+      };
+      await sb.from('ranap_episodes').insert(episodeToDb(newEp));
+      await sb
+        .from('ranap_beds')
+        .update({ status_bed: 'OCCUPIED', active_episode_id: newId, updated_at: nowIso })
+        .eq('id', targetBed.id);
+    }
+    return { ranap: await loadRanapBundle(), message: sameZone ? 'Mutasi kamar berhasil.' : 'Pindah zona berhasil.' } as unknown as T;
+  }
+
+  // Discharge / Pulang
+  const epDischargeMatch = rawPath.match(/^\/api\/ranap\/episodes\/([^/]+)\/discharge$/);
+  if (epDischargeMatch && method === 'POST') {
+    const id = decodeURIComponent(epDischargeMatch[1]);
+    const { data: epRow } = await sb.from('ranap_episodes').select('*').eq('id', id).single();
+    if (!epRow) throw new Error('Episode pasien tidak ditemukan.');
+    const nowIso = new Date().toISOString();
+    const tglKeluar = String(body.tglKeluar || getTodayWibIso()).slice(0, 10);
+    const jamAccPulang = String(body.jamAccPulang || '').slice(0, 5);
+    const jamKeluar = String(body.jamKeluar || getCurrentWibTime()).slice(0, 5);
+    const caraKeluar = String(body.caraKeluar || 'Pulang Sembuh / Perbaikan');
+    const isMeninggal = caraKeluar.toLowerCase().includes('meninggal');
+    const isDirujuk = caraKeluar.toLowerCase().includes('dirujuk');
+    const isPindah = caraKeluar.toLowerCase().includes('pindah');
+    const statusRawat: RanapEpisode['statusRawat'] = isMeninggal
+      ? 'MENINGGAL'
+      : isDirujuk
+        ? 'DIRUJUK'
+        : isPindah
+          ? 'PINDAH_ZONA'
+          : 'PULANG';
+    const kategoriMeninggal = caraKeluar.includes('< 48') ? '< 48 Jam' : caraKeluar.includes('>= 48') ? '>= 48 Jam' : '';
+
+    await sb
+      .from('ranap_episodes')
+      .update({
+        status_rawat: statusRawat,
+        tgl_keluar: tglKeluar,
+        jam_acc_pulang: jamAccPulang,
+        jam_keluar: jamKeluar,
+        durasi_dokumen_pulang_menit: jamAccPulang ? diffMinutesWrap(jamAccPulang, jamKeluar) : null,
+        cara_keluar: caraKeluar,
+        kategori_meninggal: kategoriMeninggal,
+        lama_dirawat_los: calculateLosDays(String(epRow.tgl_masuk), tglKeluar),
+        diagnosis_keluar: String(body.diagnosisKeluar || epRow.diagnosis_masuk || ''),
+        alasan_rujuk: String(body.alasanRujuk || ''),
+        alasan_aps: String(body.alasanAps || ''),
+        rencana_pulang: false,
+        updated_at: nowIso,
+      })
+      .eq('id', id);
+
+    await sb
+      .from('ranap_beds')
+      .update({ status_bed: 'CLEANING', active_episode_id: null, catatan_bed: 'Pembersihan pasca pasien pulang', updated_at: nowIso })
+      .eq('id', epRow.bed_id);
+
+    return { ranap: await loadRanapBundle(), message: 'Proses pulang pasien selesai. Bed dialihkan ke CLEANING.' } as unknown as T;
+  }
+
+  // Edit / Delete episode
+  const epIdMatch = rawPath.match(/^\/api\/ranap\/episodes\/([^/]+)$/);
+  if (epIdMatch && method === 'PUT') {
+    const id = decodeURIComponent(epIdMatch[1]);
+    const nowIso = new Date().toISOString();
+    const { data: epRow } = await sb.from('ranap_episodes').select('*').eq('id', id).single();
+    if (!epRow) throw new Error('Episode pasien tidak ditemukan.');
+    const tglLahir = String(body.tanggalLahir || epRow.tanggal_lahir).slice(0, 10);
+    const age = computeRanapAgeGroup(tglLahir, String(epRow.tgl_masuk));
+    const { error } = await sb
+      .from('ranap_episodes')
+      .update({
+        no_rm: String(body.noRm ?? epRow.no_rm),
+        nama_pasien: String(body.namaPasien ?? epRow.nama_pasien),
+        nik: String(body.nik ?? epRow.nik),
+        jenis_kelamin: body.jenisKelamin ?? epRow.jenis_kelamin,
+        tanggal_lahir: tglLahir,
+        usia_thn: age.usiaThn,
+        kategori_usia: age.kategoriUsia,
+        jenis_jaminan: String(body.jenisJaminan ?? epRow.jenis_jaminan),
+        asal_masuk: String(body.asalMasuk ?? epRow.asal_masuk),
+        asal_faskes: String(body.asalFaskes ?? epRow.asal_faskes),
+        dpjp: String(body.dpjp ?? epRow.dpjp),
+        kode_icd10: String(body.kodeIcd10 ?? epRow.kode_icd10).toUpperCase(),
+        diagnosis_masuk: String(body.diagnosisMasuk ?? epRow.diagnosis_masuk),
+        status_pasien: String(body.statusPasien ?? epRow.status_pasien),
+        kasus_tb: String(body.kasusTb ?? epRow.kasus_tb),
+        catatan_klinis: String(body.catatanKlinis ?? epRow.catatan_klinis),
+        rencana_pulang: body.rencanaPulang !== undefined ? Boolean(body.rencanaPulang) : Boolean(epRow.rencana_pulang),
+        updated_at: nowIso,
+      })
+      .eq('id', id);
+    if (error) throw new Error(error.message);
+    return { ranap: await loadRanapBundle(), message: 'Data episode diperbarui.' } as unknown as T;
+  }
+
+  if (epIdMatch && method === 'DELETE') {
+    const id = decodeURIComponent(epIdMatch[1]);
+    const { data: epRow } = await sb.from('ranap_episodes').select('*').eq('id', id).maybeSingle();
+    if (!epRow) throw new Error('Episode pasien tidak ditemukan.');
+    if (epRow.status_rawat === 'DIRAWAT') {
+      await sb
+        .from('ranap_beds')
+        .update({ status_bed: 'READY', active_episode_id: null, updated_at: new Date().toISOString() })
+        .eq('id', epRow.bed_id);
+    }
+    const { error } = await sb.from('ranap_episodes').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+    return { ranap: await loadRanapBundle(), message: 'Episode dihapus.' } as unknown as T;
+  }
+
+  // Shift Census confirm
+  if (rawPath === '/api/ranap/census' && method === 'POST') {
+    const tanggal = String(body.tanggal || getTodayWibIso()).slice(0, 10);
+    const kodeZona = String(body.kodeZona || 'Z01') as RanapZoneCode;
+    const sif = (body.sif as ShiftCode) || 'SIF 1';
+    const id = `SNS-${tanggal}-${kodeZona}-${sif.replace(/\s+/g, '')}`;
+    const { error } = await sb.from('ranap_shift_census').upsert({
+      id,
+      tanggal,
+      periode_bulan: tanggal.slice(0, 7),
+      periode_triwulan: getQuarterFromIso(tanggal),
+      tahun: Number(tanggal.slice(0, 4)),
+      kode_zona: kodeZona,
+      nama_zona: RANAP_ZONE_MAP[kodeZona].nama,
+      sif,
+      petugas_pj: String(body.petugasPj || user.namaLengkap),
+      pasien_awal: Number(body.pasienAwal || 0),
+      pasien_masuk: Number(body.pasienMasuk || 0),
+      pindah_masuk: Number(body.pindahMasuk || 0),
+      pulang_hidup: Number(body.pulangHidup || 0),
+      pulang_aps: Number(body.pulangAps || 0),
+      dirujuk: Number(body.dirujuk || 0),
+      meninggal_kurang48: Number(body.meninggalKurang48 || 0),
+      meninggal_lebih48: Number(body.meninggalLebih48 || 0),
+      pindah_keluar: Number(body.pindahKeluar || 0),
+      pasien_sisa_akhir: Number(body.pasienSisaAkhir || 0),
+      nihil_mutasi: Boolean(body.nihilMutasi),
+      status_konfirmasi: 'Terkonfirmasi',
+      catatan_operan: String(body.catatanOperan || ''),
+      timestamp_konfirmasi: new Date().toISOString(),
+    });
+    if (error) throw new Error(error.message);
+    return { ranap: await loadRanapBundle(), message: 'Sensus shift berhasil dikonfirmasi.' } as unknown as T;
+  }
+
+  // Settings
+  if (rawPath === '/api/ranap/settings' && method === 'PUT') {
+    const { error } = await sb.from('ranap_settings').upsert({
+      id: 'DEFAULT',
+      bor_min: Number(body.borMin ?? 60),
+      bor_max: Number(body.borMax ?? 85),
+      alos_min: Number(body.alosMin ?? 3),
+      alos_max: Number(body.alosMax ?? 9),
+      toi_min: Number(body.toiMin ?? 1),
+      toi_max: Number(body.toiMax ?? 3),
+      bto_min_thn: Number(body.btoMinThn ?? 40),
+      bto_max_thn: Number(body.btoMaxThn ?? 50),
+      ndr_max_permil: Number(body.ndrMaxPermil ?? 25),
+      gdr_max_permil: Number(body.gdrMaxPermil ?? 45),
+      target_asesmen_24j: Number(body.targetAsesmen24J ?? 100),
+      target_visite: Number(body.targetVisite ?? 80),
+      target_jatuh: Number(body.targetJatuh ?? 100),
+      target_identifikasi: Number(body.targetIdentifikasi ?? 100),
+      target_aps_max: Number(body.targetApsMax ?? 5),
+      target_hais_max: Number(body.targetHaisMax ?? 1.5),
+      target_transfer_menit: Number(body.targetTransferMenit ?? 60),
+      target_pulang_menit: Number(body.targetPulangMenit ?? 120),
+      updated_at: new Date().toISOString(),
+    });
+    if (error) throw new Error(error.message);
+    return { ranap: await loadRanapBundle(), message: 'Pengaturan target mutu Rawat Inap disimpan.' } as unknown as T;
+  }
+
+  return null;
+}
