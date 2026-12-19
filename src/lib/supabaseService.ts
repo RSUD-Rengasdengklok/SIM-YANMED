@@ -37,6 +37,7 @@ import {
   normalizeIsoDate,
 } from '../shared/dateUtils';
 import { computeAnalytics } from '../shared/analytics';
+import { buildDuplicateKey, MAX_SIMRS_IMPORT_ROWS } from '../shared/simrsImport';
 
 let cachedProfile: UserProfile | null = null;
 let cachedPermissions: RolePermissionsMap = structuredClone(DEFAULT_ROLE_PERMISSIONS);
@@ -613,6 +614,154 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     return { record: saved } as unknown as T;
   }
 
+  if (rawPath === '/api/records/bulk' && method === 'POST') {
+    const rawItems = Array.isArray(body.records) ? (body.records as Record<string, unknown>[]) : [];
+    const skipDuplicates = body.skipDuplicates !== false;
+    const sourceLabel = String(body.sourceLabel || 'Impor SIMRS').trim().slice(0, 80);
+    if (rawItems.length === 0) throw new Error('Tidak ada baris data yang dipilih untuk disimpan.');
+    if (rawItems.length > MAX_SIMRS_IMPORT_ROWS) {
+      throw new Error(`Maksimal ${MAX_SIMRS_IMPORT_ROWS} baris per gelombang impor.`);
+    }
+
+    const existingKeys = new Set<string>(
+      cachedRecords.map((r) => buildDuplicateKey(r.unitCode, r.tanggalMasuk, r.noRm, r.jenisPemeriksaan))
+    );
+    const toInsert: ServiceRecord[] = [];
+    let skippedCount = 0;
+
+    for (const item of rawItems) {
+      const requestedUnit = String(item.unitCode || (user.unitCode === 'ALL' ? 'RAD' : user.unitCode)) as UnitCode;
+      if (!(requestedUnit in UNIT_MAP)) {
+        skippedCount++;
+        continue;
+      }
+      if (!isAll && requestedUnit !== user.unitCode) {
+        throw new Error('Anda hanya dapat mengimpor data ke unit tugas Anda.');
+      }
+      const noRm = String(item.noRm || '').trim();
+      const namaPasien = String(item.namaPasien || '').trim();
+      const jenisPemeriksaan = String(item.jenisPemeriksaan || '').trim();
+      if (!noRm || !namaPasien || !jenisPemeriksaan) {
+        skippedCount++;
+        continue;
+      }
+      const tanggalMasuk = normalizeIsoDate(String(item.tanggalMasuk || new Date().toISOString().slice(0, 10)));
+      const dupKey = buildDuplicateKey(requestedUnit, tanggalMasuk, noRm, jenisPemeriksaan);
+      if (skipDuplicates && existingKeys.has(dupKey)) {
+        skippedCount++;
+        continue;
+      }
+      existingKeys.add(dupKey);
+
+      const tanggalLahir = normalizeIsoDate(String(item.tanggalLahir || '1985-01-15'));
+      const [yStr, mStr] = tanggalMasuk.split('-');
+      const age = calculateAge(tanggalLahir, tanggalMasuk);
+      const isThorax =
+        requestedUnit === 'RAD' &&
+        (item.isThorax === true || jenisPemeriksaan.toLowerCase().includes('thorax'));
+      const statusFilm: ServiceRecord['statusFilm'] =
+        item.statusFilm === 'Baik' || item.statusFilm === 'Reject' ? item.statusFilm : 'Tanpa Film (Digital)';
+      const waktuDaftar = String(item.waktuDaftar || '08:00').slice(0, 5);
+      const waktuFotoSelesai = String(item.waktuFotoSelesai || waktuDaftar).slice(0, 5);
+      const waktuEkspertise = String(item.waktuEkspertise || '').slice(0, 5);
+      const slaMax =
+        requestedUnit === 'RAD'
+          ? cachedTargets.thoraxMaxMinutes
+          : cachedTargets.byUnit[requestedUnit]?.slaMaxMinutes ?? UNIT_MAP[requestedUnit].slaMaxMinutes;
+      const durasiMenit = calculateWaitDuration(waktuDaftar, waktuEkspertise);
+      const statusWaktuTunggu = evaluateWaitStatus(requestedUnit, isThorax, waktuEkspertise, durasiMenit, slaMax);
+
+      toInsert.push({
+        id: `${nextRecordId(requestedUnit, tanggalMasuk)}${toInsert.length.toString(36).slice(-2).toUpperCase()}`,
+        unitCode: requestedUnit,
+        timestampInput: formatIndoDateTime(new Date().toISOString()),
+        tanggalMasuk,
+        periodeBulan: `${yStr}-${mStr}`,
+        periodeTriwulan: getQuarter(parseInt(mStr, 10) || 1),
+        tahun: parseInt(yStr, 10) || new Date().getFullYear(),
+        sif: (item.sif as ServiceRecord['sif']) || detectActiveShift(),
+        petugas: String(item.petugas || user.namaLengkap),
+        dpjp: String(item.dpjp || '-'),
+        noRm,
+        namaPasien,
+        asalPasien: String(item.asalPasien || 'IGD'),
+        jenisKelamin: item.jenisKelamin === 'Perempuan' ? 'Perempuan' : 'Laki-laki',
+        tanggalLahir,
+        usiaThn: age.thn,
+        usiaBln: age.bln,
+        usiaHari: age.hari,
+        kategoriUsia: age.kategori,
+        jenisJaminan: String(item.jenisJaminan || 'BPJS Kesehatan'),
+        modalitas: String(item.modalitas || UNIT_MAP[requestedUnit].defaultLocations[0] || '-'),
+        jenisPemeriksaan,
+        prioritas: (item.prioritas as ServiceRecord['prioritas']) || 'Normal',
+        isThorax,
+        jumlahEkspose: Math.max(1, Number(item.jumlahEkspose || 1)),
+        dosisMgy: Math.max(0, Number(item.dosisMgy || 0)),
+        statusFilm,
+        ukuranFilm: statusFilm === 'Tanpa Film (Digital)' ? 'Tidak Cetak' : String(item.ukuranFilm || '11 x 14'),
+        jmlFilmTerpakai: statusFilm === 'Tanpa Film (Digital)' ? 0 : Math.max(1, Number(item.jmlFilmTerpakai || 1)),
+        jmlFilmDitolak: statusFilm === 'Reject' ? Math.max(1, Number(item.jmlFilmDitolak || 1)) : 0,
+        alasanReject: statusFilm === 'Reject' ? String(item.alasanReject || 'Posisi') : '',
+        waktuDaftar,
+        waktuFotoSelesai,
+        waktuEkspertise,
+        durasiMenit,
+        statusWaktuTunggu,
+        catatanKlinis: String(item.catatanKlinis || ''),
+        nilaiTambahan: String(item.nilaiTambahan || ''),
+        updatedBy: user.namaLengkap,
+      });
+    }
+
+    const inserted: ServiceRecord[] = [];
+    const chunkSize = 50;
+    for (let i = 0; i < toInsert.length; i += chunkSize) {
+      const chunk = toInsert.slice(i, i + chunkSize).map((r) => recordToDbRow(r, user.id));
+      const { data, error } = await sb.from('service_records').insert(chunk).select();
+      if (error) throw new Error(error.message);
+      const mapped = ((data || []) as Record<string, unknown>[]).map(mapDbRecord);
+      inserted.push(...mapped);
+    }
+
+    if (inserted.length > 0) {
+      const insertedIds = new Set(inserted.map((r) => r.id));
+      cachedRecords = [...inserted, ...cachedRecords.filter((r) => !insertedIds.has(r.id))];
+      const targetUnitSummary: UnitCode | 'ALL' = inserted[0].unitCode;
+      await sb.from('audit_logs').insert({
+        action: 'INSERT',
+        entity: 'service_records',
+        entity_id: `BULK-${Date.now().toString(36).toUpperCase()}`,
+        unit_code: targetUnitSummary,
+        actor_id: user.id,
+        actor_username: user.username,
+        actor_name: user.namaLengkap,
+        actor_role: user.role,
+        summary: `Impor massal SIMRS (${sourceLabel}): ${inserted.length} data disimpan, ${skippedCount} dilewati`,
+        new_data: { sourceLabel, insertedCount: inserted.length, skippedCount },
+      });
+      const criticalCount = inserted.filter((r) => r.prioritas === 'Kritis').length;
+      await pushNotificationDb(
+        `Impor SIMRS Selesai (${inserted.length} Data)`,
+        `${user.namaLengkap} mengimpor ${inserted.length} transaksi dari ${sourceLabel}${skippedCount > 0 ? `, ${skippedCount} duplikat dilewati` : ''}.`,
+        criticalCount > 0 ? 'warning' : 'success',
+        'ekspertise',
+        targetUnitSummary,
+        user.namaLengkap
+      );
+    }
+
+    return {
+      inserted,
+      insertedCount: inserted.length,
+      skippedCount,
+      message:
+        inserted.length > 0
+          ? `${inserted.length} data berhasil disimpan${skippedCount > 0 ? `, ${skippedCount} duplikat/tidak lengkap dilewati` : ''}.`
+          : `Tidak ada data baru yang disimpan (${skippedCount} duplikat/tidak lengkap dilewati).`,
+    } as unknown as T;
+  }
+
   const verifyMatch = rawPath.match(/^\/api\/records\/([^/]+)\/verify$/);
   if (verifyMatch && method === 'PATCH') {
     const id = decodeURIComponent(verifyMatch[1]);
@@ -1012,6 +1161,34 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
       noteText: body.noteText,
       catalogNames: (examRows || []).map((e) => `${e.nama} [${(e.atribut as Record<string, unknown>)?.modalitas || ''}]`),
       doctors: (docRows || []).map((d) => String(d.nama)),
+    });
+  }
+
+  if (rawPath === '/api/ai/map-simrs-columns' && method === 'POST') {
+    return callEdgeFunction<T>('ai-assistant', {
+      action: 'map-simrs-columns',
+      unitCode: String(body.unitCode || 'RAD'),
+      headers: body.headers,
+      sampleRows: body.sampleRows,
+    });
+  }
+
+  if (rawPath === '/api/ai/parse-simrs-batch' && method === 'POST') {
+    const unitCode = String(body.unitCode || 'RAD');
+    const [examRes, docRes, modRes] = await Promise.all([
+      sb.from('master_data').select('nama').eq('kategori', 'PEMERIKSAAN').eq('unit_code', unitCode),
+      sb.from('master_data').select('nama').eq('kategori', 'DOKTER'),
+      sb.from('master_data').select('nama').eq('kategori', 'MODALITAS').eq('unit_code', unitCode),
+    ]);
+    return callEdgeFunction<T>('ai-assistant', {
+      action: 'parse-simrs-batch',
+      unitCode,
+      textContent: body.textContent,
+      mediaBase64: body.mediaBase64,
+      mediaMimeType: body.mediaMimeType,
+      catalogNames: (examRes.data || []).map((e) => String(e.nama)),
+      doctors: (docRes.data || []).map((d) => String(d.nama)),
+      locations: (modRes.data || []).map((m) => String(m.nama)),
     });
   }
 

@@ -26,6 +26,7 @@ interface RecordModalProps {
   editRecord?: ServiceRecord | null;
   fromReferral?: CrossUnitReferral | null;
   initialOpenAi?: boolean;
+  onOpenSimrsImport?: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -40,6 +41,7 @@ export function RecordModal({
   editRecord,
   fromReferral,
   initialOpenAi = false,
+  onOpenSimrsImport,
   onToast,
 }: RecordModalProps) {
   const [unitCode, setUnitCode] = useState<UnitCode>(defaultUnit);
@@ -327,6 +329,18 @@ export function RecordModal({
               <Sparkles className="w-3.5 h-3.5" />
               <span>Input AI</span>
             </button>
+            {!editRecord && onOpenSimrsImport && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSimrsImport();
+                }}
+                className="hidden sm:inline-flex px-3 py-1.5 text-xs font-semibold rounded-xl items-center gap-1.5 border border-[#DCE5DF] dark:border-[#243B31] text-[#0F1E17] dark:text-white hover:border-[#15803D] hover:text-[#15803D] dark:hover:text-[#34D399] transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Impor SIMRS
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}

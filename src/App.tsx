@@ -23,6 +23,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Sun,
   Trash2,
 } from 'lucide-react';
@@ -59,6 +60,7 @@ import { MasterDataView } from './components/MasterDataView';
 import { AuditLogView } from './components/AuditLogView';
 import { UsersRbacView } from './components/UsersRbacView';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
+import { SimrsImportModal } from './components/SimrsImportModal';
 
 type NavTab =
   | 'ringkasan'
@@ -135,6 +137,7 @@ export default function App() {
   const [verifyingRecord, setVerifyingRecord] = useState<ServiceRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ServiceRecord | null>(null);
   const [changePassOpen, setChangePassOpen] = useState(false);
+  const [simrsImportOpen, setSimrsImportOpen] = useState(false);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
@@ -329,6 +332,17 @@ export default function App() {
             const rec = msg.payload as ServiceRecord;
             setRecords((prev) => (prev.some((p) => p.id === rec.id) ? prev : [rec, ...prev]));
             refreshAnalytics(unitScope, filter);
+          } else if (msg.event === 'records:bulk_created') {
+            const payload = msg.payload as { records?: ServiceRecord[] };
+            const batch = Array.isArray(payload.records) ? payload.records : [];
+            if (batch.length > 0) {
+              setRecords((prev) => {
+                const existingIds = new Set(prev.map((p) => p.id));
+                const fresh = batch.filter((b) => !existingIds.has(b.id));
+                return fresh.length > 0 ? [...fresh, ...prev] : prev;
+              });
+              refreshAnalytics(unitScope, filter);
+            }
           } else if (msg.event === 'record:updated') {
             const rec = msg.payload as ServiceRecord;
             setRecords((prev) => prev.map((p) => (p.id === rec.id ? rec : p)));
@@ -935,6 +949,17 @@ export default function App() {
                       placeholder="Filter nama / RM / tindakan..."
                       className="px-3.5 py-2 rounded-2xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-xs text-[#0F1E17] dark:text-white xl:hidden"
                     />
+
+                    {can('input_data') && (
+                      <button
+                        type="button"
+                        onClick={() => setSimrsImportOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#E8F5EC] dark:bg-[#163125] hover:bg-[#D5ECDC] dark:hover:bg-[#1E4432] border border-[#C6E4D0] dark:border-[#244A39] text-[#064E3B] dark:text-[#34D399] text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        Impor SIMRS (AI)
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1154,6 +1179,29 @@ export default function App() {
         editRecord={editingRecord}
         fromReferral={referralForRecord}
         initialOpenAi={recordModalAi}
+        onOpenSimrsImport={() => setSimrsImportOpen(true)}
+        onToast={pushToast}
+      />
+
+      <SimrsImportModal
+        open={simrsImportOpen}
+        onClose={() => setSimrsImportOpen(false)}
+        master={master}
+        existingRecords={records}
+        defaultUnit={modalDefaultUnit}
+        canChooseUnit={can('akses_lintas_unit')}
+        defaultStaffName={user.namaLengkap}
+        onImported={(res) => {
+          if (res.inserted.length > 0) {
+            setRecords((prev) => {
+              const existingIds = new Set(prev.map((p) => p.id));
+              const fresh = res.inserted.filter((r) => !existingIds.has(r.id));
+              return [...fresh, ...prev];
+            });
+            refreshAnalytics(unitScope, filter);
+          }
+          pushToast(res.message, res.insertedCount > 0 ? 'success' : 'info');
+        }}
         onToast={pushToast}
       />
 

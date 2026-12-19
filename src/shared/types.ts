@@ -363,3 +363,91 @@ export interface AiAnomalyResult {
   }>;
   generatedAt: string;
 }
+
+export type SimrsImportSourceType = 'excel' | 'text' | 'media';
+
+export type SimrsImportFieldKey =
+  | 'ignore'
+  | 'noRm'
+  | 'namaPasien'
+  | 'tanggalMasuk'
+  | 'tanggalLahir'
+  | 'usiaThn'
+  | 'jenisKelamin'
+  | 'asalPasien'
+  | 'jenisJaminan'
+  | 'dpjp'
+  | 'petugas'
+  | 'modalitas'
+  | 'jenisPemeriksaan'
+  | 'prioritas'
+  | 'sif'
+  | 'waktuDaftar'
+  | 'waktuFotoSelesai'
+  | 'waktuEkspertise'
+  | 'statusFilm'
+  | 'ukuranFilm'
+  | 'jmlFilmTerpakai'
+  | 'jmlFilmDitolak'
+  | 'alasanReject'
+  | 'jumlahEkspose'
+  | 'dosisMgy'
+  | 'catatanKlinis'
+  | 'nilaiTambahan';
+
+export interface SimrsColumnMappingItem {
+  sourceColumn: string;
+  targetField: SimrsImportFieldKey;
+  confidence?: 'high' | 'medium' | 'low';
+  sampleValue?: string;
+}
+
+export interface SimrsDraftRowInput {
+  unitCode: UnitCode;
+  tanggalMasuk: string;
+  sif?: ShiftCode;
+  petugas?: string;
+  dpjp?: string;
+  noRm: string;
+  namaPasien: string;
+  asalPasien?: string;
+  jenisKelamin?: 'Laki-laki' | 'Perempuan';
+  tanggalLahir?: string;
+  jenisJaminan?: string;
+  modalitas?: string;
+  jenisPemeriksaan: string;
+  prioritas?: PriorityLevel;
+  isThorax?: boolean;
+  jumlahEkspose?: number;
+  dosisMgy?: number;
+  statusFilm?: ServiceRecord['statusFilm'];
+  ukuranFilm?: string;
+  jmlFilmTerpakai?: number;
+  jmlFilmDitolak?: number;
+  alasanReject?: string;
+  waktuDaftar?: string;
+  waktuFotoSelesai?: string;
+  waktuEkspertise?: string;
+  catatanKlinis?: string;
+  nilaiTambahan?: string;
+}
+
+export type SimrsDraftStatus = 'baru' | 'duplikat' | 'perlu_cek';
+
+export interface SimrsImportDraftRow {
+  rowId: string;
+  selected: boolean;
+  status: SimrsDraftStatus;
+  issues: string[];
+  duplicateOfId?: string;
+  duplicateReason?: string;
+  data: SimrsDraftRowInput;
+}
+
+export interface SimrsBulkImportResult {
+  inserted: ServiceRecord[];
+  insertedCount: number;
+  skippedCount: number;
+  message: string;
+}
+
