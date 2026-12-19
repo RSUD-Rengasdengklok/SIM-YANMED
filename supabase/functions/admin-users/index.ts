@@ -47,6 +47,7 @@ const ALL_UNIT_ACCOUNTS: UnitAccountPreset[] = [
   { username: 'koord_syahrir', namaLengkap: 'Koordinator Zona Sutan Syahrir', jabatan: 'Koordinator Zona Sutan Syahrir (Lt. 5 · Anak)', role: 'STAF_UNIT', unitCode: 'RI', ranapZone: 'Z03' },
   { username: 'koord_soekarno', namaLengkap: 'Koordinator Zona Soekarno', jabatan: 'Koordinator Zona Soekarno (Lt. 6 · VVIP/VIP/Kelas 1)', role: 'STAF_UNIT', unitCode: 'RI', ranapZone: 'Z04' },
   { username: 'koord_hatta', namaLengkap: 'Koordinator Zona M. Hatta', jabatan: 'Koordinator Zona M. Hatta (Lt. 5 · Dewasa Perempuan)', role: 'STAF_UNIT', unitCode: 'RI', ranapZone: 'Z05' },
+  { username: 'bidan_ponek', namaLengkap: 'Bd. Dewi Lestari, S.Tr.Keb', jabatan: 'Bidan Koordinator PONEK', role: 'STAF_UNIT', unitCode: 'VK' },
 ];
 
 function sanitizeUsername(raw: string): string {

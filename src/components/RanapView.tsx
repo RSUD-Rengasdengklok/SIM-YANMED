@@ -427,7 +427,7 @@ export function RanapView({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-[#E8F5EC] dark:bg-[#163125] hover:bg-[#D5ECDC] text-[#064E3B] dark:text-[#34D399] border border-[#C6E4D0] dark:border-[#244A39] text-xs font-bold cursor-pointer whitespace-nowrap"
           >
             <Tv className="w-3.5 h-3.5" />
-            Layar TV Bed
+            Layar TV
           </button>
           {canWriteAny && (
             <button

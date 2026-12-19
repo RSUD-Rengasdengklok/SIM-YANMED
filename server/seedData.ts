@@ -3,6 +3,9 @@ import {
   AuditLogItem,
   BdrsBootstrapBundle,
   CrossUnitReferral,
+  IgdBed,
+  IgdPatient,
+  IgdStaff,
   MasterDataBundle,
   NotificationItem,
   QualityTargets,
@@ -17,6 +20,11 @@ import {
   UnitCode,
   UserProfile,
 } from '../src/shared/types.ts';
+import {
+  createDefaultIgdStaff,
+  createInitialIgdPatients,
+  DEFAULT_IGD_BEDS,
+} from '../src/shared/igd.ts';
 import {
   buildInitialRanapBeds,
   calculateLosDays,
@@ -65,6 +73,12 @@ export interface StoredUser extends UserProfile {
   passwordSalt: string;
 }
 
+export interface IgdStateBundle {
+  beds: IgdBed[];
+  staff: IgdStaff[];
+  patients: IgdPatient[];
+}
+
 export interface PersistedState {
   users: StoredUser[];
   rolePermissions: RolePermissionsMap;
@@ -77,6 +91,15 @@ export interface PersistedState {
   reportLogs: ReportLogItem[];
   bdrs?: BdrsBootstrapBundle;
   ranap?: RanapBootstrapBundle;
+  igd?: IgdStateBundle;
+}
+
+export function createInitialIgdSeed(): IgdStateBundle {
+  return {
+    beds: DEFAULT_IGD_BEDS.map((b) => ({ ...b })),
+    staff: createDefaultIgdStaff(),
+    patients: createInitialIgdPatients(),
+  };
 }
 
 export function createInitialRanapSeed(): RanapBootstrapBundle {
@@ -600,6 +623,7 @@ export function createInitialSeedState(): PersistedState {
     makeUser('USR-021', 'koord_syahrir', 'Koordinator Zona Sutan Syahrir', 'Koordinator Zona Sutan Syahrir (Lt. 5 · Anak)', 'STAF_UNIT', 'RI', 'ranap2026', 'Z03'),
     makeUser('USR-022', 'koord_soekarno', 'Koordinator Zona Soekarno', 'Koordinator Zona Soekarno (Lt. 6 · VVIP/VIP/Kelas 1)', 'STAF_UNIT', 'RI', 'ranap2026', 'Z04'),
     makeUser('USR-023', 'koord_hatta', 'Koordinator Zona M. Hatta', 'Koordinator Zona M. Hatta (Lt. 5 · Dewasa Perempuan)', 'STAF_UNIT', 'RI', 'ranap2026', 'Z05'),
+    makeUser('USR-024', 'bidan_ponek', 'Bd. Dewi Lestari, S.Tr.Keb', 'Bidan Koordinator PONEK', 'STAF_UNIT', 'VK', 'vk2026', null),
   ];
 
   const master: MasterDataBundle = {
@@ -972,5 +996,6 @@ export function createInitialSeedState(): PersistedState {
     reportLogs,
     bdrs: createInitialBdrsSeed(),
     ranap: createInitialRanapSeed(),
+    igd: createInitialIgdSeed(),
   };
 }

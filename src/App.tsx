@@ -26,6 +26,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Siren,
   Sparkles,
   Sun,
   Trash2,
@@ -49,6 +50,7 @@ import {
 } from './shared/types';
 import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from './shared/unitsData';
 import { RANAP_ZONE_MAP } from './shared/ranap';
+import { canAccessIgdModule } from './shared/igd';
 import { detectActiveShift, formatDmy, formatPct } from './shared/dateUtils';
 import { apiFetch, buildFilterQuery, getAuthToken, setAuthToken } from './lib/api';
 import { isSupabaseEnabled, supabase } from './lib/supabase';
@@ -69,11 +71,13 @@ import { EditProfileModal } from './components/EditProfileModal';
 import { SimrsImportModal } from './components/SimrsImportModal';
 import { BdrsView } from './components/BdrsView';
 import { RanapView } from './components/RanapView';
-import { RanapTvDisplay } from './components/RanapTvDisplay';
+import { IgdView } from './components/IgdView';
+import { TvSlideTab, UnifiedTvDisplay } from './components/UnifiedTvDisplay';
 
 type NavTab =
   | 'ringkasan'
   | 'operasional'
+  | 'igd'
   | 'ranap'
   | 'bdrs'
   | 'integrasi'
@@ -128,7 +132,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('ringkasan');
   const [bdrsRefreshTick, setBdrsRefreshTick] = useState(0);
   const [ranapRefreshTick, setRanapRefreshTick] = useState(0);
-  const [tvDisplayOpen, setTvDisplayOpen] = useState(false);
+  const [igdRefreshTick, setIgdRefreshTick] = useState(0);
+  const [tvState, setTvState] = useState<{ open: boolean; defaultTab: TvSlideTab }>({
+    open: false,
+    defaultTab: 'ranap',
+  });
   const [unitScope, setUnitScope] = useState<UnitCode | 'ALL'>('ALL');
   const [filter, setFilter] = useState<PeriodFilter>({
     periodeTipe: 'Tahunan',
@@ -395,6 +403,8 @@ export default function App() {
             setBdrsRefreshTick((n) => n + 1);
           } else if (msg.event === 'ranap:updated') {
             setRanapRefreshTick((n) => n + 1);
+          } else if (msg.event === 'igd:updated') {
+            setIgdRefreshTick((n) => n + 1);
           } else if (msg.event === 'record:deleted') {
             const { id } = msg.payload as { id: string };
             setRecords((prev) => prev.filter((p) => p.id !== id));
@@ -574,13 +584,17 @@ export default function App() {
   if (!user) {
     return (
       <>
-        {tvDisplayOpen ? (
-          <RanapTvDisplay onClose={() => setTvDisplayOpen(false)} />
+        {tvState.open ? (
+          <UnifiedTvDisplay
+            defaultTab={tvState.defaultTab}
+            isPublic={true}
+            onClose={() => setTvState((s) => ({ ...s, open: false }))}
+          />
         ) : (
           <LoginView
             onSuccess={handleLoginSuccess}
             supabaseConfigured={supabaseConfigured}
-            onOpenTvDisplay={() => setTvDisplayOpen(true)}
+            onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ranap' })}
           />
         )}
         <ToastStack toasts={toasts} />
@@ -606,6 +620,12 @@ export default function App() {
   const navItems: Array<{ key: NavTab; label: string; icon: typeof LayoutGrid; show: boolean }> = [
     { key: 'ringkasan', label: 'Ringkasan', icon: LayoutGrid, show: can('dashboard') },
     { key: 'operasional', label: 'Operasional', icon: ClipboardList, show: can('dashboard') },
+    {
+      key: 'igd',
+      label: 'IGD & PONEK',
+      icon: Siren,
+      show: canAccessIgdModule(user),
+    },
     {
       key: 'ranap',
       label: 'Rawat Inap',
@@ -1284,13 +1304,23 @@ export default function App() {
               <AuditLogView logs={auditLogs} unitScope={unitScope} />
             )}
 
+            {activeTab === 'igd' && canAccessIgdModule(user) && (
+              <IgdView
+                user={user}
+                master={master}
+                refreshTick={igdRefreshTick}
+                onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'igd' })}
+                onToast={pushToast}
+              />
+            )}
+
             {activeTab === 'ranap' &&
               (user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode)) && (
                 <RanapView
                   user={user}
                   master={master}
                   isDark={darkMode}
-                  onOpenTvDisplay={() => setTvDisplayOpen(true)}
+                  onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ranap' })}
                   onToast={pushToast}
                   refreshTrigger={ranapRefreshTick}
                 />
@@ -1444,7 +1474,13 @@ export default function App() {
         </div>
       )}
 
-      {tvDisplayOpen && <RanapTvDisplay onClose={() => setTvDisplayOpen(false)} />}
+      {tvState.open && (
+        <UnifiedTvDisplay
+          defaultTab={tvState.defaultTab}
+          isPublic={false}
+          onClose={() => setTvState((s) => ({ ...s, open: false }))}
+        />
+      )}
 
       <ToastStack toasts={toasts} />
     </div>

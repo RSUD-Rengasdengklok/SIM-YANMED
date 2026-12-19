@@ -17,6 +17,10 @@ import {
   BloodGroup,
   CrossUnitReferral,
   FeatureKey,
+  IgdBed,
+  IgdPatient,
+  IgdStaff,
+  IgdZoneCode,
   NotificationItem,
   PeriodFilter,
   RanapBedStatus,
@@ -63,13 +67,23 @@ import {
 import { UNIT_MAP } from './src/shared/unitsData.ts';
 import {
   createInitialBdrsSeed,
+  createInitialIgdSeed,
   createInitialRanapSeed,
   createInitialSeedState,
   hashPassword,
+  IgdStateBundle,
   PersistedState,
   StoredUser,
   verifyPassword,
 } from './server/seedData.ts';
+import {
+  buildIgdPublicTvPayload,
+  canAccessIgdModule,
+  canDeleteIgdPatient,
+  canManageIgdMasters,
+  canWriteIgd,
+  IGD_ZONE_MAP,
+} from './src/shared/igd.ts';
 import {
   BDRS_BAG_STATUSES,
   BDRS_DEFAULT_CROSSMATCH_TEMPLATE,
@@ -160,6 +174,22 @@ if (!SUPABASE_CONFIGURED) {
       });
       added = true;
     }
+  }
+  if (!state.users.some((u) => u.username.toLowerCase() === 'bidan_ponek')) {
+    const { hash, salt } = hashPassword('vk2026');
+    state.users.push({
+      id: `USR-${String(state.users.length + 1).padStart(3, '0')}`,
+      username: 'bidan_ponek',
+      namaLengkap: 'Bd. Dewi Lestari, S.Tr.Keb',
+      jabatan: 'Bidan Koordinator PONEK',
+      role: 'STAF_UNIT',
+      unitCode: 'VK',
+      ranapZone: null,
+      statusAktif: true,
+      passwordHash: hash,
+      passwordSalt: salt,
+    });
+    added = true;
   }
   if (added) saveState(state);
 }
@@ -2849,6 +2879,394 @@ app.put('/api/ranap/settings', requireAuth, (req: AuthedRequest, res) => {
   pushAudit(user, 'UPDATE', 'ranap_settings', 'DEFAULT', 'RI', 'Memperbarui target efisiensi & mutu Rawat Inap', null, ranap.settings as unknown as Record<string, unknown>);
   broadcastEvent('ranap:updated', { action: 'settings_updated' }, 'RI');
   res.json({ ranap, message: 'Pengaturan target efisiensi & mutu Rawat Inap tersimpan.' });
+});
+
+// ===================== INSTALASI GAWAT DARURAT & PONEK (FLOWTRACK) =====================
+function ensureIgdState(): IgdStateBundle {
+  if (!state.igd || !Array.isArray(state.igd.beds) || !Array.isArray(state.igd.staff) || !Array.isArray(state.igd.patients)) {
+    state.igd = createInitialIgdSeed();
+    saveState(state);
+  }
+  return state.igd;
+}
+
+function buildIgdBootstrapResponse() {
+  const igd = ensureIgdState();
+  return {
+    beds: igd.beds,
+    staff: igd.staff,
+    patients: igd.patients,
+    serverTime: new Date().toISOString(),
+  };
+}
+
+app.get('/api/public/igd-tv', (_req, res) => {
+  const igd = ensureIgdState();
+  res.json(buildIgdPublicTvPayload(igd.patients, igd.beds.length));
+});
+
+app.get('/api/igd/bootstrap', requireAuth, (req: AuthedRequest, res) => {
+  if (!canAccessIgdModule(req.user!)) {
+    res.status(403).json({ error: 'Akses terbatas untuk IGD, PONEK/VK, Rawat Inap, ICU, IBS, dan Manajemen.' });
+    return;
+  }
+  res.json(buildIgdBootstrapResponse());
+});
+
+app.post('/api/igd/patients', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteIgd(user)) {
+    res.status(403).json({ error: 'Hanya petugas IGD, Bidan PONEK, Manajemen, atau Super Admin yang dapat mendaftarkan pasien.' });
+    return;
+  }
+  const igd = ensureIgdState();
+  const b = req.body || {};
+  const nowIso = new Date().toISOString();
+  const name = String(b.name || '').trim();
+  const mrNumber = String(b.mrNumber || '').trim();
+  if (!name || !mrNumber) {
+    res.status(400).json({ error: 'No. RM dan Nama Lengkap pasien wajib diisi.' });
+    return;
+  }
+  const zone: IgdZoneCode = String(b.zone || 'KUNING_MEDIK') in IGD_ZONE_MAP
+    ? (String(b.zone) as IgdZoneCode)
+    : 'KUNING_MEDIK';
+  const triage = ['MERAH', 'KUNING', 'HIJAU', 'HITAM'].includes(String(b.triage))
+    ? (String(b.triage) as IgdPatient['triage'])
+    : 'KUNING';
+  const bedNumber = String(b.bedNumber || '').trim().toUpperCase();
+  if (bedNumber && igd.patients.some((p) => p.flowStage !== 'COMPLETED' && p.bedNumber.toUpperCase() === bedNumber)) {
+    res.status(409).json({ error: `Bed ${bedNumber} sedang ditempati pasien aktif. Pilih bed kosong lain.` });
+    return;
+  }
+  const nextNum = igd.patients.reduce((max, p) => {
+    const m = String(p.id).match(/(\d+)$/);
+    return Math.max(max, m ? Number(m[1]) : 1000);
+  }, 1000) + 1;
+  const arrivalAt = b.timestamps?.arrivalAt || nowIso;
+  const triageAt = b.timestamps?.triageAt || nowIso;
+  const patient: IgdPatient = {
+    id: `IGD-${nextNum}`,
+    mrNumber,
+    name,
+    age: Math.max(0, Math.min(130, Number(b.age || 0))),
+    gender: b.gender === 'P' ? 'P' : 'L',
+    arrivalMode: String(b.arrivalMode || 'Datang Sendiri'),
+    chiefComplaint: String(b.chiefComplaint || '').trim(),
+    kodeIcd10: String(b.kodeIcd10 || '').trim(),
+    workingDiagnosis: String(b.workingDiagnosis || '').trim(),
+    triage,
+    zone,
+    bedNumber: bedNumber || 'TRIASE',
+    doctorInCharge: String(b.doctorInCharge || '').trim(),
+    nurseInCharge: String(b.nurseInCharge || '').trim(),
+    flowStage: b.flowStage || 'TRIAGED',
+    timestamps: {
+      arrivalAt,
+      triageAt,
+      doctorSeenAt: b.timestamps?.doctorSeenAt || '',
+      diagnosticOrderAt: b.timestamps?.diagnosticOrderAt || '',
+      diagnosticResultAt: b.timestamps?.diagnosticResultAt || '',
+      consultRequestedAt: b.timestamps?.consultRequestedAt || '',
+      consultAnsweredAt: b.timestamps?.consultAnsweredAt || '',
+      decisionAt: b.timestamps?.decisionAt || '',
+      departureAt: b.timestamps?.departureAt || '',
+    },
+    supportServices: {
+      lab: { status: b.supportServices?.lab?.status || 'NONE', note: String(b.supportServices?.lab?.note || ''), updatedAt: b.supportServices?.lab?.updatedAt || '' },
+      radiology: { status: b.supportServices?.radiology?.status || 'NONE', note: String(b.supportServices?.radiology?.note || ''), updatedAt: b.supportServices?.radiology?.updatedAt || '' },
+      pharmacy: { status: b.supportServices?.pharmacy?.status || 'NONE', note: String(b.supportServices?.pharmacy?.note || ''), updatedAt: b.supportServices?.pharmacy?.updatedAt || '' },
+      specialistConsult: {
+        status: b.supportServices?.specialistConsult?.status || 'NONE',
+        specialistName: String(b.supportServices?.specialistConsult?.specialistName || ''),
+        note: String(b.supportServices?.specialistConsult?.note || ''),
+        updatedAt: b.supportServices?.specialistConsult?.updatedAt || '',
+      },
+    },
+    disposition: b.disposition || 'PENDING',
+    targetWard: b.targetWard || '',
+    bottleneckReason: String(b.bottleneckReason || ''),
+    notes: String(b.notes || ''),
+    updatedAt: nowIso,
+  };
+  igd.patients.unshift(patient);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'igd_patients', patient.id, 'IGD', `Registrasi IGD/PONEK ${patient.name} (${patient.bedNumber})`, null, patient as unknown as Record<string, unknown>);
+  broadcastEvent('igd:updated', { action: 'patient_created', id: patient.id }, 'IGD');
+  res.status(201).json({ ...buildIgdBootstrapResponse(), patient, message: `Pasien ${patient.name} berhasil didaftarkan di ${patient.bedNumber}.` });
+});
+
+app.put('/api/igd/patients/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteIgd(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin memperbarui pasien IGD & PONEK.' });
+    return;
+  }
+  const igd = ensureIgdState();
+  const idx = igd.patients.findIndex((p) => p.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Data pasien IGD/PONEK tidak ditemukan.' });
+    return;
+  }
+  const old = igd.patients[idx];
+  const b = req.body || {};
+  const nextBed = String(b.bedNumber ?? old.bedNumber).trim().toUpperCase();
+  const nextStage = b.flowStage ?? old.flowStage;
+  if (
+    nextStage !== 'COMPLETED' &&
+    nextBed &&
+    nextBed !== 'TRIASE' &&
+    igd.patients.some((p) => p.id !== old.id && p.flowStage !== 'COMPLETED' && p.bedNumber.toUpperCase() === nextBed)
+  ) {
+    res.status(409).json({ error: `Bed ${nextBed} sedang ditempati pasien aktif lain.` });
+    return;
+  }
+  const updated: IgdPatient = {
+    ...old,
+    ...b,
+    id: old.id,
+    bedNumber: nextBed || old.bedNumber,
+    zone: b.zone && String(b.zone) in IGD_ZONE_MAP ? (String(b.zone) as IgdZoneCode) : old.zone,
+    age: b.age !== undefined ? Math.max(0, Math.min(130, Number(b.age || 0))) : old.age,
+    gender: b.gender === 'P' ? 'P' : b.gender === 'L' ? 'L' : old.gender,
+    kodeIcd10: b.kodeIcd10 !== undefined ? String(b.kodeIcd10 || '').trim() : old.kodeIcd10,
+    timestamps: { ...old.timestamps, ...(b.timestamps || {}) },
+    supportServices: {
+      lab: { ...old.supportServices.lab, ...(b.supportServices?.lab || {}) },
+      radiology: { ...old.supportServices.radiology, ...(b.supportServices?.radiology || {}) },
+      pharmacy: { ...old.supportServices.pharmacy, ...(b.supportServices?.pharmacy || {}) },
+      specialistConsult: { ...old.supportServices.specialistConsult, ...(b.supportServices?.specialistConsult || {}) },
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  igd.patients[idx] = updated;
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'igd_patients', updated.id, 'IGD', `Memperbarui ${updated.name} -> tahap ${updated.flowStage} (${updated.bedNumber})`, old as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
+  broadcastEvent('igd:updated', { action: 'patient_updated', id: updated.id }, 'IGD');
+  res.json({ ...buildIgdBootstrapResponse(), patient: updated, message: `Data ${updated.name} tersimpan.` });
+});
+
+app.delete('/api/igd/patients/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteIgdPatient(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit IGD/VK, Manajemen, atau Super Admin yang dapat menghapus data pasien.' });
+    return;
+  }
+  const igd = ensureIgdState();
+  const idx = igd.patients.findIndex((p) => p.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Data pasien tidak ditemukan.' });
+    return;
+  }
+  const [removed] = igd.patients.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'igd_patients', removed.id, 'IGD', `Menghapus data pasien ${removed.name} (${removed.id})`, removed as unknown as Record<string, unknown>, null);
+  broadcastEvent('igd:updated', { action: 'patient_deleted', id: removed.id }, 'IGD');
+  res.json({ ...buildIgdBootstrapResponse(), message: `Data ${removed.name} berhasil dihapus.` });
+});
+
+app.post('/api/igd/beds', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIgdMasters(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit IGD/VK, Manajemen, atau Super Admin yang dapat mengelola Master Bed.' });
+    return;
+  }
+  const igd = ensureIgdState();
+  const b = req.body || {};
+  const bedNumber = String(b.bedNumber || '').trim().toUpperCase();
+  if (!bedNumber) {
+    res.status(400).json({ error: 'Nomor bed wajib diisi.' });
+    return;
+  }
+  if (igd.beds.some((item) => item.bedNumber.toUpperCase() === bedNumber)) {
+    res.status(409).json({ error: `Nomor bed ${bedNumber} sudah terdaftar.` });
+    return;
+  }
+  const zone: IgdZoneCode = String(b.zone || 'KUNING_MEDIK') in IGD_ZONE_MAP
+    ? (String(b.zone) as IgdZoneCode)
+    : 'KUNING_MEDIK';
+  const bed: IgdBed = {
+    bedNumber,
+    zone,
+    zoneLabel: String(b.zoneLabel || IGD_ZONE_MAP[zone].zoneLabel),
+    capacityType: String(b.capacityType || 'Observasi Umum').trim(),
+  };
+  igd.beds.push(bed);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'igd_beds', bed.bedNumber, 'IGD', `Menambah master bed ${bed.bedNumber} (${bed.zone})`, null, bed as unknown as Record<string, unknown>);
+  broadcastEvent('igd:updated', { action: 'bed_created', id: bed.bedNumber }, 'IGD');
+  res.status(201).json({ ...buildIgdBootstrapResponse(), bed, message: `Bed ${bed.bedNumber} berhasil ditambahkan.` });
+});
+
+app.put('/api/igd/beds/:bedNumber', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIgdMasters(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mengubah Master Bed.' });
+    return;
+  }
+  const igd = ensureIgdState();
+  const orig = decodeURIComponent(req.params.bedNumber).toUpperCase();
+  const idx = igd.beds.findIndex((item) => item.bedNumber.toUpperCase() === orig);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Master bed tidak ditemukan.' });
+    return;
+  }
+  const b = req.body || {};
+  const nextNumber = String(b.bedNumber || orig).trim().toUpperCase();
+  if (nextNumber !== orig && igd.beds.some((item) => item.bedNumber.toUpperCase() === nextNumber)) {
+    res.status(409).json({ error: `Nomor bed ${nextNumber} sudah digunakan.` });
+    return;
+  }
+  const zone: IgdZoneCode = b.zone && String(b.zone) in IGD_ZONE_MAP
+    ? (String(b.zone) as IgdZoneCode)
+    : igd.beds[idx].zone;
+  const updated: IgdBed = {
+    bedNumber: nextNumber,
+    zone,
+    zoneLabel: String(b.zoneLabel || IGD_ZONE_MAP[zone].zoneLabel),
+    capacityType: String(b.capacityType ?? igd.beds[idx].capacityType).trim(),
+  };
+  igd.beds[idx] = updated;
+  igd.patients.forEach((p) => {
+    if (p.flowStage !== 'COMPLETED' && p.bedNumber.toUpperCase() === orig) {
+      p.bedNumber = nextNumber;
+      p.zone = zone;
+    }
+  });
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'igd_beds', nextNumber, 'IGD', `Memperbarui master bed ${orig} -> ${nextNumber}`, null, updated as unknown as Record<string, unknown>);
+  broadcastEvent('igd:updated', { action: 'bed_updated', id: nextNumber }, 'IGD');
+  res.json({ ...buildIgdBootstrapResponse(), bed: updated, message: `Bed ${nextNumber} berhasil diperbarui.` });
+});
+
+app.delete('/api/igd/beds/:bedNumber', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIgdMasters(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin menghapus Master Bed.' });
+    return;
+  }
+  const igd = ensureIgdState();
+  const target = decodeURIComponent(req.params.bedNumber).toUpperCase();
+  if (igd.patients.some((p) => p.flowStage !== 'COMPLETED' && p.bedNumber.toUpperCase() === target)) {
+    res.status(409).json({ error: `Bed ${target} masih digunakan pasien aktif. Pindahkan pasien terlebih dahulu.` });
+    return;
+  }
+  const idx = igd.beds.findIndex((item) => item.bedNumber.toUpperCase() === target);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Master bed tidak ditemukan.' });
+    return;
+  }
+  const [removed] = igd.beds.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'igd_beds', removed.bedNumber, 'IGD', `Menghapus master bed ${removed.bedNumber}`, removed as unknown as Record<string, unknown>, null);
+  broadcastEvent('igd:updated', { action: 'bed_deleted', id: removed.bedNumber }, 'IGD');
+  res.json({ ...buildIgdBootstrapResponse(), message: `Bed ${removed.bedNumber} berhasil dihapus.` });
+});
+
+app.post('/api/igd/staff', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIgdMasters(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit IGD/VK, Manajemen, atau Super Admin yang dapat mengelola staf IGD & PONEK.' });
+    return;
+  }
+  const igd = ensureIgdState();
+  const b = req.body || {};
+  const fullName = String(b.fullName || '').trim();
+  if (!fullName) {
+    res.status(400).json({ error: 'Nama tenaga medis wajib diisi.' });
+    return;
+  }
+  const category = ['DOKTER_IGD', 'PERAWAT_IGD', 'BIDAN_PONEK'].includes(String(b.category))
+    ? (String(b.category) as IgdStaff['category'])
+    : 'PERAWAT_IGD';
+  const nextNum = igd.staff.reduce((max, s) => {
+    const m = String(s.staffId).match(/(\d+)$/);
+    return Math.max(max, m ? Number(m[1]) : 10);
+  }, 10) + 1;
+  const staff: IgdStaff = {
+    staffId: `MED-${String(nextNum).padStart(3, '0')}`,
+    nipSip: String(b.nipSip || '').trim(),
+    fullName,
+    category,
+    specialtyOrUnit: String(b.specialtyOrUnit || '').trim(),
+    phone: String(b.phone || '').trim(),
+    schedule: String(b.schedule || '').trim(),
+    status: b.status === 'CUTI_NONAKTIF' ? 'CUTI_NONAKTIF' : 'AKTIF',
+    updatedAt: new Date().toISOString(),
+  };
+  igd.staff.push(staff);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'igd_staff', staff.staffId, 'IGD', `Menambah tenaga medis ${staff.fullName} (${staff.category})`, null, staff as unknown as Record<string, unknown>);
+  broadcastEvent('igd:updated', { action: 'staff_created', id: staff.staffId }, 'IGD');
+  res.status(201).json({ ...buildIgdBootstrapResponse(), staff, message: `${staff.fullName} berhasil ditambahkan.` });
+});
+
+app.put('/api/igd/staff/:staffId', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIgdMasters(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mengubah data staf IGD & PONEK.' });
+    return;
+  }
+  const igd = ensureIgdState();
+  const id = decodeURIComponent(req.params.staffId);
+  const idx = igd.staff.findIndex((s) => s.staffId === id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Data tenaga medis tidak ditemukan.' });
+    return;
+  }
+  const b = req.body || {};
+  const old = igd.staff[idx];
+  const updated: IgdStaff = {
+    ...old,
+    nipSip: b.nipSip !== undefined ? String(b.nipSip).trim() : old.nipSip,
+    fullName: b.fullName !== undefined ? String(b.fullName).trim() : old.fullName,
+    category: ['DOKTER_IGD', 'PERAWAT_IGD', 'BIDAN_PONEK'].includes(String(b.category))
+      ? (String(b.category) as IgdStaff['category'])
+      : old.category,
+    specialtyOrUnit: b.specialtyOrUnit !== undefined ? String(b.specialtyOrUnit).trim() : old.specialtyOrUnit,
+    phone: b.phone !== undefined ? String(b.phone).trim() : old.phone,
+    schedule: b.schedule !== undefined ? String(b.schedule).trim() : old.schedule,
+    status: b.status === 'CUTI_NONAKTIF' ? 'CUTI_NONAKTIF' : b.status === 'AKTIF' ? 'AKTIF' : old.status,
+    updatedAt: new Date().toISOString(),
+  };
+  igd.staff[idx] = updated;
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'igd_staff', updated.staffId, 'IGD', `Memperbarui tenaga medis ${updated.fullName}`, old as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
+  broadcastEvent('igd:updated', { action: 'staff_updated', id: updated.staffId }, 'IGD');
+  res.json({ ...buildIgdBootstrapResponse(), staff: updated, message: `Data ${updated.fullName} berhasil diperbarui.` });
+});
+
+app.delete('/api/igd/staff/:staffId', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIgdMasters(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin menghapus data staf IGD & PONEK.' });
+    return;
+  }
+  const igd = ensureIgdState();
+  const id = decodeURIComponent(req.params.staffId);
+  const idx = igd.staff.findIndex((s) => s.staffId === id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Data tenaga medis tidak ditemukan.' });
+    return;
+  }
+  const [removed] = igd.staff.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'igd_staff', removed.staffId, 'IGD', `Menghapus tenaga medis ${removed.fullName}`, removed as unknown as Record<string, unknown>, null);
+  broadcastEvent('igd:updated', { action: 'staff_deleted', id: removed.staffId }, 'IGD');
+  res.json({ ...buildIgdBootstrapResponse(), message: `${removed.fullName} berhasil dihapus.` });
+});
+
+app.post('/api/igd/reset', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIgdMasters(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit IGD/VK, Manajemen, atau Super Admin yang dapat mereset data simulasi IGD.' });
+    return;
+  }
+  state.igd = createInitialIgdSeed();
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'igd_patients', 'RESET', 'IGD', 'Mereset data operasional demo IGD & PONEK ke kondisi awal', null, null);
+  broadcastEvent('igd:updated', { action: 'reset' }, 'IGD');
+  res.json({ ...buildIgdBootstrapResponse(), message: 'Data simulasi IGD & PONEK berhasil direset ke kondisi awal.' });
 });
 
 // ===================== AUDIT LOGS =====================

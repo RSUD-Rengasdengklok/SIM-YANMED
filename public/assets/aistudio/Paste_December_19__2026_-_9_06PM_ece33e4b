@@ -1,0 +1,1806 @@
+/**
+ * ============================================================================
+ * FLOWTRACK IGD & DASHBOARD ANALITIK YANMED - RSUD RENGASDENGKLOK (V4)
+ * Backend Google Apps Script (6 Sheet Otomatis):
+ * 1. Master_Pasien        (Data Kunjungan & Alur Klinis Pasien IGD/PONEK)
+ * 2. Master_Hak_Akses     (Matriks RBAC 7 Jabatan)
+ * 3. Master_Bed_Zona      (Konfigurasi Tempat Tidur & Zona IGD/PONEK)
+ * 4. Master_Pengguna      (Akun Login & Kredensial Petugas)
+ * 5. Master_Tenaga_Medis  (Data Master Dokter DPJP, Dokter Umum IGD, Perawat IGD, Bidan PONEK)
+ * 6. Audit_Log_Sistem     (Log Aktivitas & Rekam Jejak Perubahan Data / Audit Trail)
+ * ============================================================================
+ */
+
+const SHEET_PATIENTS = 'Master_Pasien';
+const SHEET_ROLES = 'Master_Hak_Akses';
+const SHEET_BEDS = 'Master_Bed_Zona';
+const SHEET_USERS = 'Master_Pengguna';
+const SHEET_STAFF = 'Master_Tenaga_Medis';
+const SHEET_AUDIT = 'Audit_Log_Sistem';
+
+/**
+ * Entry point Web App Google Apps Script
+ */
+function doGet(e) {
+  setupDatabase();
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('FlowTrack IGD & PONEK — RSUD Rengasdengklok')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+/**
+ * Inisialisasi & Migrasi Otomatis 6 Sheet Database pada Google Spreadsheet
+ */
+function setupDatabase() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  // 1. Setup Sheet Master_Bed_Zona
+  let bedSheet = ss.getSheetByName(SHEET_BEDS);
+  if (!bedSheet) {
+    bedSheet = ss.insertSheet(SHEET_BEDS);
+    const bedHeaders = ['bedNumber', 'zone', 'zoneLabel', 'capacityType'];
+    bedSheet.getRange(1, 1, 1, bedHeaders.length).setValues([bedHeaders]).setFontWeight('bold');
+    const defaultBeds = getDefaultBedsData();
+    const bedRows = defaultBeds.map(b => [b.bedNumber, b.zone, b.zoneLabel, b.capacityType]);
+    bedSheet.getRange(2, 1, bedRows.length, bedHeaders.length).setValues(bedRows);
+  }
+
+  // 2. Setup Sheet Master_Hak_Akses (7 Role IGD & PONEK)
+  let roleSheet = ss.getSheetByName(SHEET_ROLES);
+  const roleHeaders = [
+    'roleId',
+    'roleName',
+    'description',
+    'viewTrackBoard',
+    'viewBedMap',
+    'viewBoarding',
+    'viewYanmed',
+    'canCreatePatient',
+    'canAdvanceStage',
+    'canUpdateSupport',
+    'canManageBoarding',
+    'canEditDeletePatient',
+    'canExportReport',
+    'canManageRbac'
+  ];
+
+  if (!roleSheet) {
+    roleSheet = ss.insertSheet(SHEET_ROLES);
+    roleSheet.getRange(1, 1, 1, roleHeaders.length).setValues([roleHeaders]).setFontWeight('bold');
+    writeDefaultRolesToSheet(roleSheet);
+  } else {
+    const lastRow = roleSheet.getLastRow();
+    const existingIds = lastRow > 1 ? roleSheet.getRange(2, 1, lastRow - 1, 1).getValues().flat() : [];
+    if (!existingIds.includes('SUPER_ADMIN') || !existingIds.includes('BIDAN_PONEK')) {
+      roleSheet.clearContents();
+      roleSheet.getRange(1, 1, 1, roleHeaders.length).setValues([roleHeaders]).setFontWeight('bold');
+      writeDefaultRolesToSheet(roleSheet);
+    }
+  }
+
+  // 3. Setup Sheet Master_Pengguna (Akun Login masing-masing staf)
+  let userSheet = ss.getSheetByName(SHEET_USERS);
+  if (!userSheet) {
+    userSheet = ss.insertSheet(SHEET_USERS);
+    const userHeaders = ['userId', 'username', 'password', 'fullName', 'roleId', 'unit', 'updatedAt'];
+    userSheet.getRange(1, 1, 1, userHeaders.length).setValues([userHeaders]).setFontWeight('bold');
+    const defaultUsers = getDefaultUsersData();
+    const userRows = defaultUsers.map(u => [
+      u.userId,
+      u.username,
+      u.password,
+      u.fullName,
+      u.roleId,
+      u.unit,
+      u.updatedAt
+    ]);
+    userSheet.getRange(2, 1, userRows.length, userHeaders.length).setValues(userRows);
+  }
+
+  // 4. Setup Sheet Master_Tenaga_Medis (Dokter DPJP, Dokter Umum IGD, Perawat IGD, Bidan PONEK)
+  let staffSheet = ss.getSheetByName(SHEET_STAFF);
+  if (!staffSheet) {
+    staffSheet = ss.insertSheet(SHEET_STAFF);
+    const staffHeaders = [
+      'staffId',
+      'nipSip',
+      'fullName',
+      'category',
+      'specialtyOrUnit',
+      'phone',
+      'schedule',
+      'status',
+      'updatedAt'
+    ];
+    staffSheet.getRange(1, 1, 1, staffHeaders.length).setValues([staffHeaders]).setFontWeight('bold');
+    const defaultStaff = getDefaultMedicalStaffData();
+    const staffRows = defaultStaff.map(s => [
+      s.staffId,
+      s.nipSip,
+      s.fullName,
+      s.category,
+      s.specialtyOrUnit,
+      s.phone,
+      s.schedule,
+      s.status,
+      s.updatedAt
+    ]);
+    staffSheet.getRange(2, 1, staffRows.length, staffHeaders.length).setValues(staffRows);
+  }
+
+  // 5. Setup Sheet Master_Pasien
+  let patientSheet = ss.getSheetByName(SHEET_PATIENTS);
+  if (!patientSheet) {
+    patientSheet = ss.insertSheet(SHEET_PATIENTS);
+    const patientHeaders = getPatientHeaders();
+    patientSheet.getRange(1, 1, 1, patientHeaders.length).setValues([patientHeaders]).setFontWeight('bold');
+    seedPatientsToSheet(patientSheet);
+  }
+
+  // 6. Setup Sheet Audit_Log_Sistem (Log Aktivitas & Audit Trail)
+  let auditSheet = ss.getSheetByName(SHEET_AUDIT);
+  if (!auditSheet) {
+    auditSheet = ss.insertSheet(SHEET_AUDIT);
+    const auditHeaders = [
+      'logId',
+      'timestamp',
+      'actorUsername',
+      'actorFullName',
+      'actorRole',
+      'actionType',
+      'moduleName',
+      'targetId',
+      'description'
+    ];
+    auditSheet.getRange(1, 1, 1, auditHeaders.length).setValues([auditHeaders]).setFontWeight('bold');
+    const defaultLogs = getDefaultAuditLogsData();
+    const logRows = defaultLogs.map(l => [
+      l.logId,
+      l.timestamp,
+      l.actorUsername,
+      l.actorFullName,
+      l.actorRole,
+      l.actionType,
+      l.moduleName,
+      l.targetId,
+      l.description
+    ]);
+    auditSheet.getRange(2, 1, logRows.length, auditHeaders.length).setValues(logRows);
+  }
+}
+
+function writeDefaultRolesToSheet(roleSheet) {
+  const defaultRoles = getDefaultRolesData();
+  const roleRows = defaultRoles.map(r => [
+    r.roleId,
+    r.roleName,
+    r.description,
+    r.permissions.viewTrackBoard,
+    r.permissions.viewBedMap,
+    r.permissions.viewBoarding,
+    r.permissions.viewYanmed,
+    r.permissions.canCreatePatient,
+    r.permissions.canAdvanceStage,
+    r.permissions.canUpdateSupport,
+    r.permissions.canManageBoarding,
+    r.permissions.canEditDeletePatient,
+    r.permissions.canExportReport,
+    r.permissions.canManageRbac
+  ]);
+  roleSheet.getRange(2, 1, roleRows.length, 14).setValues(roleRows);
+}
+
+function getPatientHeaders() {
+  return [
+    'id',
+    'mrNumber',
+    'name',
+    'age',
+    'gender',
+    'arrivalMode',
+    'chiefComplaint',
+    'workingDiagnosis',
+    'triage',
+    'zone',
+    'bedNumber',
+    'doctorInCharge',
+    'nurseInCharge',
+    'flowStage',
+    'timestampsJson',
+    'supportServicesJson',
+    'disposition',
+    'targetWard',
+    'bottleneckReason',
+    'notes',
+    'updatedAt'
+  ];
+}
+
+/**
+ * Mengambil seluruh data awal aplikasi (termasuk untuk Layar TV Monitor IGD & aplikasi utama)
+ */
+function getInitialAppData() {
+  setupDatabase();
+  return {
+    patients: getPatients(),
+    roles: getRolePermissions(),
+    beds: getBedsConfiguration(),
+    users: getAllUsersInternal(),
+    staff: getMedicalStaff(),
+    auditLogs: getAuditLogs(),
+    serverTime: new Date().toISOString()
+  };
+}
+
+/**
+ * ============================================================================
+ * SISTEM LOG AKTIVITAS / AUDIT LOG (Sheet: Audit_Log_Sistem)
+ * Mencatat Siapa, Apa yang Diubah, Modul/Sheet, dan Kapan (WIB)
+ * ============================================================================
+ */
+
+function appendAuditLog(actorObj, actionType, moduleName, targetId, description) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sheet = ss.getSheetByName(SHEET_AUDIT);
+    if (!sheet) {
+      setupDatabase();
+      sheet = ss.getSheetByName(SHEET_AUDIT);
+    }
+
+    const nowIso = new Date().toISOString();
+    const logId = 'LOG-' + new Date().getTime() + '-' + Math.floor(100 + Math.random() * 899);
+    const username = actorObj && actorObj.username ? String(actorObj.username) : 'sistem';
+    const fullName = actorObj && actorObj.fullName ? String(actorObj.fullName) : 'Petugas IGD';
+    const roleId = actorObj && actorObj.roleId ? String(actorObj.roleId) : 'PETUGAS';
+
+    sheet.appendRow([
+      logId,
+      nowIso,
+      username,
+      fullName,
+      roleId,
+      String(actionType || 'UPDATE'),
+      String(moduleName || 'Master_Pasien'),
+      String(targetId || '-'),
+      String(description || '-')
+    ]);
+  } catch (e) {
+    // Jangan gagalkan transaksi utama bila gagal menulis log
+  }
+}
+
+function getAuditLogs() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_AUDIT);
+  if (!sheet || sheet.getLastRow() <= 1) return getDefaultAuditLogsData();
+
+  const lastRow = sheet.getLastRow();
+  const startRow = Math.max(2, lastRow - 299); // Ambil maksimal 300 log terbaru agar tetap cepat
+  const numRows = lastRow - startRow + 1;
+  const data = sheet.getRange(startRow, 1, numRows, 9).getValues();
+
+  return data
+    .map(r => ({
+      logId: String(r[0] || ''),
+      timestamp: String(r[1] || ''),
+      actorUsername: String(r[2] || ''),
+      actorFullName: String(r[3] || ''),
+      actorRole: String(r[4] || ''),
+      actionType: String(r[5] || ''),
+      moduleName: String(r[6] || ''),
+      targetId: String(r[7] || ''),
+      description: String(r[8] || '')
+    }))
+    .filter(l => l.logId)
+    .reverse(); // Urutkan dari yang paling baru di atas
+}
+
+/**
+ * ============================================================================
+ * OPERASI CRUD DATA MASTER BED & ZONA (Sheet: Master_Bed_Zona)
+ * Dapat dikelola oleh Super Admin & Kepala Instalasi IGD
+ * ============================================================================
+ */
+
+function getBedsConfiguration() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_BEDS);
+  if (!sheet || sheet.getLastRow() <= 1) return getDefaultBedsData();
+
+  const numCols = Math.max(4, sheet.getLastColumn());
+  const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, numCols).getValues();
+  return data
+    .map(r => ({
+      bedNumber: String(r[0] || '').trim(),
+      zone: String(r[1] || 'KUNING_MEDIK').trim(),
+      zoneLabel: String(r[2] || '').trim(),
+      capacityType: String(r[3] || '').trim()
+    }))
+    .filter(b => b.bedNumber);
+}
+
+function saveBedConfiguration(bedObj, actorObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_BEDS);
+  if (!sheet) {
+    setupDatabase();
+    sheet = ss.getSheetByName(SHEET_BEDS);
+  }
+
+  const cleanBedNumber = String(bedObj.bedNumber || '').trim().toUpperCase();
+  const originalBedNumber = String(bedObj.originalBedNumber || cleanBedNumber).trim().toUpperCase();
+  const cleanZone = String(bedObj.zone || 'KUNING_MEDIK').trim();
+  const cleanZoneLabel = String(bedObj.zoneLabel || '').trim() || getZoneDefaultLabel(cleanZone);
+  const cleanCapacity = String(bedObj.capacityType || 'Observasi IGD').trim();
+
+  if (!cleanBedNumber) {
+    throw new Error('Kode / Nomor Bed wajib diisi (contoh: RES-04, KM-06).');
+  }
+
+  const allBeds = getBedsConfiguration();
+  const existingIdx = allBeds.findIndex(b => b.bedNumber.toUpperCase() === originalBedNumber);
+
+  // Cek duplikasi jika tambah baru atau ganti kode bed
+  const duplicateIdx = allBeds.findIndex(
+    (b, idx) => b.bedNumber.toUpperCase() === cleanBedNumber && idx !== existingIdx
+  );
+  if (duplicateIdx > -1) {
+    throw new Error('Nomor Bed "' + cleanBedNumber + '" sudah terdaftar di Master_Bed_Zona.');
+  }
+
+  if (existingIdx > -1 &&bedObj.isEditMode) {
+    sheet.getRange(existingIdx + 2, 1, 1, 4).setValues([[
+      cleanBedNumber,
+      cleanZone,
+      cleanZoneLabel,
+      cleanCapacity
+    ]]);
+
+    // Jika nomor bed diubah, perbarui juga pasien aktif yang sedang menempati bed tersebut
+    if (originalBedNumber !== cleanBedNumber) {
+      const patients = getPatients();
+      patients.forEach(p => {
+        if (p.bedNumber === originalBedNumber && p.flowStage !== 'COMPLETED') {
+          p.bedNumber = cleanBedNumber;
+          p.zone = cleanZone;
+          updatePatient(p, actorObj, `Sinkronisasi kode bed pasien ${p.name} dari ${originalBedNumber} ke ${cleanBedNumber}`);
+        }
+      });
+    }
+
+    appendAuditLog(
+      actorObj,
+      'UPDATE_BED',
+      'Master_Bed_Zona',
+      cleanBedNumber,
+      `Memperbarui Data Master Bed ${cleanBedNumber} (Zona: ${cleanZoneLabel}, Kapasitas: ${cleanCapacity})`
+    );
+  } else {
+    sheet.appendRow([cleanBedNumber, cleanZone, cleanZoneLabel, cleanCapacity]);
+    appendAuditLog(
+      actorObj,
+      'CREATE_BED',
+      'Master_Bed_Zona',
+      cleanBedNumber,
+      `Menambahkan Tempat Tidur baru ${cleanBedNumber} pada ${cleanZoneLabel} (${cleanCapacity})`
+    );
+  }
+
+  return {
+    success: true,
+    beds: getBedsConfiguration(),
+    patients: getPatients(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+function deleteBedConfiguration(bedNumber, actorObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_BEDS);
+  if (!sheet) throw new Error('Sheet Master_Bed_Zona tidak ditemukan.');
+
+  const cleanBed = String(bedNumber || '').trim().toUpperCase();
+  const activePatients = getPatients().filter(p => p.flowStage !== 'COMPLETED');
+  const occupant = activePatients.find(p => String(p.bedNumber).toUpperCase() === cleanBed);
+  if (occupant) {
+    throw new Error(
+      `Bed ${cleanBed} sedang ditempati oleh pasien aktif (${occupant.name}). Pindahkan pasien terlebih dahulu sebelum menghapus bed.`
+    );
+  }
+
+  const allBeds = getBedsConfiguration();
+  const idx = allBeds.findIndex(b => b.bedNumber.toUpperCase() === cleanBed);
+  if (idx === -1) throw new Error('Nomor Bed tidak ditemukan di Master_Bed_Zona.');
+
+  const target = allBeds[idx];
+  sheet.deleteRow(idx + 2);
+
+  appendAuditLog(
+    actorObj,
+    'DELETE_BED',
+    'Master_Bed_Zona',
+    cleanBed,
+    `Menghapus Data Master Bed ${cleanBed} (${target.zoneLabel} - ${target.capacityType})`
+  );
+
+  return {
+    success: true,
+    beds: getBedsConfiguration(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+function getZoneDefaultLabel(zoneKey) {
+  const map = {
+    RESUSITASI: 'Zona Merah (Resusitasi)',
+    KUNING_BEDAH: 'Zona Kuning Bedah',
+    KUNING_MEDIK: 'Zona Kuning Non-Bedah',
+    HIJAU: 'Zona Hijau (Non-Urgent)',
+    PONEK: 'Zona PONEK (Maternal & Neonatal)',
+    ISOLASI: 'Zona Isolasi Tekanan Negatif'
+  };
+  return map[zoneKey] || zoneKey;
+}
+
+/**
+ * ============================================================================
+ * OPERASI CRUD DATA MASTER TENAGA MEDIS (Master_Tenaga_Medis)
+ * Mencakup: Dokter DPJP, Dokter Umum IGD, Perawat IGD, dan Bidan PONEK
+ * ============================================================================
+ */
+
+function getMedicalStaff() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_STAFF);
+  if (!sheet || sheet.getLastRow() <= 1) return getDefaultMedicalStaffData();
+
+  const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, 9).getValues();
+  return data.map(r => ({
+    staffId: String(r[0]),
+    nipSip: String(r[1] || ''),
+    fullName: String(r[2] || ''),
+    category: String(r[3] || 'PERAWAT_IGD'),
+    specialtyOrUnit: String(r[4] || ''),
+    phone: String(r[5] || ''),
+    schedule: String(r[6] || 'Aktif'),
+    status: String(r[7] || 'AKTIF'),
+    updatedAt: String(r[8] || '')
+  })).filter(s => s.staffId && s.fullName);
+}
+
+function saveMedicalStaff(staffObj, actorObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_STAFF);
+  if (!sheet) {
+    setupDatabase();
+    sheet = ss.getSheetByName(SHEET_STAFF);
+  }
+
+  const allStaff = getMedicalStaff();
+  const now = new Date().toISOString();
+  const cleanName = String(staffObj.fullName || '').trim();
+  if (!cleanName) throw new Error('Nama lengkap tenaga medis wajib diisi.');
+
+  const existingIdx = allStaff.findIndex(s => s.staffId === staffObj.staffId);
+
+  if (existingIdx > -1) {
+    const rowValues = [
+      staffObj.staffId,
+      String(staffObj.nipSip || '').trim(),
+      cleanName,
+      staffObj.category || 'DOKTER_IGD',
+      String(staffObj.specialtyOrUnit || '').trim(),
+      String(staffObj.phone || '').trim(),
+      String(staffObj.schedule || 'Jaga Shift').trim(),
+      staffObj.status || 'AKTIF',
+      now
+    ];
+    sheet.getRange(existingIdx + 2, 1, 1, 9).setValues([rowValues]);
+    appendAuditLog(
+      actorObj,
+      'UPDATE_NAKES',
+      'Master_Tenaga_Medis',
+      staffObj.staffId,
+      `Memperbarui data tenaga medis: ${cleanName} (${staffObj.category} - ${staffObj.specialtyOrUnit})`
+    );
+  } else {
+    const newId = 'MED-' + new Date().getTime();
+    const rowValues = [
+      newId,
+      String(staffObj.nipSip || '').trim(),
+      cleanName,
+      staffObj.category || 'DOKTER_IGD',
+      String(staffObj.specialtyOrUnit || '').trim(),
+      String(staffObj.phone || '').trim(),
+      String(staffObj.schedule || 'Jaga Shift').trim(),
+      staffObj.status || 'AKTIF',
+      now
+    ];
+    sheet.appendRow(rowValues);
+    appendAuditLog(
+      actorObj,
+      'CREATE_NAKES',
+      'Master_Tenaga_Medis',
+      newId,
+      `Menambahkan tenaga medis baru: ${cleanName} (${staffObj.category} - ${staffObj.specialtyOrUnit})`
+    );
+  }
+
+  return {
+    success: true,
+    staff: getMedicalStaff(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+function deleteMedicalStaff(staffId, actorObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_STAFF);
+  if (!sheet) throw new Error('Sheet Master_Tenaga_Medis tidak ditemukan.');
+
+  const allStaff = getMedicalStaff();
+  const idx = allStaff.findIndex(s => s.staffId === staffId);
+  if (idx === -1) throw new Error('Data tenaga medis tidak ditemukan.');
+
+  const target = allStaff[idx];
+  sheet.deleteRow(idx + 2);
+
+  appendAuditLog(
+    actorObj,
+    'DELETE_NAKES',
+    'Master_Tenaga_Medis',
+    staffId,
+    `Menghapus data tenaga medis: ${target.fullName} (${target.category})`
+  );
+
+  return {
+    success: true,
+    staff: getMedicalStaff(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+/**
+ * ============================================================================
+ * SISTEM LOGIN & MANAJEMEN AKUN PENGGUNA (Master_Pengguna)
+ * ============================================================================
+ */
+
+function getAllUsersInternal() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_USERS);
+  if (!sheet || sheet.getLastRow() <= 1) return getDefaultUsersData();
+
+  const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, 7).getValues();
+  return data.map(r => ({
+    userId: String(r[0]),
+    username: String(r[1]),
+    password: String(r[2]),
+    fullName: String(r[3]),
+    roleId: String(r[4]),
+    unit: String(r[5]),
+    updatedAt: String(r[6] || '')
+  })).filter(u => u.userId && u.username);
+}
+
+/**
+ * Autentikasi Login Pengguna
+ */
+function loginUser(usernameInput, passwordInput) {
+  setupDatabase();
+  const cleanUser = String(usernameInput || '').trim().toLowerCase();
+  const cleanPass = String(passwordInput || '').trim();
+
+  const users = getAllUsersInternal();
+  const matched = users.find(
+    u => u.username.toLowerCase() === cleanUser && u.password === cleanPass
+  );
+
+  if (!matched) {
+    return {
+      success: false,
+      message: 'Username atau Password tidak sesuai. Silakan periksa kembali.'
+    };
+  }
+
+  appendAuditLog(
+    matched,
+    'LOGIN',
+    'Autentikasi',
+    matched.userId,
+    `Petugas ${matched.fullName} (${matched.roleId}) berhasil masuk ke sistem FlowTrack IGD`
+  );
+
+  return {
+    success: true,
+    user: matched,
+    patients: getPatients(),
+    roles: getRolePermissions(),
+    beds: getBedsConfiguration(),
+    users: getAllUsersInternal(),
+    staff: getMedicalStaff(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+/**
+ * Pengaturan Akun Mandiri: Pengguna mengganti Username, Password, atau Nama Lengkapnya sendiri
+ */
+function updateOwnAccount(payload) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_USERS);
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) throw new Error('Tabel pengguna kosong.');
+
+  const users = getAllUsersInternal();
+  const targetIdx = users.findIndex(u => u.userId === payload.userId);
+  if (targetIdx === -1) throw new Error('Akun pengguna tidak ditemukan.');
+
+  const currentUser = users[targetIdx];
+
+  if (payload.currentPassword !== currentUser.password) {
+    throw new Error('Password saat ini tidak sesuai.');
+  }
+
+  const newUsername = String(payload.newUsername || '').trim();
+  const newPassword = String(payload.newPassword || '').trim() || currentUser.password;
+  const newFullName = String(payload.newFullName || '').trim() || currentUser.fullName;
+
+  if (!newUsername) throw new Error('Username baru tidak boleh kosong.');
+
+  const duplicate = users.find(
+    u => u.username.toLowerCase() === newUsername.toLowerCase() && u.userId !== payload.userId
+  );
+  if (duplicate) {
+    throw new Error('Username "' + newUsername + '" sudah digunakan oleh akun lain.');
+  }
+
+  const now = new Date().toISOString();
+  const updatedUser = {
+    userId: currentUser.userId,
+    username: newUsername,
+    password: newPassword,
+    fullName: newFullName,
+    roleId: currentUser.roleId,
+    unit: currentUser.unit,
+    updatedAt: now
+  };
+
+  sheet.getRange(targetIdx + 2, 1, 1, 7).setValues([[
+    updatedUser.userId,
+    updatedUser.username,
+    updatedUser.password,
+    updatedUser.fullName,
+    updatedUser.roleId,
+    updatedUser.unit,
+    updatedUser.updatedAt
+  ]]);
+
+  appendAuditLog(
+    updatedUser,
+    'UPDATE_PROFIL',
+    'Master_Pengguna',
+    updatedUser.userId,
+    `Memperbarui profil/kredensial mandiri akun (${updatedUser.fullName} - username: ${updatedUser.username})`
+  );
+
+  return {
+    success: true,
+    user: updatedUser,
+    users: getAllUsersInternal(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+/**
+ * Super Admin: Menambah atau Mengedit Akun Pengguna
+ */
+function adminSaveUserAccount(userObj, actorObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_USERS);
+  const users = getAllUsersInternal();
+  const now = new Date().toISOString();
+
+  const cleanUsername = String(userObj.username || '').trim();
+  const cleanPassword = String(userObj.password || '').trim();
+  const cleanFullName = String(userObj.fullName || '').trim();
+
+  if (!cleanUsername || !cleanPassword || !cleanFullName) {
+    throw new Error('Nama lengkap, username, dan password wajib diisi.');
+  }
+
+  const duplicate = users.find(
+    u => u.username.toLowerCase() === cleanUsername.toLowerCase() && u.userId !== userObj.userId
+  );
+  if (duplicate) {
+    throw new Error('Username "' + cleanUsername + '" sudah terdaftar pada akun lain.');
+  }
+
+  const existingIdx = users.findIndex(u => u.userId === userObj.userId);
+
+  if (existingIdx > -1) {
+    const rowValues = [
+      userObj.userId,
+      cleanUsername,
+      cleanPassword,
+      cleanFullName,
+      userObj.roleId || 'PERAWAT_IGD',
+      userObj.unit || 'IGD Umum',
+      now
+    ];
+    sheet.getRange(existingIdx + 2, 1, 1, 7).setValues([rowValues]);
+    appendAuditLog(
+      actorObj,
+      'UPDATE_AKUN',
+      'Master_Pengguna',
+      userObj.userId,
+      `Memperbarui akun petugas: ${cleanFullName} (Role: ${userObj.roleId}, Username: ${cleanUsername})`
+    );
+  } else {
+    const newId = 'USR-' + new Date().getTime();
+    const rowValues = [
+      newId,
+      cleanUsername,
+      cleanPassword,
+      cleanFullName,
+      userObj.roleId || 'PERAWAT_IGD',
+      userObj.unit || 'IGD Umum',
+      now
+    ];
+    sheet.appendRow(rowValues);
+    appendAuditLog(
+      actorObj,
+      'CREATE_AKUN',
+      'Master_Pengguna',
+      newId,
+      `Menambahkan akun petugas baru: ${cleanFullName} (Role: ${userObj.roleId}, Username: ${cleanUsername})`
+    );
+  }
+
+  return {
+    success: true,
+    users: getAllUsersInternal(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+/**
+ * Super Admin: Menghapus Akun Pengguna
+ */
+function adminDeleteUserAccount(userId, actorObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_USERS);
+  const users = getAllUsersInternal();
+  const idx = users.findIndex(u => u.userId === userId);
+  if (idx === -1) throw new Error('Akun tidak ditemukan.');
+
+  if (users[idx].roleId === 'SUPER_ADMIN' && users.filter(u => u.roleId === 'SUPER_ADMIN').length <= 1) {
+    throw new Error('Tidak dapat menghapus satu-satunya akun Super Admin.');
+  }
+
+  const target = users[idx];
+  sheet.deleteRow(idx + 2);
+
+  appendAuditLog(
+    actorObj,
+    'DELETE_AKUN',
+    'Master_Pengguna',
+    userId,
+    `Menghapus akun petugas: ${target.fullName} (username: ${target.username})`
+  );
+
+  return {
+    success: true,
+    users: getAllUsersInternal(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+/**
+ * ============================================================================
+ * OPERASI CRUD PASIEN IGD (Master_Pasien) + PENCATATAN AUDIT LOG
+ * ============================================================================
+ */
+
+function getPatients() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_PATIENTS);
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+
+  const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, getPatientHeaders().length).getValues();
+  return data.map(row => rowToPatientObject(row)).filter(p => p && p.id);
+}
+
+function createPatient(patientObj, actorObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_PATIENTS);
+  const now = new Date().toISOString();
+
+  if (!patientObj.id) {
+    patientObj.id = 'IGD-' + new Date().getTime();
+  }
+  if (!patientObj.timestamps) {
+    patientObj.timestamps = {
+      arrivalAt: now,
+      triageAt: now,
+      doctorSeenAt: '',
+      diagnosticOrderAt: '',
+      diagnosticResultAt: '',
+      consultRequestedAt: '',
+      consultAnsweredAt: '',
+      decisionAt: '',
+      departureAt: ''
+    };
+  }
+  if (!patientObj.supportServices) {
+    patientObj.supportServices = {
+      lab: { status: 'NONE', note: '', updatedAt: '' },
+      radiology: { status: 'NONE', note: '', updatedAt: '' },
+      pharmacy: { status: 'NONE', note: '', updatedAt: '' },
+      specialistConsult: { status: 'NONE', specialistName: '', note: '', updatedAt: '' }
+    };
+  }
+  patientObj.updatedAt = now;
+
+  const rowData = patientObjectToRow(patientObj);
+  sheet.appendRow(rowData);
+
+  appendAuditLog(
+    actorObj,
+    'REGISTRASI_PASIEN',
+    'Master_Pasien',
+    `${patientObj.id} (${patientObj.mrNumber})`,
+    `Registrasi & Triase pasien baru: ${patientObj.name} (${patientObj.age}th/${patientObj.gender}) · Triase ${patientObj.triage} · Bed ${patientObj.bedNumber} · Diagnosa: ${patientObj.workingDiagnosis}`
+  );
+
+  return {
+    success: true,
+    patient: patientObj,
+    patients: getPatients(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+function updatePatient(patientObj, actorObj, customAuditDesc) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_PATIENTS);
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) throw new Error('Data pasien kosong.');
+
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+  const rowIndex = ids.indexOf(patientObj.id);
+  if (rowIndex === -1) throw new Error('ID Pasien tidak ditemukan: ' + patientObj.id);
+
+  patientObj.updatedAt = new Date().toISOString();
+  const rowData = patientObjectToRow(patientObj);
+  sheet.getRange(rowIndex + 2, 1, 1, rowData.length).setValues([rowData]);
+
+  const desc =
+    customAuditDesc ||
+    `Update klinis/alur pasien ${patientObj.name} (${patientObj.mrNumber}) · Bed ${patientObj.bedNumber} · Tahap: ${patientObj.flowStage} · Disposisi: ${patientObj.disposition}`;
+
+  appendAuditLog(
+    actorObj,
+    'UPDATE_KLINIS_ALUR',
+    'Master_Pasien',
+    `${patientObj.id} (${patientObj.mrNumber})`,
+    desc
+  );
+
+  return {
+    success: true,
+    patient: patientObj,
+    patients: getPatients(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+function deletePatient(patientId, actorObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_PATIENTS);
+  const lastRow = sheet.getLastRow();
+  if (lastRow <= 1) throw new Error('Data pasien tidak ditemukan.');
+
+  const allPatients = getPatients();
+  const target = allPatients.find(p => p.id === patientId);
+
+  const ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+  const rowIndex = ids.indexOf(patientId);
+  if (rowIndex === -1) throw new Error('ID Pasien tidak ditemukan: ' + patientId);
+
+  sheet.deleteRow(rowIndex + 2);
+
+  appendAuditLog(
+    actorObj,
+    'DELETE_PASIEN',
+    'Master_Pasien',
+    patientId,
+    `Menghapus data kunjungan pasien: ${target ? target.name + ' (' + target.mrNumber + ')' : patientId}`
+  );
+
+  return {
+    success: true,
+    deletedId: patientId,
+    patients: getPatients(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+function resetSimulationData(actorObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(SHEET_PATIENTS);
+  if (!sheet) {
+    setupDatabase();
+  } else {
+    if (sheet.getLastRow() > 1) {
+      sheet.getRange(2, 1, sheet.getLastRow() - 1, getPatientHeaders().length).clearContent();
+    }
+    seedPatientsToSheet(sheet);
+  }
+
+  appendAuditLog(
+    actorObj,
+    'RESET_SIMULASI',
+    'Master_Pasien',
+    'ALL_PATIENTS',
+    'Mereset seluruh data kunjungan pasien kembali ke skenario awal RSUD Rengasdengklok'
+  );
+
+  return {
+    success: true,
+    patients: getPatients(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+/**
+ * ============================================================================
+ * MANAJEMEN HAK AKSES ROLE (Master_Hak_Akses)
+ * ============================================================================
+ */
+
+function getRolePermissions() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_ROLES);
+  if (!sheet || sheet.getLastRow() <= 1) return getDefaultRolesData();
+
+  const numCols = Math.min(14, sheet.getLastColumn());
+  const data = sheet.getRange(2, 1, sheet.getLastRow() - 1, numCols).getValues();
+  return data.map(row => ({
+    roleId: String(row[0]),
+    roleName: String(row[1]),
+    description: String(row[2]),
+    permissions: {
+      viewTrackBoard: Boolean(row[3]),
+      viewBedMap: Boolean(row[4]),
+      viewBoarding: Boolean(row[5]),
+      viewYanmed: Boolean(row[6]),
+      canCreatePatient: Boolean(row[7]),
+      canAdvanceStage: Boolean(row[8]),
+      canUpdateSupport: Boolean(row[9]),
+      canManageBoarding: Boolean(row[10]),
+      canEditDeletePatient: Boolean(row[11]),
+      canExportReport: Boolean(row[12]),
+      canManageRbac: row[13] !== undefined ? Boolean(row[13]) : (String(row[0]) === 'SUPER_ADMIN')
+    }
+  }));
+}
+
+function saveRolePermissions(rolesArray, actorObj) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_ROLES);
+  if (!sheet) throw new Error('Sheet Master_Hak_Akses tidak ditemukan.');
+
+  if (sheet.getLastRow() > 1) {
+    sheet.getRange(2, 1, sheet.getLastRow() - 1, 14).clearContent();
+  }
+
+  const rows = rolesArray.map(r => [
+    r.roleId,
+    r.roleName,
+    r.description,
+    Boolean(r.permissions.viewTrackBoard),
+    Boolean(r.permissions.viewBedMap),
+    Boolean(r.permissions.viewBoarding),
+    Boolean(r.permissions.viewYanmed),
+    Boolean(r.permissions.canCreatePatient),
+    Boolean(r.permissions.canAdvanceStage),
+    Boolean(r.permissions.canUpdateSupport),
+    Boolean(r.permissions.canManageBoarding),
+    Boolean(r.permissions.canEditDeletePatient),
+    Boolean(r.permissions.canExportReport),
+    Boolean(r.permissions.canManageRbac)
+  ]);
+
+  sheet.getRange(2, 1, rows.length, 14).setValues(rows);
+
+  appendAuditLog(
+    actorObj,
+    'UPDATE_RBAC',
+    'Master_Hak_Akses',
+    '7_ROLE_MATRIX',
+    'Memperbarui matriks konfigurasi Hak Akses (RBAC) 7 Jabatan IGD & PONEK'
+  );
+
+  return {
+    success: true,
+    roles: getRolePermissions(),
+    auditLogs: getAuditLogs()
+  };
+}
+
+function patientObjectToRow(p) {
+  return [
+    p.id || '',
+    p.mrNumber || '',
+    p.name || '',
+    Number(p.age) || 0,
+    p.gender || 'L',
+    p.arrivalMode || 'Datang Sendiri',
+    p.chiefComplaint || '',
+    p.workingDiagnosis || '',
+    p.triage || 'KUNING',
+    p.zone || 'KUNING_MEDIK',
+    p.bedNumber || '',
+    p.doctorInCharge || '',
+    p.nurseInCharge || '',
+    p.flowStage || 'TRIAGED',
+    JSON.stringify(p.timestamps || {}),
+    JSON.stringify(p.supportServices || {}),
+    p.disposition || 'PENDING',
+    p.targetWard || '',
+    p.bottleneckReason || '',
+    p.notes || '',
+    p.updatedAt || new Date().toISOString()
+  ];
+}
+
+function rowToPatientObject(row) {
+  let timestamps = {};
+  let supportServices = {};
+  try { timestamps = JSON.parse(row[14] || '{}'); } catch (e) { timestamps = {}; }
+  try { supportServices = JSON.parse(row[15] || '{}'); } catch (e) { supportServices = {}; }
+
+  return {
+    id: String(row[0]),
+    mrNumber: String(row[1]),
+    name: String(row[2]),
+    age: Number(row[3]) || 0,
+    gender: String(row[4]),
+    arrivalMode: String(row[5]),
+    chiefComplaint: String(row[6]),
+    workingDiagnosis: String(row[7]),
+    triage: String(row[8]),
+    zone: String(row[9]),
+    bedNumber: String(row[10]),
+    doctorInCharge: String(row[11]),
+    nurseInCharge: String(row[12]),
+    flowStage: String(row[13]),
+    timestamps: timestamps,
+    supportServices: supportServices,
+    disposition: String(row[16] || 'PENDING'),
+    targetWard: String(row[17] || ''),
+    bottleneckReason: String(row[18] || ''),
+    notes: String(row[19] || ''),
+    updatedAt: String(row[20] || '')
+  };
+}
+
+/**
+ * ============================================================================
+ * DATA MASTER DEFAULT: AUDIT LOG, NAKES, 7 ROLE, 7 AKUN, 21 BED & SEED PASIEN
+ * ============================================================================
+ */
+
+function getDefaultAuditLogsData() {
+  const now = Date.now();
+  const min = 60 * 1000;
+  return [
+    {
+      logId: 'LOG-1005',
+      timestamp: new Date(now - 8 * min).toISOString(),
+      actorUsername: 'dokterigd',
+      actorFullName: 'dr. Aditya Pratama',
+      actorRole: 'DOKTER_UMUM',
+      actionType: 'UPDATE_KLINIS_ALUR',
+      moduleName: 'Master_Pasien',
+      targetId: 'IGD-1005 (RM-260895)',
+      description: 'Order pemeriksaan Darah Rutin Serial & NS1 Dengue untuk pasien An. Rizky Ramadhan di Bed KM-02'
+    },
+    {
+      logId: 'LOG-1004',
+      timestamp: new Date(now - 15 * min).toISOString(),
+      actorUsername: 'bidan',
+      actorFullName: 'Bd. Dewi Lestari, S.Tr.Keb',
+      actorRole: 'BIDAN_PONEK',
+      actionType: 'UPDATE_KLINIS_ALUR',
+      moduleName: 'Master_Pasien',
+      targetId: 'IGD-1002 (RM-260892)',
+      description: 'Update tahapan Ny. Siti Nurlaela (Bed PNK-01) ke BOARDING_ADMISSION · Target: KAMAR_OPERASI (Advis dr. Rina Kartika, Sp.OG)'
+    },
+    {
+      logId: 'LOG-1003',
+      timestamp: new Date(now - 28 * min).toISOString(),
+      actorUsername: 'dpjp',
+      actorFullName: 'dr. Hendra Gunawan, Sp.JP',
+      actorRole: 'DOKTER_DPJP',
+      actionType: 'UPDATE_KLINIS_ALUR',
+      moduleName: 'Master_Pasien',
+      targetId: 'IGD-1001 (RM-260891)',
+      description: 'Verifikasi jawaban Konsul DPJP Kardiologi untuk Tn. H. Karmana Wijaya (Bed RES-01): Acc Rawat ICU / ICCU segera'
+    },
+    {
+      logId: 'LOG-1002',
+      timestamp: new Date(now - 45 * min).toISOString(),
+      actorUsername: 'kaigd',
+      actorFullName: 'dr. H. Budi Santoso, Sp.EM',
+      actorRole: 'KA_INSTALASI_IGD',
+      actionType: 'UPDATE_BED',
+      moduleName: 'Master_Bed_Zona',
+      targetId: 'RES-01',
+      description: 'Memverifikasi kesiapan peralatan resusitasi pada Master Bed RES-01 (Zona Merah Resusitasi)'
+    },
+    {
+      logId: 'LOG-1001',
+      timestamp: new Date(now - 60 * min).toISOString(),
+      actorUsername: 'superadmin',
+      actorFullName: 'Super Admin IT & Sistem',
+      actorRole: 'SUPER_ADMIN',
+      actionType: 'INIT_SYSTEM',
+      moduleName: 'Audit_Log_Sistem',
+      targetId: '6_SHEETS_DB',
+      description: 'Inisialisasi struktur 6 Sheet Database FlowTrack IGD & PONEK RSUD Rengasdengklok berhasil dijalankan'
+    }
+  ];
+}
+
+function getDefaultMedicalStaffData() {
+  const now = new Date().toISOString();
+  return [
+    {
+      staffId: 'MED-001',
+      nipSip: '19790514 200604 1 002',
+      fullName: 'dr. Hendra Gunawan, Sp.JP',
+      category: 'DOKTER_DPJP',
+      specialtyOrUnit: 'SMF Jantung & Pembuluh Darah (Kardiologi)',
+      phone: '0812-8801-1001',
+      schedule: 'On-Call Konsulen 24 Jam',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-002',
+      nipSip: '19810821 200801 2 005',
+      fullName: 'dr. Rina Kartika, Sp.OG',
+      category: 'DOKTER_DPJP',
+      specialtyOrUnit: 'SMF Obstetri & Ginekologi (PONEK)',
+      phone: '0812-8801-1002',
+      schedule: 'On-Call Konsulen 24 Jam',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-003',
+      nipSip: '19831104 200902 1 003',
+      fullName: 'dr. Farhan Akbar, Sp.OT',
+      category: 'DOKTER_DPJP',
+      specialtyOrUnit: 'SMF Bedah Orthopaedi & Traumatologi',
+      phone: '0812-8801-1003',
+      schedule: 'On-Call Konsulen 24 Jam',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-004',
+      nipSip: '19800219 200701 1 004',
+      fullName: 'dr. Lukman Hakim, Sp.PD',
+      category: 'DOKTER_DPJP',
+      specialtyOrUnit: 'SMF Penyakit Dalam (Interna)',
+      phone: '0812-8801-1004',
+      schedule: 'On-Call Konsulen 24 Jam',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-005',
+      nipSip: '19850610 201101 2 009',
+      fullName: 'dr. Clara Wijaya, Sp.A',
+      category: 'DOKTER_DPJP',
+      specialtyOrUnit: 'SMF Kesehatan Anak & Perinatologi',
+      phone: '0812-8801-1005',
+      schedule: 'On-Call Konsulen 24 Jam',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-006',
+      nipSip: '19820928 201001 1 007',
+      fullName: 'dr. Wahyu Hidayat, Sp.P',
+      category: 'DOKTER_DPJP',
+      specialtyOrUnit: 'SMF Paru & Respirasi (Isolasi)',
+      phone: '0812-8801-1006',
+      schedule: 'On-Call Konsulen 24 Jam',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-007',
+      nipSip: '19780311 200501 1 001',
+      fullName: 'dr. H. Budi Santoso, Sp.EM',
+      category: 'DOKTER_DPJP',
+      specialtyOrUnit: 'Kepala Instalasi IGD / Spesialis Emergency',
+      phone: '0812-8801-1007',
+      schedule: 'Jam Kerja & Supervisi',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-008',
+      nipSip: '19910415 201801 1 011',
+      fullName: 'dr. Aditya Pratama',
+      category: 'DOKTER_IGD',
+      specialtyOrUnit: 'Dokter Umum Jaga IGD',
+      phone: '0813-9902-2001',
+      schedule: 'Shift Pagi / Siang',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-009',
+      nipSip: '19920722 201901 2 014',
+      fullName: 'dr. Melati Kusuma',
+      category: 'DOKTER_IGD',
+      specialtyOrUnit: 'Dokter Umum Jaga IGD & PONEK',
+      phone: '0813-9902-2002',
+      schedule: 'Shift Siang / Malam',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-010',
+      nipSip: '19931205 202001 1 018',
+      fullName: 'dr. Fajar Nugraha',
+      category: 'DOKTER_IGD',
+      specialtyOrUnit: 'Dokter Umum Jaga IGD',
+      phone: '0813-9902-2003',
+      schedule: 'Shift Malam / Pagi',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-011',
+      nipSip: '19880112 201201 1 009',
+      fullName: 'Ns. Hendra Wijaya, S.Kep',
+      category: 'PERAWAT_IGD',
+      specialtyOrUnit: 'Koordinator Keperawatan IGD',
+      phone: '0815-7703-3001',
+      schedule: 'Shift Pagi & Supervisi',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-012',
+      nipSip: '19940318 201903 2 012',
+      fullName: 'Ns. Ratna Sari, S.Kep',
+      category: 'PERAWAT_IGD',
+      specialtyOrUnit: 'Perawat Pelaksana Zona Resusitasi & Medik',
+      phone: '0815-7703-3002',
+      schedule: 'Shift Pagi / Siang',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-013',
+      nipSip: '19930829 201803 1 015',
+      fullName: 'Ns. Bambang Wijaya, S.Kep',
+      category: 'PERAWAT_IGD',
+      specialtyOrUnit: 'Perawat Pelaksana Zona Bedah & Isolasi',
+      phone: '0815-7703-3003',
+      schedule: 'Shift Siang / Malam',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-014',
+      nipSip: '19960507 202103 2 020',
+      fullName: 'Ns. Siska Amelia, S.Kep',
+      category: 'PERAWAT_IGD',
+      specialtyOrUnit: 'Perawat Pelaksana Triase & Zona Hijau',
+      phone: '0815-7703-3004',
+      schedule: 'Shift Pagi / Malam',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-015',
+      nipSip: '19941011 201903 2 016',
+      fullName: 'Bd. Dewi Lestari, S.Tr.Keb',
+      category: 'BIDAN_PONEK',
+      specialtyOrUnit: 'Bidan Koordinator PONEK & Maternal',
+      phone: '0816-6604-4001',
+      schedule: 'Shift Pagi / Siang',
+      status: 'AKTIF',
+      updatedAt: now
+    },
+    {
+      staffId: 'MED-016',
+      nipSip: '19961224 202103 2 022',
+      fullName: 'Bd. Nisa Fitriani, A.Md.Keb',
+      category: 'BIDAN_PONEK',
+      specialtyOrUnit: 'Bidan Pelaksana PONEK & Neonatal',
+      phone: '0816-6604-4002',
+      schedule: 'Shift Siang / Malam',
+      status: 'AKTIF',
+      updatedAt: now
+    }
+  ];
+}
+
+function getDefaultRolesData() {
+  return [
+    {
+      roleId: 'SUPER_ADMIN',
+      roleName: 'Super Admin',
+      description: 'Kendali penuh sistem, manajemen akun & kredensial pengguna, data master bed & nakes, audit log, matriks hak akses, dan seluruh fitur klinis/analitik.',
+      permissions: {
+        viewTrackBoard: true,
+        viewBedMap: true,
+        viewBoarding: true,
+        viewYanmed: true,
+        canCreatePatient: true,
+        canAdvanceStage: true,
+        canUpdateSupport: true,
+        canManageBoarding: true,
+        canEditDeletePatient: true,
+        canExportReport: true,
+        canManageRbac: true
+      }
+    },
+    {
+      roleId: 'KA_INSTALASI_IGD',
+      roleName: 'Kepala Instalasi IGD',
+      description: 'Monitoring eksekutif IGD & PONEK, pengelolaan Data Master Bed & Nakes, evaluasi capaian mutu Yanmed, audit bottleneck, dan manajemen operasional.',
+      permissions: {
+        viewTrackBoard: true,
+        viewBedMap: true,
+        viewBoarding: true,
+        viewYanmed: true,
+        canCreatePatient: true,
+        canAdvanceStage: true,
+        canUpdateSupport: true,
+        canManageBoarding: true,
+        canEditDeletePatient: true,
+        canExportReport: true,
+        canManageRbac: true
+      }
+    },
+    {
+      roleId: 'KOORDINATOR_IGD',
+      roleName: 'Koordinator IGD',
+      description: 'Supervisi alur pelayanan harian, koordinasi bed management, percepatan boarding, dan rekap laporan.',
+      permissions: {
+        viewTrackBoard: true,
+        viewBedMap: true,
+        viewBoarding: true,
+        viewYanmed: true,
+        canCreatePatient: true,
+        canAdvanceStage: true,
+        canUpdateSupport: true,
+        canManageBoarding: true,
+        canEditDeletePatient: true,
+        canExportReport: true,
+        canManageRbac: false
+      }
+    },
+    {
+      roleId: 'DOKTER_UMUM',
+      roleName: 'Dokter Umum IGD',
+      description: 'Pelaksanaan triase medis, asesmen dokter jaga, instruksi penunjang Lab/Rad/Farmasi, konsul DPJP, dan disposisi.',
+      permissions: {
+        viewTrackBoard: true,
+        viewBedMap: true,
+        viewBoarding: true,
+        viewYanmed: false,
+        canCreatePatient: true,
+        canAdvanceStage: true,
+        canUpdateSupport: true,
+        canManageBoarding: true,
+        canEditDeletePatient: false,
+        canExportReport: false,
+        canManageRbac: false
+      }
+    },
+    {
+      roleId: 'DOKTER_DPJP',
+      roleName: 'Dokter DPJP (Spesialis)',
+      description: 'Meninjau pasien konsul spesialistik, memberikan jawaban advis terapi/rawat inap, dan persetujuan disposisi.',
+      permissions: {
+        viewTrackBoard: true,
+        viewBedMap: true,
+        viewBoarding: true,
+        viewYanmed: true,
+        canCreatePatient: false,
+        canAdvanceStage: true,
+        canUpdateSupport: true,
+        canManageBoarding: true,
+        canEditDeletePatient: false,
+        canExportReport: false,
+        canManageRbac: false
+      }
+    },
+    {
+      roleId: 'PERAWAT_IGD',
+      roleName: 'Perawat IGD',
+      description: 'Registrasi & triase pasien baru, pembaruan tahapan asuhan keperawatan, progres penunjang, dan transfer boarding.',
+      permissions: {
+        viewTrackBoard: true,
+        viewBedMap: true,
+        viewBoarding: true,
+        viewYanmed: false,
+        canCreatePatient: true,
+        canAdvanceStage: true,
+        canUpdateSupport: true,
+        canManageBoarding: true,
+        canEditDeletePatient: false,
+        canExportReport: false,
+        canManageRbac: false
+      }
+    },
+    {
+      roleId: 'BIDAN_PONEK',
+      roleName: 'Bidan IGD & PONEK',
+      description: 'Penanganan pasien maternal & neonatal di Zona PONEK, pencatatan triase kebidanan, penunjang, dan transfer OK/Ruangan.',
+      permissions: {
+        viewTrackBoard: true,
+        viewBedMap: true,
+        viewBoarding: true,
+        viewYanmed: false,
+        canCreatePatient: true,
+        canAdvanceStage: true,
+        canUpdateSupport: true,
+        canManageBoarding: true,
+        canEditDeletePatient: false,
+        canExportReport: false,
+        canManageRbac: false
+      }
+    }
+  ];
+}
+
+function getDefaultUsersData() {
+  const now = new Date().toISOString();
+  return [
+    {
+      userId: 'USR-001',
+      username: 'superadmin',
+      password: 'password123',
+      fullName: 'Super Admin IT & Sistem',
+      roleId: 'SUPER_ADMIN',
+      unit: 'IT & Manajemen RSUD',
+      updatedAt: now
+    },
+    {
+      userId: 'USR-002',
+      username: 'kaigd',
+      password: 'password123',
+      fullName: 'dr. H. Budi Santoso, Sp.EM',
+      roleId: 'KA_INSTALASI_IGD',
+      unit: 'Kepala Instalasi IGD',
+      updatedAt: now
+    },
+    {
+      userId: 'USR-003',
+      username: 'koordigd',
+      password: 'password123',
+      fullName: 'Ns. Hendra Wijaya, S.Kep',
+      roleId: 'KOORDINATOR_IGD',
+      unit: 'Koordinator Keperawatan IGD',
+      updatedAt: now
+    },
+    {
+      userId: 'USR-004',
+      username: 'dokterigd',
+      password: 'password123',
+      fullName: 'dr. Aditya Pratama',
+      roleId: 'DOKTER_UMUM',
+      unit: 'Dokter Jaga IGD',
+      updatedAt: now
+    },
+    {
+      userId: 'USR-005',
+      username: 'dpjp',
+      password: 'password123',
+      fullName: 'dr. Hendra Gunawan, Sp.JP',
+      roleId: 'DOKTER_DPJP',
+      unit: 'SMF Jantung & Pembuluh Darah',
+      updatedAt: now
+    },
+    {
+      userId: 'USR-006',
+      username: 'perawat',
+      password: 'password123',
+      fullName: 'Ns. Ratna Sari, S.Kep',
+      roleId: 'PERAWAT_IGD',
+      unit: 'Perawat Pelaksana IGD',
+      updatedAt: now
+    },
+    {
+      userId: 'USR-007',
+      username: 'bidan',
+      password: 'password123',
+      fullName: 'Bd. Dewi Lestari, S.Tr.Keb',
+      roleId: 'BIDAN_PONEK',
+      unit: 'Instalasi PONEK & Maternal',
+      updatedAt: now
+    }
+  ];
+}
+
+function getDefaultBedsData() {
+  return [
+    { bedNumber: 'RES-01', zone: 'RESUSITASI', zoneLabel: 'Zona Merah (Resusitasi)', capacityType: 'Resusitasi Kritis' },
+    { bedNumber: 'RES-02', zone: 'RESUSITASI', zoneLabel: 'Zona Merah (Resusitasi)', capacityType: 'Resusitasi Kritis' },
+    { bedNumber: 'RES-03', zone: 'RESUSITASI', zoneLabel: 'Zona Merah (Resusitasi)', capacityType: 'Resusitasi Kritis' },
+    { bedNumber: 'KB-01', zone: 'KUNING_BEDAH', zoneLabel: 'Zona Kuning Bedah', capacityType: 'Trauma & Bedah' },
+    { bedNumber: 'KB-02', zone: 'KUNING_BEDAH', zoneLabel: 'Zona Kuning Bedah', capacityType: 'Trauma & Bedah' },
+    { bedNumber: 'KB-03', zone: 'KUNING_BEDAH', zoneLabel: 'Zona Kuning Bedah', capacityType: 'Trauma & Bedah' },
+    { bedNumber: 'KB-04', zone: 'KUNING_BEDAH', zoneLabel: 'Zona Kuning Bedah', capacityType: 'Trauma & Bedah' },
+    { bedNumber: 'KM-01', zone: 'KUNING_MEDIK', zoneLabel: 'Zona Kuning Non-Bedah', capacityType: 'Observasi Medik' },
+    { bedNumber: 'KM-02', zone: 'KUNING_MEDIK', zoneLabel: 'Zona Kuning Non-Bedah', capacityType: 'Observasi Medik' },
+    { bedNumber: 'KM-03', zone: 'KUNING_MEDIK', zoneLabel: 'Zona Kuning Non-Bedah', capacityType: 'Observasi Medik' },
+    { bedNumber: 'KM-04', zone: 'KUNING_MEDIK', zoneLabel: 'Zona Kuning Non-Bedah', capacityType: 'Observasi Medik' },
+    { bedNumber: 'KM-05', zone: 'KUNING_MEDIK', zoneLabel: 'Zona Kuning Non-Bedah', capacityType: 'Observasi Medik' },
+    { bedNumber: 'HJ-01', zone: 'HIJAU', zoneLabel: 'Zona Hijau (Non-Urgent)', capacityType: 'Tindakan Ringan' },
+    { bedNumber: 'HJ-02', zone: 'HIJAU', zoneLabel: 'Zona Hijau (Non-Urgent)', capacityType: 'Tindakan Ringan' },
+    { bedNumber: 'HJ-03', zone: 'HIJAU', zoneLabel: 'Zona Hijau (Non-Urgent)', capacityType: 'Tindakan Ringan' },
+    { bedNumber: 'HJ-04', zone: 'HIJAU', zoneLabel: 'Zona Hijau (Non-Urgent)', capacityType: 'Tindakan Ringan' },
+    { bedNumber: 'PNK-01', zone: 'PONEK', zoneLabel: 'Zona PONEK (Maternal & Neonatal)', capacityType: 'Kebidanan Darurat' },
+    { bedNumber: 'PNK-02', zone: 'PONEK', zoneLabel: 'Zona PONEK (Maternal & Neonatal)', capacityType: 'Kebidanan Darurat' },
+    { bedNumber: 'PNK-03', zone: 'PONEK', zoneLabel: 'Zona PONEK (Maternal & Neonatal)', capacityType: 'Neonatal / Inkubator' },
+    { bedNumber: 'ISO-01', zone: 'ISOLASI', zoneLabel: 'Zona Isolasi Tekanan Negatif', capacityType: 'Isolasi Airborne' },
+    { bedNumber: 'ISO-02', zone: 'ISOLASI', zoneLabel: 'Zona Isolasi Tekanan Negatif', capacityType: 'Isolasi Infeksius' }
+  ];
+}
+
+function seedPatientsToSheet(sheet) {
+  const now = Date.now();
+  const min = 60 * 1000;
+  const hr = 60 * min;
+
+  const seedPatients = [
+    {
+      id: 'IGD-1001',
+      mrNumber: 'RM-260891',
+      name: 'Tn. H. Karmana Wijaya',
+      age: 62,
+      gender: 'L',
+      arrivalMode: 'Ambulans/SPGDT',
+      chiefComplaint: 'Nyeri dada kiri menjalar ke rahang & keringat dingin sejak 2 jam SMRS',
+      workingDiagnosis: 'STEMI Anterior Killip II + Krisis Hipertensi',
+      triage: 'MERAH',
+      zone: 'RESUSITASI',
+      bedNumber: 'RES-01',
+      doctorInCharge: 'dr. Aditya Pratama',
+      nurseInCharge: 'Ns. Ratna Sari, S.Kep',
+      flowStage: 'BOARDING_ADMISSION',
+      timestamps: {
+        arrivalAt: new Date(now - (6 * hr + 35 * min)).toISOString(),
+        triageAt: new Date(now - (6 * hr + 34 * min)).toISOString(),
+        doctorSeenAt: new Date(now - (6 * hr + 32 * min)).toISOString(),
+        diagnosticOrderAt: new Date(now - (6 * hr + 15 * min)).toISOString(),
+        diagnosticResultAt: new Date(now - (5 * hr + 20 * min)).toISOString(),
+        consultRequestedAt: new Date(now - (5 * hr + 10 * min)).toISOString(),
+        consultAnsweredAt: new Date(now - (4 * hr + 25 * min)).toISOString(),
+        decisionAt: new Date(now - (4 * hr + 15 * min)).toISOString(),
+        departureAt: ''
+      },
+      supportServices: {
+        lab: { status: 'COMPLETED', note: 'Troponin I meningkat (4.8 ng/mL)', updatedAt: new Date(now - 320 * min).toISOString() },
+        radiology: { status: 'COMPLETED', note: 'Ro Thorax: Kardiomegali + Kongesti Paru', updatedAt: new Date(now - 310 * min).toISOString() },
+        pharmacy: { status: 'COMPLETED', note: 'Loading DAPT, Heparin & Nitrat IV', updatedAt: new Date(now - 290 * min).toISOString() },
+        specialistConsult: { status: 'COMPLETED', specialistName: 'dr. Hendra Gunawan, Sp.JP', note: 'Acc Rawat ICU / ICCU segera', updatedAt: new Date(now - 265 * min).toISOString() }
+      },
+      disposition: 'RAWAT_INAP',
+      targetWard: 'ICU',
+      bottleneckReason: 'Menunggu Bed Rawat Inap Penuh',
+      notes: 'Pasien tertahan boarding > 6 jam karena bed ICU masih proses dekontaminasi pasien pindah.',
+      updatedAt: new Date(now - 15 * min).toISOString()
+    },
+    {
+      id: 'IGD-1002',
+      mrNumber: 'RM-260892',
+      name: 'Ny. Siti Nurlaela',
+      age: 29,
+      gender: 'P',
+      arrivalMode: 'Rujukan Puskesmas/RS',
+      chiefComplaint: 'Hamil 38 minggu, kejang 1x di rumah, tekanan darah 190/120 mmHg',
+      workingDiagnosis: 'G2P1A0 Hamil 38 Minggu + Eklamsia + Gawat Janin',
+      triage: 'MERAH',
+      zone: 'PONEK',
+      bedNumber: 'PNK-01',
+      doctorInCharge: 'dr. Melati Kusuma',
+      nurseInCharge: 'Bd. Dewi Lestari, S.Tr.Keb',
+      flowStage: 'BOARDING_ADMISSION',
+      timestamps: {
+        arrivalAt: new Date(now - (4 * hr + 40 * min)).toISOString(),
+        triageAt: new Date(now - (4 * hr + 39 * min)).toISOString(),
+        doctorSeenAt: new Date(now - (4 * hr + 37 * min)).toISOString(),
+        diagnosticOrderAt: new Date(now - (4 * hr + 20 * min)).toISOString(),
+        diagnosticResultAt: new Date(now - (3 * hr + 40 * min)).toISOString(),
+        consultRequestedAt: new Date(now - (3 * hr + 35 * min)).toISOString(),
+        consultAnsweredAt: new Date(now - (2 * hr + 50 * min)).toISOString(),
+        decisionAt: new Date(now - (2 * hr + 40 * min)).toISOString(),
+        departureAt: ''
+      },
+      supportServices: {
+        lab: { status: 'COMPLETED', note: 'Proteinuria +3, Trombosit 98.000', updatedAt: new Date(now - 220 * min).toISOString() },
+        radiology: { status: 'NONE', note: '-', updatedAt: '' },
+        pharmacy: { status: 'COMPLETED', note: 'Regimen MgSO4 & Nifedipin', updatedAt: new Date(now - 210 * min).toISOString() },
+        specialistConsult: { status: 'COMPLETED', specialistName: 'dr. Rina Kartika, Sp.OG', note: 'Cito SC di Kamar Operasi', updatedAt: new Date(now - 170 * min).toISOString() }
+      },
+      disposition: 'RAWAT_INAP',
+      targetWard: 'KAMAR_OPERASI',
+      bottleneckReason: 'Observasi Klinis Lanjutan',
+      notes: 'Stabilisasi tekanan darah pra-induksi anestesi dan persiapan OK Cito.',
+      updatedAt: new Date(now - 10 * min).toISOString()
+    },
+    {
+      id: 'IGD-1003',
+      mrNumber: 'RM-260893',
+      name: 'Tn. Dedi Supriyadi',
+      age: 34,
+      gender: 'L',
+      arrivalMode: 'Ambulans/SPGDT',
+      chiefComplaint: 'Luka robek paha kanan & deformitas tungkai pasca KLL motor vs truk di Jalur Pantura',
+      workingDiagnosis: 'Open Fracture Tibia Fibula Dextra Grade IIIA + Cedera Kepala Ringan',
+      triage: 'KUNING',
+      zone: 'KUNING_BEDAH',
+      bedNumber: 'KB-01',
+      doctorInCharge: 'dr. Aditya Pratama',
+      nurseInCharge: 'Ns. Bambang Wijaya, S.Kep',
+      flowStage: 'DIAGNOSTIC_AND_CONSULT',
+      timestamps: {
+        arrivalAt: new Date(now - (3 * hr + 15 * min)).toISOString(),
+        triageAt: new Date(now - (3 * hr + 13 * min)).toISOString(),
+        doctorSeenAt: new Date(now - (3 * hr + 9 * min)).toISOString(),
+        diagnosticOrderAt: new Date(now - (2 * hr + 50 * min)).toISOString(),
+        diagnosticResultAt: new Date(now - (1 * hr + 45 * min)).toISOString(),
+        consultRequestedAt: new Date(now - (1 * hr + 40 * min)).toISOString(),
+        consultAnsweredAt: '',
+        decisionAt: '',
+        departureAt: ''
+      },
+      supportServices: {
+        lab: { status: 'COMPLETED', note: 'Hb 10.8 g/dL, Gol Darah O+', updatedAt: new Date(now - 110 * min).toISOString() },
+        radiology: { status: 'COMPLETED', note: 'Ro Cruris Dextra & CT Kepala selesai', updatedAt: new Date(now - 105 * min).toISOString() },
+        pharmacy: { status: 'COMPLETED', note: 'Ketorolac IV, Ceftriaxone 2g, ATS/Tetagam', updatedAt: new Date(now - 120 * min).toISOString() },
+        specialistConsult: { status: 'IN_PROGRESS', specialistName: 'dr. Farhan Akbar, Sp.OT', note: 'Menunggu jawaban konsul jadwal debridement', updatedAt: new Date(now - 100 * min).toISOString() }
+      },
+      disposition: 'PENDING',
+      targetWard: 'KAMAR_OPERASI',
+      bottleneckReason: 'Menunggu Jawaban Konsul DPJP',
+      notes: 'Bidai spalk sudah terpasang, perdarahan aktif terkontrol.',
+      updatedAt: new Date(now - 20 * min).toISOString()
+    },
+    {
+      id: 'IGD-1004',
+      mrNumber: 'RM-260894',
+      name: 'Ny. Hj. Mimin Mintarsih',
+      age: 57,
+      gender: 'P',
+      arrivalMode: 'Datang Sendiri',
+      chiefComplaint: 'Lemas seluruh tubuh, mual muntah, riwayat DM tidak terkontrol',
+      workingDiagnosis: 'Ketoasidosis Diabetikum (KAD) + Dehidrasi Sedang-Berat',
+      triage: 'KUNING',
+      zone: 'KUNING_MEDIK',
+      bedNumber: 'KM-01',
+      doctorInCharge: 'dr. Melati Kusuma',
+      nurseInCharge: 'Ns. Ratna Sari, S.Kep',
+      flowStage: 'BOARDING_ADMISSION',
+      timestamps: {
+        arrivalAt: new Date(now - (5 * hr + 10 * min)).toISOString(),
+        triageAt: new Date(now - (5 * hr + 8 * min)).toISOString(),
+        doctorSeenAt: new Date(now - (5 * hr + 4 * min)).toISOString(),
+        diagnosticOrderAt: new Date(now - (4 * hr + 45 * min)).toISOString(),
+        diagnosticResultAt: new Date(now - (3 * hr + 30 * min)).toISOString(),
+        consultRequestedAt: new Date(now - (3 * hr + 20 * min)).toISOString(),
+        consultAnsweredAt: new Date(now - (2 * hr + 30 * min)).toISOString(),
+        decisionAt: new Date(now - (2 * hr + 20 * min)).toISOString(),
+        departureAt: ''
+      },
+      supportServices: {
+        lab: { status: 'COMPLETED', note: 'GDS 486 mg/dL, Keton darah (+), AGD Asidosis', updatedAt: new Date(now - 210 * min).toISOString() },
+        radiology: { status: 'COMPLETED', note: 'Ro Thorax dalam batas normal', updatedAt: new Date(now - 200 * min).toISOString() },
+        pharmacy: { status: 'COMPLETED', note: 'Rehidrasi NaCl 0.9% + Drip Insulin', updatedAt: new Date(now - 195 * min).toISOString() },
+        specialistConsult: { status: 'COMPLETED', specialistName: 'dr. Lukman Hakim, Sp.PD', note: 'Rawat HCU untuk koreksi elektrolit & drip insulin', updatedAt: new Date(now - 150 * min).toISOString() }
+      },
+      disposition: 'RAWAT_INAP',
+      targetWard: 'HCU',
+      bottleneckReason: 'Menunggu Bed Rawat Inap Penuh',
+      notes: 'Menunggu pasien HCU Bed 3 pindah ke Bangsal Penyakit Dalam.',
+      updatedAt: new Date(now - 12 * min).toISOString()
+    },
+    {
+      id: 'IGD-1005',
+      mrNumber: 'RM-260895',
+      name: 'An. Rizky Ramadhan',
+      age: 9,
+      gender: 'L',
+      arrivalMode: 'Datang Sendiri',
+      chiefComplaint: 'Demam tinggi 4 hari, mimisan 1x pagi tadi, nyeri ulu hati',
+      workingDiagnosis: 'DHF Grade II (Demam Berdarah Dengue dengan Warning Signs)',
+      triage: 'KUNING',
+      zone: 'KUNING_MEDIK',
+      bedNumber: 'KM-02',
+      doctorInCharge: 'dr. Aditya Pratama',
+      nurseInCharge: 'Ns. Siska Amelia, S.Kep',
+      flowStage: 'DIAGNOSTIC_AND_CONSULT',
+      timestamps: {
+        arrivalAt: new Date(now - (1 * hr + 50 * min)).toISOString(),
+        triageAt: new Date(now - (1 * hr + 48 * min)).toISOString(),
+        doctorSeenAt: new Date(now - (1 * hr + 44 * min)).toISOString(),
+        diagnosticOrderAt: new Date(now - (1 * hr + 30 * min)).toISOString(),
+        diagnosticResultAt: '',
+        consultRequestedAt: '',
+        consultAnsweredAt: '',
+        decisionAt: '',
+        departureAt: ''
+      },
+      supportServices: {
+        lab: { status: 'IN_PROGRESS', note: 'Darah Rutin Serial & NS1/IgG IgM Dengue', updatedAt: new Date(now - 90 * min).toISOString() },
+        radiology: { status: 'NONE', note: '-', updatedAt: '' },
+        pharmacy: { status: 'COMPLETED', note: 'Infus RL 5 ml/kgBB/jam & Paracetamol IV', updatedAt: new Date(now - 85 * min).toISOString() },
+        specialistConsult: { status: 'NONE', specialistName: 'dr. Clara Wijaya, Sp.A', note: 'Menunggu hasil trombosit & hematokrit terbaru', updatedAt: '' }
+      },
+      disposition: 'PENDING',
+      targetWard: 'BANGSAL_UMUM',
+      bottleneckReason: 'Menunggu Hasil Lab/Radiologi',
+      notes: 'Observasi tanda syok dan perdarahan mukosa.',
+      updatedAt: new Date(now - 8 * min).toISOString()
+    },
+    {
+      id: 'IGD-1006',
+      mrNumber: 'RM-260896',
+      name: 'Tn. Asep Saepudin',
+      age: 48,
+      gender: 'L',
+      arrivalMode: 'Rujukan Puskesmas/RS',
+      chiefComplaint: 'Batuk darah segar +- 100 cc, sesak napas, riwayat pengobatan paru tidak tuntas',
+      workingDiagnosis: 'Hemoptisis Ec Susp. TB Paru Relaps + Pneumonia',
+      triage: 'KUNING',
+      zone: 'ISOLASI',
+      bedNumber: 'ISO-01',
+      doctorInCharge: 'dr. Melati Kusuma',
+      nurseInCharge: 'Ns. Bambang Wijaya, S.Kep',
+      flowStage: 'DECISION_MADE',
+      timestamps: {
+        arrivalAt: new Date(now - (3 * hr + 40 * min)).toISOString(),
+        triageAt: new Date(now - (3 * hr + 38 * min)).toISOString(),
+        doctorSeenAt: new Date(now - (3 * hr + 35 * min)).toISOString(),
+        diagnosticOrderAt: new Date(now - (3 * hr + 15 * min)).toISOString(),
+        diagnosticResultAt: new Date(now - (2 * hr + 10 * min)).toISOString(),
+        consultRequestedAt: new Date(now - (2 * hr + 0 * min)).toISOString(),
+        consultAnsweredAt: new Date(now - (1 * hr + 15 * min)).toISOString(),
+        decisionAt: new Date(now - (1 * hr + 5 * min)).toISOString(),
+        departureAt: ''
+      },
+      supportServices: {
+        lab: { status: 'COMPLETED', note: 'Hb 11.2, Leukosit 14.500, TCM diproses', updatedAt: new Date(now - 130 * min).toISOString() },
+        radiology: { status: 'COMPLETED', note: 'Ro Thorax: Kavitas & Infiltrat Apex Bilateral', updatedAt: new Date(now - 125 * min).toISOString() },
+        pharmacy: { status: 'COMPLETED', note: 'Asam Traneksamat IV & O2 Nasal Kanul', updatedAt: new Date(now - 140 * min).toISOString() },
+        specialistConsult: { status: 'COMPLETED', specialistName: 'dr. Wahyu Hidayat, Sp.P', note: 'Acc Rawat Ruang Isolasi Tekanan Negatif', updatedAt: new Date(now - 75 * min).toISOString() }
+      },
+      disposition: 'RAWAT_INAP',
+      targetWard: 'ISOLASI_INAP',
+      bottleneckReason: 'Menunggu Bed Rawat Inap Penuh',
+      notes: 'Menunggu konfirmasi kesiapan kamar Isolasi Rawat Inap.',
+      updatedAt: new Date(now - 18 * min).toISOString()
+    }
+  ];
+
+  const rows = seedPatients.map(p => patientObjectToRow(p));
+  sheet.getRange(2, 1, rows.length, getPatientHeaders().length).setValues(rows);
+}

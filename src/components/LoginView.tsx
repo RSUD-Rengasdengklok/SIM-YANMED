@@ -169,7 +169,7 @@ export function LoginView({ onSuccess, supabaseConfigured, onOpenTvDisplay }: Lo
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/85 dark:bg-[#0D1A14]/85 hover:bg-white dark:hover:bg-[#13261E] border border-[#C3DEC9] dark:border-[#24513C] text-[#064E3B] dark:text-emerald-300 text-xs font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
             >
               <Tv className="w-3.5 h-3.5" />
-              <span>Layar TV Bed</span>
+              <span>Layar TV</span>
             </button>
           )}
           <div className="hidden md:flex items-center gap-3">
@@ -313,7 +313,7 @@ export function LoginView({ onSuccess, supabaseConfigured, onOpenTvDisplay }: Lo
                 className="w-full py-2.5 px-5 rounded-full bg-[#E8F5EC]/90 dark:bg-[#132E22]/90 hover:bg-[#D5ECDC] dark:hover:bg-[#193A2C] border border-[#C3DEC9] dark:border-[#24513C] text-[#064E3B] dark:text-emerald-300 text-xs font-bold transition-colors flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
               >
                 <Tv className="w-3.5 h-3.5" />
-                <span>Layar TV Ketersediaan Bed (Publik)</span>
+                <span>Layar TV Monitoring (Publik)</span>
               </button>
             )}
           </form>

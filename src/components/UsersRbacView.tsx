@@ -339,7 +339,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
             onClick={() => setShowBulkModal(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#15803D] text-[#15803D] dark:text-[#34D399] dark:border-[#34D399]/60 hover:bg-[#E8F5EC] dark:hover:bg-[#163125] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
           >
-            <Users className="w-3.5 h-3.5" /> Buat Akun 21 Unit &amp; Zona
+            <Users className="w-3.5 h-3.5" /> Buat Akun 22 Unit &amp; Zona
           </button>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
@@ -500,15 +500,15 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
               </button>
             </div>
             <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] leading-relaxed">
-              Sistem akan membuat <strong>21 akun username-only</strong> secara otomatis (<span className="font-mono">manajemen</span>,{' '}
+              Sistem akan membuat <strong>22 akun username-only</strong> secara otomatis (<span className="font-mono">manajemen</span>,{' '}
               <span className="font-mono">radiologi</span>, <span className="font-mono">lab</span>, <span className="font-mono">farmasi</span>,{' '}
               <span className="font-mono">gizi</span>, <span className="font-mono">rehab</span>, <span className="font-mono">bdrs</span>,{' '}
               <span className="font-mono">rm</span>, <span className="font-mono">cssd</span>, <span className="font-mono">jenazah</span>,{' '}
               <span className="font-mono">igd</span>, <span className="font-mono">rajal</span>, <span className="font-mono">ranap</span>,{' '}
               <span className="font-mono">icu</span>, <span className="font-mono">ibs</span>, <span className="font-mono">vk</span>,{' '}
-              <span className="font-mono">koord_fatmawati</span>, <span className="font-mono">koord_soekarni</span>,{' '}
-              <span className="font-mono">koord_syahrir</span>, <span className="font-mono">koord_soekarno</span>,{' '}
-              <span className="font-mono">koord_hatta</span>).
+              <span className="font-mono">bidan_ponek</span>, <span className="font-mono">koord_fatmawati</span>,{' '}
+              <span className="font-mono">koord_soekarni</span>, <span className="font-mono">koord_syahrir</span>,{' '}
+              <span className="font-mono">koord_soekarno</span>, <span className="font-mono">koord_hatta</span>).
               Akun yang sudah ada akan dilewati.
             </p>
             <form onSubmit={handleSeedAllUnits} className="space-y-4">
@@ -542,7 +542,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
                   disabled={seedingBulk}
                   className="px-4 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
                 >
-                  {seedingBulk ? 'Membuat akun...' : 'Buat 21 Akun Unit & Zona'}
+                  {seedingBulk ? 'Membuat akun...' : 'Buat 22 Akun Unit & Zona'}
                 </button>
               </div>
             </form>

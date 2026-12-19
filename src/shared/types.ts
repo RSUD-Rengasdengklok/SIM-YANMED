@@ -961,3 +961,156 @@ export interface RanapAnalyticsResult {
     inEfficientRegion: boolean;
   };
 }
+
+/* ============================================================================
+ * MODUL TERPADU IGD & PONEK (FlowTrack RSUD Rengasdengklok)
+ * ============================================================================ */
+
+export type IgdZoneCode =
+  | 'RESUSITASI'
+  | 'KUNING_BEDAH'
+  | 'KUNING_MEDIK'
+  | 'HIJAU'
+  | 'PONEK'
+  | 'ISOLASI';
+
+export type IgdTriageLevel = 'MERAH' | 'KUNING' | 'HIJAU' | 'HITAM';
+
+export type IgdFlowStage =
+  | 'ARRIVED'
+  | 'TRIAGED'
+  | 'DOCTOR_ASSESSMENT'
+  | 'DIAGNOSTIC_AND_CONSULT'
+  | 'DECISION_MADE'
+  | 'BOARDING_ADMISSION'
+  | 'COMPLETED';
+
+export type IgdSupportStatus = 'NONE' | 'ORDERED' | 'IN_PROGRESS' | 'COMPLETED';
+
+export type IgdDisposition = 'PENDING' | 'RAWAT_INAP' | 'PULANG' | 'RUJUK' | 'MENINGGAL';
+
+export type IgdTargetWard =
+  | ''
+  | 'BANGSAL_UMUM'
+  | 'ICU'
+  | 'HCU'
+  | 'NICU_PICU'
+  | 'KAMAR_OPERASI'
+  | 'ISOLASI_INAP';
+
+export type IgdStaffCategory = 'DOKTER_IGD' | 'PERAWAT_IGD' | 'BIDAN_PONEK';
+
+export interface IgdBed {
+  bedNumber: string;
+  zone: IgdZoneCode;
+  zoneLabel: string;
+  capacityType: string;
+}
+
+export interface IgdStaff {
+  staffId: string;
+  nipSip: string;
+  fullName: string;
+  category: IgdStaffCategory;
+  specialtyOrUnit: string;
+  phone: string;
+  schedule: string;
+  status: 'AKTIF' | 'CUTI_NONAKTIF';
+  updatedAt: string;
+}
+
+export interface IgdSupportItem {
+  status: IgdSupportStatus;
+  note: string;
+  updatedAt: string;
+}
+
+export interface IgdSpecialistConsultItem extends IgdSupportItem {
+  specialistName: string;
+}
+
+export interface IgdSupportServices {
+  lab: IgdSupportItem;
+  radiology: IgdSupportItem;
+  pharmacy: IgdSupportItem;
+  specialistConsult: IgdSpecialistConsultItem;
+}
+
+export interface IgdTimestamps {
+  arrivalAt: string;
+  triageAt: string;
+  doctorSeenAt: string;
+  diagnosticOrderAt: string;
+  diagnosticResultAt: string;
+  consultRequestedAt: string;
+  consultAnsweredAt: string;
+  decisionAt: string;
+  departureAt: string;
+}
+
+export interface IgdPatient {
+  id: string;
+  mrNumber: string;
+  name: string;
+  age: number;
+  gender: 'L' | 'P';
+  arrivalMode: string;
+  chiefComplaint: string;
+  kodeIcd10?: string;
+  workingDiagnosis: string;
+  triage: IgdTriageLevel;
+  zone: IgdZoneCode;
+  bedNumber: string;
+  doctorInCharge: string;
+  nurseInCharge: string;
+  flowStage: IgdFlowStage;
+  timestamps: IgdTimestamps;
+  supportServices: IgdSupportServices;
+  disposition: IgdDisposition;
+  targetWard: IgdTargetWard;
+  bottleneckReason: string;
+  notes: string;
+  updatedAt: string;
+}
+
+export interface IgdBootstrapResponse {
+  beds: IgdBed[];
+  staff: IgdStaff[];
+  patients: IgdPatient[];
+  serverTime: string;
+}
+
+export interface IgdPublicTvPayload {
+  serverTime: string;
+  totalBeds: number;
+  summary: {
+    activeCount: number;
+    redCount: number;
+    yellowCount: number;
+    greenAndPonekCount: number;
+    boardingCount: number;
+    freeBeds: number;
+  };
+  patients: Array<
+    Pick<
+      IgdPatient,
+      | 'id'
+      | 'mrNumber'
+      | 'name'
+      | 'age'
+      | 'gender'
+      | 'triage'
+      | 'zone'
+      | 'bedNumber'
+      | 'doctorInCharge'
+      | 'nurseInCharge'
+      | 'flowStage'
+      | 'timestamps'
+      | 'supportServices'
+      | 'disposition'
+      | 'targetWard'
+      | 'bottleneckReason'
+    >
+  >;
+}
+

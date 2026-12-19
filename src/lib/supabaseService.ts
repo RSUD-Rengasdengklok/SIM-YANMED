@@ -40,6 +40,7 @@ import { computeAnalytics } from '../shared/analytics';
 import { buildDuplicateKey, MAX_SIMRS_IMPORT_ROWS } from '../shared/simrsImport';
 import { handleBdrsSupabaseRequest } from './bdrsSupabase';
 import { fetchPublicRanapTvSupabase, handleRanapSupabaseRequest } from './ranapSupabase';
+import { fetchPublicIgdTvSupabase, handleIgdSupabaseRequest } from './igdSupabase';
 import { normalizeRanapZone } from '../shared/ranap';
 
 let cachedProfile: UserProfile | null = null;
@@ -471,6 +472,10 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   // ---- Public Zero-PII Layar TV Ketersediaan Bed (tanpa login) ----
   if (rawPath === '/api/public/ranap-tv' && method === 'GET') {
     return (await fetchPublicRanapTvSupabase()) as unknown as T;
+  }
+
+  if (rawPath === '/api/public/igd-tv' && method === 'GET') {
+    return (await fetchPublicIgdTvSupabase()) as unknown as T;
   }
 
   if (rawPath === '/api/auth/login' && method === 'POST') {
@@ -1329,6 +1334,11 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const ranapHandled = await handleRanapSupabaseRequest<T>(rawPath, method, body, cachedProfile);
   if (ranapHandled !== null) {
     return ranapHandled;
+  }
+
+  const igdHandled = await handleIgdSupabaseRequest<T>(rawPath, method, body, cachedProfile);
+  if (igdHandled !== null) {
+    return igdHandled;
   }
 
   throw new Error(`Endpoint ${method} ${rawPath} tidak didukung pada mode Supabase.`);
