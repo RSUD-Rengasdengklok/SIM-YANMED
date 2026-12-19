@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.49.1';
+import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const INTERNAL_EMAIL_DOMAIN = 'rsud-rengasdengklok.local';
 
@@ -87,10 +87,14 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
-    const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
+    const anonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
     const authHeader = req.headers.get('Authorization') || '';
+
+    if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+      return jsonResp(req, { error: 'Variabel server Supabase (URL/Anon/Service Role Key) belum tersedia di Edge Function.' }, 500);
+    }
 
     if (!authHeader.startsWith('Bearer ')) {
       return jsonResp(req, { error: 'Autentikasi diperlukan.' }, 401);
@@ -98,21 +102,54 @@ Deno.serve(async (req: Request) => {
 
     const userClient = createClient(supabaseUrl, anonKey, {
       global: { headers: { Authorization: authHeader } },
+      auth: { autoRefreshToken: false, persistSession: false },
     });
     const { data: userData, error: authErr } = await userClient.auth.getUser();
     if (authErr || !userData?.user) {
-      return jsonResp(req, { error: 'Token sesi tidak valid.' }, 401);
+      return jsonResp(req, { error: `Token sesi tidak valid: ${authErr?.message || 'unauthorized'}` }, 401);
     }
 
-    const adminClient = createClient(supabaseUrl, serviceRoleKey);
-    const { data: actorProfile } = await adminClient
+    const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
+
+    // Read caller profile using userClient first (self-read RLS), fallback to adminClient
+    let { data: actorProfile, error: actorErr } = await userClient
       .from('profiles')
       .select('id, username, nama_lengkap, role, status_aktif')
       .eq('id', userData.user.id)
-      .single();
+      .maybeSingle();
 
-    if (!actorProfile || !actorProfile.status_aktif || !['SUPER_ADMIN', 'MANAJEMEN'].includes(actorProfile.role)) {
-      return jsonResp(req, { error: 'Akses ditolak: hanya Super Admin / Manajemen yang dapat mengelola akun.' }, 403);
+    if (actorErr || !actorProfile) {
+      const fallback = await adminClient
+        .from('profiles')
+        .select('id, username, nama_lengkap, role, status_aktif')
+        .eq('id', userData.user.id)
+        .maybeSingle();
+      actorProfile = fallback.data;
+      actorErr = fallback.error;
+    }
+
+    if (actorErr) {
+      return jsonResp(req, { error: `Gagal membaca profil akun aktif: ${actorErr.message}` }, 500);
+    }
+
+    if (!actorProfile) {
+      return jsonResp(
+        req,
+        { error: `Profil tidak ditemukan di public.profiles untuk user id ${userData.user.id}.` },
+        403
+      );
+    }
+
+    if (!actorProfile.status_aktif || !['SUPER_ADMIN', 'MANAJEMEN'].includes(actorProfile.role)) {
+      return jsonResp(
+        req,
+        {
+          error: `Akses ditolak untuk "${actorProfile.username}" (role: ${actorProfile.role}, aktif: ${String(actorProfile.status_aktif)}). Hanya SUPER_ADMIN / MANAJEMEN yang diizinkan.`,
+        },
+        403
+      );
     }
 
     const body = await req.json();
