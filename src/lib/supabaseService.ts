@@ -372,6 +372,46 @@ async function callEdgeFunction<T>(fnName: string, body: Record<string, unknown>
         `Edge Function "${fnName}" belum aktif/di-deploy di Supabase atau terblokir CORS. Deploy function "${fnName}" terlebih dahulu, atau gunakan file supabase_seed_users.sql di SQL Editor Supabase.`
       );
     }
+
+    const ctx = (error as { context?: unknown }).context;
+    if (ctx && typeof ctx === 'object' && 'status' in ctx && 'text' in ctx) {
+      const resp = ctx as Response;
+      try {
+        const status = resp.status;
+        const text = await resp.clone().text();
+        let detail = '';
+        if (text) {
+          try {
+            const parsed = JSON.parse(text) as { error?: string; message?: string; msg?: string };
+            detail = String(parsed.error || parsed.message || parsed.msg || text);
+          } catch {
+            detail = text;
+          }
+        }
+        if (status === 404) {
+          throw new Error(
+            `Edge Function "${fnName}" tidak ditemukan (HTTP 404). Pastikan nama fungsi di Supabase persis "${fnName}" dan sudah klik Deploy.`
+          );
+        }
+        if (status === 401 && /invalid jwt|jwt/i.test(detail)) {
+          throw new Error(
+            `Token JWT ditolak oleh gateway Supabase (HTTP 401: ${detail}). Buka Edge Functions → ${fnName} → Settings, matikan "Verify JWT with legacy secret" (karena autentikasi sudah diverifikasi di dalam kode), lalu coba lagi.`
+          );
+        }
+        if (detail) {
+          throw new Error(`Edge Function "${fnName}" gagal (HTTP ${status}): ${detail}`);
+        }
+        throw new Error(`Edge Function "${fnName}" mengembalikan HTTP ${status}.`);
+      } catch (inner) {
+        if (inner instanceof Error && inner.message.includes('Edge Function')) {
+          throw inner;
+        }
+        if (inner instanceof Error && inner.message.includes('Token JWT')) {
+          throw inner;
+        }
+      }
+    }
+
     throw new Error(rawMsg || `Gagal memanggil Edge Function ${fnName}.`);
   }
   if (data && typeof data === 'object' && 'error' in data && data.error) {
