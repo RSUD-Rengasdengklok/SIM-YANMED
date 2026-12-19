@@ -1,0 +1,306 @@
+import { useMemo, useState } from 'react';
+import { CheckCircle2, Plus, Search } from 'lucide-react';
+import {
+  AnalyticsSummary,
+  ServiceRecord,
+  UnitCode,
+  UserProfile,
+} from '../shared/types';
+import { ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
+import { formatPct } from '../shared/dateUtils';
+import coordinatorAvatar from '../assets/images/avatar_coordinator_1797696385241.jpg';
+
+interface OverviewRightRailProps {
+  user: UserProfile;
+  analytics: AnalyticsSummary;
+  records: ServiceRecord[];
+  unitScope: UnitCode | 'ALL';
+  canCrossUnit: boolean;
+  canQuickInput: boolean;
+  onSelectUnit: (code: UnitCode) => void;
+  onOpenModule: (tab: 'igd' | 'ranap' | 'bdrs' | 'rm' | 'operasional') => void;
+  onQuickInput: () => void;
+  onOpenVerify: (rec: ServiceRecord) => void;
+  onEditProfile: () => void;
+}
+
+const AVATAR_SWATCHES = [
+  'bg-[#E6F4F1] text-[#0F766E] dark:bg-[#13332E] dark:text-[#5EEAD4]',
+  'bg-[#FEF0EC] text-[#D94F33] dark:bg-[#381C16] dark:text-[#FDA4AF]',
+  'bg-[#EEEBFF] text-[#4633C6] dark:bg-[#231C4A] dark:text-[#A5B4FC]',
+  'bg-[#FEF6E4] text-[#B45309] dark:bg-[#332612] dark:text-[#FCD34D]',
+  'bg-[#EAF3FF] text-[#1D4ED8] dark:bg-[#152847] dark:text-[#93C5FD]',
+  'bg-[#FCECF4] text-[#BE185D] dark:bg-[#381629] dark:text-[#F9A8D4]',
+];
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'RS';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+export function OverviewRightRail({
+  user,
+  analytics,
+  records,
+  unitScope,
+  canCrossUnit,
+  canQuickInput,
+  onSelectUnit,
+  onOpenModule,
+  onQuickInput,
+  onOpenVerify,
+  onEditProfile,
+}: OverviewRightRailProps) {
+  const [query, setQuery] = useState('');
+  const [directoryTab, setDirectoryTab] = useState<'units' | 'queue'>('units');
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const pendingQueue = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return records
+      .filter((r) => !r.waktuEkspertise)
+      .filter((r) => unitScope === 'ALL' || r.unitCode === unitScope)
+      .filter(
+        (r) =>
+          !q ||
+          r.namaPasien.toLowerCase().includes(q) ||
+          r.jenisPemeriksaan.toLowerCase().includes(q) ||
+          r.noRm.toLowerCase().includes(q)
+      )
+      .sort((a, b) => (a.prioritas === 'Kritis' ? -1 : b.prioritas === 'Kritis' ? 1 : 0));
+  }, [records, unitScope, query]);
+
+  const filteredUnits = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return analytics.byUnit
+      .slice()
+      .sort((a, b) => b.total - a.total)
+      .filter(
+        (u) =>
+          !q ||
+          u.shortName.toLowerCase().includes(q) ||
+          u.unitName.toLowerCase().includes(q) ||
+          u.unitCode.toLowerCase().includes(q)
+      );
+  }, [analytics.byUnit, query]);
+
+  const handleUnitClick = (unitCode: UnitCode) => {
+    if (unitCode === 'IGD') {
+      onOpenModule('igd');
+      return;
+    }
+    if (unitCode === 'RI') {
+      onOpenModule('ranap');
+      return;
+    }
+    if (unitCode === 'BDR') {
+      onOpenModule('bdrs');
+      return;
+    }
+    if (unitCode === 'RM') {
+      onOpenModule('rm');
+      return;
+    }
+    if (canCrossUnit) {
+      onSelectUnit(unitCode);
+    } else {
+      onOpenModule('operasional');
+    }
+  };
+
+  return (
+    <aside className="w-full lg:w-[300px] xl:w-[324px] shrink-0 bg-[#F3EFE9] dark:bg-[#161920] border-t lg:border-t-0 lg:border-l border-[#EAE4DC] dark:border-[#222732] px-6 py-7 flex flex-col gap-7">
+      {/* User Profile Card */}
+      <div className="flex flex-col items-center text-center">
+        <button
+          type="button"
+          onClick={onEditProfile}
+          title="Edit Profil Akun"
+          className="group relative flex flex-col items-center cursor-pointer focus:outline-none"
+        >
+          <div className="w-[104px] h-[104px] rounded-[26px] bg-[#72C8B6] overflow-hidden shadow-[0_12px_28px_-14px_rgba(15,23,42,0.28)] ring-2 ring-white/70 dark:ring-[#262C38] transition-transform duration-200 group-hover:scale-[1.02]">
+            {!imgFailed ? (
+              <img
+                src={coordinatorAvatar}
+                alt={user.namaLengkap}
+                referrerPolicy="no-referrer"
+                onError={() => setImgFailed(true)}
+                className="w-full h-full object-cover object-top"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-2xl font-extrabold text-white">
+                {getInitials(user.namaLengkap)}
+              </div>
+            )}
+          </div>
+          <span className="-mt-3.5 relative z-10 px-3.5 py-1 rounded-full bg-white dark:bg-[#232834] text-[#52525B] dark:text-[#E4E4E7] text-[11px] font-semibold shadow-[0_4px_12px_-4px_rgba(0,0,0,0.14)] whitespace-nowrap">
+            {ROLE_LABELS[user.role]}
+          </span>
+        </button>
+
+        <h3 className="mt-3.5 text-[16px] font-bold text-[#18181B] dark:text-white leading-snug">
+          {user.namaLengkap}
+        </h3>
+        <p className="text-xs text-[#8A847D] dark:text-[#8E96A4] mt-0.5 truncate max-w-full">
+          @{user.username} · {user.unitCode === 'ALL' ? 'Lintas 15 Unit' : UNIT_MAP[user.unitCode]?.shortName}
+        </p>
+
+        {/* Two-column KPI stats with vertical hairline divider */}
+        <div className="w-full mt-6 pt-1 grid grid-cols-2 items-center">
+          <div className="flex flex-col items-center pr-3 border-r border-[#E2DBD2] dark:border-[#2A303D]">
+            <span className="text-[22px] font-extrabold font-mono tabular-nums text-[#18181B] dark:text-white leading-none">
+              {analytics.kpi.totalKunjungan}
+            </span>
+            <span className="text-[11px] font-medium text-[#8A847D] dark:text-[#8E96A4] mt-1.5">
+              Layanan
+            </span>
+          </div>
+          <div className="flex flex-col items-center pl-3">
+            <span className="text-[22px] font-extrabold font-mono tabular-nums text-[#18181B] dark:text-white leading-none">
+              {Math.round(analytics.kpi.capaianSla)}%
+            </span>
+            <span className="text-[11px] font-medium text-[#8A847D] dark:text-[#8E96A4] mt-1.5">
+              Capaian SLA
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Directory List ("Unit Layanan" & "Antrean") */}
+      <div className="flex-1 flex flex-col min-h-0">
+        <div className="flex items-center justify-between gap-2 mb-3.5">
+          <h4 className="text-[16px] font-bold text-[#18181B] dark:text-white">
+            {directoryTab === 'units' ? 'Unit Layanan' : 'Antrean Aktif'}
+          </h4>
+          <div className="flex items-center gap-2.5">
+            <span className="text-xs font-mono tabular-nums font-medium text-[#8A847D] dark:text-[#8E96A4]">
+              {directoryTab === 'units' ? analytics.byUnit.length : pendingQueue.length}
+            </span>
+            {canQuickInput && (
+              <button
+                type="button"
+                onClick={onQuickInput}
+                title="Input Data Baru"
+                className="w-6 h-6 rounded-full bg-[#FA6B4E] hover:bg-[#EA583C] text-white flex items-center justify-center shadow-[0_4px_12px_-3px_rgba(250,107,78,0.65)] transition-transform hover:scale-105 cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Rounded white pill search */}
+        <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-white dark:bg-[#1E222B] shadow-[0_4px_14px_-8px_rgba(24,24,27,0.14)] mb-3">
+          <Search className="w-3.5 h-3.5 text-[#A1A1AA] shrink-0" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={directoryTab === 'units' ? 'Cari unit layanan...' : 'Cari pasien / No. RM...'}
+            className="w-full bg-transparent text-xs text-[#18181B] dark:text-white placeholder:text-[#A1A1AA] focus:outline-none"
+          />
+        </div>
+
+        {/* Clean segmented toggle */}
+        <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#EAE4DC]/80 dark:bg-[#1E222B] mb-3.5">
+          <button
+            type="button"
+            onClick={() => setDirectoryTab('units')}
+            className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              directoryTab === 'units'
+                ? 'bg-white dark:bg-[#2A303E] text-[#18181B] dark:text-white shadow-xs'
+                : 'text-[#78716C] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
+            }`}
+          >
+            15 Unit
+          </button>
+          <button
+            type="button"
+            onClick={() => setDirectoryTab('queue')}
+            className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              directoryTab === 'queue'
+                ? 'bg-white dark:bg-[#2A303E] text-[#18181B] dark:text-white shadow-xs'
+                : 'text-[#78716C] dark:text-[#9CA3AF] hover:text-[#18181B] dark:hover:text-white'
+            }`}
+          >
+            Antrean ({pendingQueue.length})
+          </button>
+        </div>
+
+        {/* Scrollable clean items list */}
+        <div className="space-y-1.5 overflow-y-auto pr-1 max-h-[360px] lg:max-h-[420px]">
+          {directoryTab === 'units' ? (
+            filteredUnits.length > 0 ? (
+              filteredUnits.slice(0, 10).map((u, idx) => {
+                const isSelected = unitScope === u.unitCode;
+                const swatch = AVATAR_SWATCHES[idx % AVATAR_SWATCHES.length];
+                return (
+                  <button
+                    key={u.unitCode}
+                    type="button"
+                    onClick={() => handleUnitClick(u.unitCode)}
+                    className={`w-full flex items-center gap-3 px-2.5 py-2 rounded-2xl text-left transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-white dark:bg-[#232834] shadow-xs'
+                        : 'hover:bg-white/65 dark:hover:bg-[#1E222B]'
+                    }`}
+                  >
+                    <div
+                      className={`w-10 h-10 rounded-full flex items-center justify-center text-[11px] font-extrabold font-mono shrink-0 ring-2 ring-white dark:ring-[#161920] ${swatch}`}
+                    >
+                      {u.unitCode.slice(0, 3)}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-bold text-[#18181B] dark:text-white truncate">
+                        {u.shortName}
+                      </p>
+                      <p className="text-[11px] font-mono tabular-nums text-[#8A847D] dark:text-[#8E96A4] truncate mt-0.5">
+                        {u.total} layanan · {formatPct(u.capaianSla)}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })
+            ) : (
+              <p className="text-xs text-[#8A847D] dark:text-[#8E96A4] text-center py-6">
+                Unit tidak ditemukan.
+              </p>
+            )
+          ) : pendingQueue.length > 0 ? (
+            pendingQueue.slice(0, 8).map((rec, idx) => {
+              const swatch = AVATAR_SWATCHES[idx % AVATAR_SWATCHES.length];
+              return (
+                <button
+                  key={rec.id}
+                  type="button"
+                  onClick={() => onOpenVerify(rec)}
+                  className="w-full flex items-center gap-3 px-2.5 py-2 rounded-2xl text-left hover:bg-white/75 dark:hover:bg-[#1E222B] transition-colors cursor-pointer group"
+                >
+                  <div
+                    className={`w-10 h-10 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ring-2 ring-white dark:ring-[#161920] ${swatch}`}
+                  >
+                    {getInitials(rec.namaPasien)}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-bold text-[#18181B] dark:text-white truncate">
+                      {rec.namaPasien}
+                    </p>
+                    <p className="text-[11px] text-[#8A847D] dark:text-[#8E96A4] truncate mt-0.5">
+                      {UNIT_MAP[rec.unitCode]?.shortName} · <span className="font-mono tabular-nums">{rec.waktuDaftar}</span>
+                    </p>
+                  </div>
+                  <CheckCircle2 className="w-4 h-4 text-[#A1A1AA] group-hover:text-[#15803D] dark:group-hover:text-[#34D399] shrink-0 transition-colors" />
+                </button>
+              );
+            })
+          ) : (
+            <p className="text-xs text-[#8A847D] dark:text-[#8E96A4] text-center py-6">
+              Seluruh antrean verifikasi telah selesai.
+            </p>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+}

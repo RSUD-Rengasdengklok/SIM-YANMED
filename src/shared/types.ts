@@ -816,11 +816,93 @@ export interface RanapReferences {
   icd10List: RanapIcd10Item[];
 }
 
+export type RanapBayiStatus =
+  | 'RAWAT_GABUNG'
+  | 'PULANG_BERSAMA_IBU'
+  | 'PINDAH_PERINA'
+  | 'PINDAH_NICU'
+  | 'DIRUJUK'
+  | 'MENINGGAL';
+
+export interface RanapBayiRawatGabung {
+  id: string;
+  episodeIbuId: string;
+  noRmIbu: string;
+  namaIbu: string;
+  kodeZona: RanapZoneCode;
+  namaZona: string;
+  noKamar: string;
+  noBed: string;
+  noRmBayi: string;
+  namaBayi: string;
+  jenisKelamin: 'Laki-laki' | 'Perempuan';
+  caraLahir: string;
+  tglLahir: string; // YYYY-MM-DD
+  jamLahir: string; // HH:mm
+  tglGabung: string; // YYYY-MM-DD
+  jamGabung: string; // HH:mm
+  beratLahirGram: number;
+  dpjpAnak: string;
+  statusBayi: RanapBayiStatus;
+  tglKeluar: string; // YYYY-MM-DD or ''
+  jamKeluar: string; // HH:mm or ''
+  alasanStatus: string;
+  catatanKlinis: string;
+  petugasInput: string;
+  timestampInput: string;
+  updatedAt: string;
+}
+
+export interface RanapBayiSummary {
+  aktifSaatIni: number;
+  totalPeriode: number;
+  normalPeriode: number;
+  scPeriode: number;
+  lainnyaPeriode: number;
+  pulangBersamaIbu: number;
+  pindahPerina: number;
+  pindahNicu: number;
+  dirujuk: number;
+  meninggal: number;
+  aktifPerZona: Record<RanapZoneCode, number>;
+}
+
+export interface RanapAnnualSeriesItem {
+  key: string;
+  title: string;
+  group: 'demografi' | 'klinis' | 'keselamatan';
+  categories: string[];
+  rows: Array<{ label: string; months: number[]; total: number }>;
+  monthTotals: number[];
+  grandTotal: number;
+}
+
+export interface RanapAsesmenMonthlyPoint {
+  monthIndex: number;
+  shortLabel: string;
+  num: number;
+  denum: number;
+  pct: number;
+  target: number;
+  status: '' | 'TERCAPAI' | 'BELUM TERCAPAI';
+}
+
+export interface RanapReportSignatories {
+  jabatanPembuat: string;
+  namaPembuat: string;
+  nipPembuat: string;
+  jabatanMengetahui: string;
+  namaMengetahui: string;
+  nipMengetahui: string;
+  rtlPdsa: string;
+}
+
 export interface RanapBootstrapBundle {
   beds: RanapBed[];
   episodes: RanapEpisode[];
   qualityLogs: RanapQualityLog[];
   census: RanapShiftCensus[];
+  bayiRawatGabung: RanapBayiRawatGabung[];
   settings: RanapSettings;
   references: RanapReferences;
 }
@@ -932,6 +1014,7 @@ export interface RanapMonthlyPoint {
 export interface RanapAnalyticsResult {
   scopeLabel: string;
   periodLabel: string;
+  year: number;
   efficiency: RanapEfficiencyMetrics;
   indicators: RanapQualityIndicator[];
   topIcd10: Array<{ kode: string; nama: string; jumlah: number }>;
@@ -953,6 +1036,18 @@ export interface RanapAnalyticsResult {
     gdr: number;
   }>;
   monthly: RanapMonthlyPoint[];
+  annualSeries: RanapAnnualSeriesItem[];
+  asesmenAwalMonthly: RanapAsesmenMonthlyPoint[];
+  asesmenAwalTotal: {
+    num: number;
+    denum: number;
+    pct: number;
+    target: number;
+    status: '' | 'TERCAPAI' | 'BELUM TERCAPAI';
+  };
+  bayiRawatGabung: RanapBayiSummary;
+  censusCompliancePct: number;
+  rtlAuto: string;
   barberJohnsonPoint: {
     toi: number;
     alos: number;

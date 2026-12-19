@@ -1,5 +1,10 @@
 import type {
   RanapAnalyticsResult,
+  RanapAnnualSeriesItem,
+  RanapAsesmenMonthlyPoint,
+  RanapBayiRawatGabung,
+  RanapBayiStatus,
+  RanapBayiSummary,
   RanapBed,
   RanapClassCode,
   RanapEfficiencyMetrics,
@@ -217,12 +222,76 @@ export const RANAP_SKP_LIST = [
 export const RANAP_PPI_LIST = [
   'Tidak Ada',
   'Phlebitis',
-  'ISD',
-  'ISK',
-  'IDO',
-  'HAP',
-  'VAP',
+  'Infeksi Saluran Darah',
+  'Infeksi Saluran Kemih',
+  'Infeksi Daerah Operasi',
+  'Hospital Acquired Pneumonia',
+  'Ventilator Acquired Pneumonia',
 ];
+
+export const RANAP_ALASAN_RUJUK_LIST = [
+  'Tidak Dirujuk',
+  'SDM',
+  'Fasilitas',
+  'Obat',
+  'APS',
+  'Lainnya',
+];
+
+export const RANAP_ALASAN_APS_LIST = [
+  'Tidak APS',
+  'Biaya',
+  'Jarak',
+  'Tidak Puas',
+  'Keluarga',
+  'Lainnya',
+];
+
+export const RANAP_CARA_LAHIR_LIST = [
+  'Persalinan Normal (Spontan)',
+  'Sectio Caesarea (SC)',
+  'Vakum / Forsep',
+  'Lahir di Luar / Rujukan',
+];
+
+export const RANAP_BAYI_STATUS_LIST: Array<{ value: RanapBayiStatus; label: string; shortLabel: string }> = [
+  { value: 'RAWAT_GABUNG', label: 'Aktif Rawat Gabung', shortLabel: 'Rawat Gabung' },
+  { value: 'PULANG_BERSAMA_IBU', label: 'Pulang Bersama Ibu', shortLabel: 'Pulang Bersama Ibu' },
+  { value: 'PINDAH_PERINA', label: 'Pindah Perinatologi', shortLabel: 'Pindah Perina' },
+  { value: 'PINDAH_NICU', label: 'Pindah NICU', shortLabel: 'Pindah NICU' },
+  { value: 'DIRUJUK', label: 'Dirujuk', shortLabel: 'Dirujuk' },
+  { value: 'MENINGGAL', label: 'Meninggal', shortLabel: 'Meninggal' },
+];
+
+export function canManageRanapMasters(
+  user: { role: string; unitCode: string } | null | undefined
+): boolean {
+  if (!user) return false;
+  return user.role === 'SUPER_ADMIN' || (user.unitCode === 'RI' && user.role === 'KEPALA_UNIT');
+}
+
+export function isObgynMotherEpisode(ep: RanapEpisode, attachedBabyCount = 0): boolean {
+  if (attachedBabyCount > 0) return true;
+  if (ep.jenisKelamin !== 'Perempuan') return false;
+  if (ep.kodeZona === 'Z01') return true;
+  const dpjpLower = String(ep.dpjp || '').toLowerCase();
+  const spesLower = String(ep.spesialisasi || '').toLowerCase();
+  return (
+    dpjpLower.includes('sp.og') ||
+    spesLower.includes('kebidanan') ||
+    spesLower.includes('kandungan') ||
+    spesLower.includes('obgyn')
+  );
+}
+
+export function needsRanapQualityCompletion(ep: RanapEpisode): boolean {
+  if (ep.statusRawat !== 'DIRAWAT') return false;
+  return (
+    ep.statusAsesmen24J !== 'Patuh' ||
+    !ep.asesmenKepSelesai.trim() ||
+    !ep.asesmenMedisSelesai.trim()
+  );
+}
 
 export const RANAP_ICD10_LIST: RanapIcd10Item[] = [
   { kode: 'A91', nama: 'Dengue Haemorrhagic Fever (DHF)', spesialisasi: 'Anak / Penyakit Dalam' },
@@ -700,6 +769,205 @@ function buildQualityIndicator(
   };
 }
 
+function normalizeIncidentLabel(raw: string): string {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s || s.includes('tidak cedera') && !s.includes('ktc') && !s.includes('kejadian')) return 'Tidak Cedera';
+  if (s.includes('kpc') || s.includes('potensial')) return 'Kondisi Potensial Cedera';
+  if (s.includes('knc') || s.includes('nyaris')) return 'Kejadian Nyaris Cedera';
+  if (s.includes('ktc') || s.includes('kejadian tidak cedera')) return 'Kejadian Tidak Cedera';
+  if (s.includes('ktd') || s.includes('tidak diharapkan')) return 'Kejadian Tidak Diharapkan';
+  if (s.includes('sentinel')) return 'Sentinel';
+  return 'Tidak Cedera';
+}
+
+function normalizeSkpLabel(raw: string, identifikasi: string): string {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return identifikasi === 'Ya' ? 'Identitas Pasien' : 'Tidak Ada';
+  if (s.includes('skp 1') || s.includes('identif')) return 'Identitas Pasien';
+  if (s.includes('skp 2') || s.includes('komunikasi')) return 'Komunikasi Efektif';
+  if (s.includes('skp 3') || s.includes('obat')) return 'Keamanan Obat';
+  if (s.includes('skp 4') || s.includes('operasi') || s.includes('prosedur')) return 'Tepat Operasi';
+  if (s.includes('skp 5') || s.includes('infeksi')) return 'Risiko Infeksi';
+  if (s.includes('skp 6') || s.includes('jatuh')) return 'Pasien Jatuh';
+  return 'Tidak Ada';
+}
+
+function normalizePpiLabel(raw: string, ido: string, hais: string): string {
+  const s = String(raw || '').trim().toLowerCase();
+  if (s.includes('phlebitis')) return 'Phlebitis';
+  if (s === 'isd' || s.includes('saluran darah')) return 'Infeksi Saluran Darah';
+  if (s === 'isk' || s.includes('saluran kemih')) return 'Infeksi Saluran Kemih';
+  if (s === 'ido' || s.includes('daerah operasi')) return 'Infeksi Daerah Operasi';
+  if (s === 'hap' || s.includes('hospital acquired')) return 'Hospital Acquired Pneumonia';
+  if (s === 'vap' || s.includes('ventilator acquired')) return 'Ventilator Acquired Pneumonia';
+  if (ido === 'Ya') return 'Infeksi Daerah Operasi';
+  if (hais === 'Ya') return 'Phlebitis';
+  return 'Tidak Ada';
+}
+
+function normalizeAlasanRujuk(raw: string, caraKeluar: string): string {
+  const s = String(raw || '').trim();
+  const low = s.toLowerCase();
+  if (!s) return caraKeluar.toLowerCase().includes('dirujuk') ? 'Fasilitas' : 'Tidak Dirujuk';
+  if (low === 'tidak dirujuk') return 'Tidak Dirujuk';
+  if (low.includes('sdm') || low.includes('spesialis') || low.includes('dokter')) return 'SDM';
+  if (low.includes('fasilitas') || low.includes('alat') || low.includes('ruang') || low.includes('icu')) return 'Fasilitas';
+  if (low.includes('obat')) return 'Obat';
+  if (low.includes('aps') || low.includes('keluarga')) return 'APS';
+  return 'Lainnya';
+}
+
+function normalizeAlasanAps(raw: string, caraKeluar: string): string {
+  const s = String(raw || '').trim();
+  const low = s.toLowerCase();
+  if (!s) return caraKeluar.toLowerCase().includes('aps') ? 'Keluarga' : 'Tidak APS';
+  if (low === 'tidak aps') return 'Tidak APS';
+  if (low.includes('biaya')) return 'Biaya';
+  if (low.includes('jarak')) return 'Jarak';
+  if (low.includes('puas') || low.includes('pelayanan')) return 'Tidak Puas';
+  if (low.includes('keluarga') || low.includes('permintaan')) return 'Keluarga';
+  return 'Lainnya';
+}
+
+function makeAnnualSeries(
+  key: string,
+  title: string,
+  group: RanapAnnualSeriesItem['group'],
+  baseCategories: string[],
+  items: RanapEpisode[],
+  monthIdxFn: (ep: RanapEpisode) => number,
+  catFn: (ep: RanapEpisode) => string
+): RanapAnnualSeriesItem {
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  const addCat = (c: string) => {
+    const clean = String(c || '').trim() || 'Lainnya';
+    if (!seen.has(clean)) {
+      seen.add(clean);
+      ordered.push(clean);
+    }
+  };
+  baseCategories.forEach(addCat);
+
+  const matrix = new Map<string, number[]>();
+  const ensureRow = (cat: string) => {
+    addCat(cat);
+    let arr = matrix.get(cat);
+    if (!arr) {
+      arr = new Array(12).fill(0);
+      matrix.set(cat, arr);
+    }
+    return arr;
+  };
+  ordered.forEach((c) => ensureRow(c));
+
+  for (const ep of items) {
+    const mIdx = monthIdxFn(ep);
+    if (mIdx < 0 || mIdx > 11) continue;
+    const cat = String(catFn(ep) || '').trim() || 'Lainnya';
+    const row = ensureRow(cat);
+    row[mIdx] += 1;
+  }
+
+  const monthTotals = new Array(12).fill(0);
+  const rows = ordered.map((label) => {
+    const months = matrix.get(label) || new Array(12).fill(0);
+    let total = 0;
+    for (let i = 0; i < 12; i += 1) {
+      total += months[i];
+      monthTotals[i] += months[i];
+    }
+    return { label, months, total };
+  });
+  const grandTotal = monthTotals.reduce((a, b) => a + b, 0);
+  return { key, title, group, categories: ordered, rows, monthTotals, grandTotal };
+}
+
+export function computeRanapBayiSummary(
+  bayiList: RanapBayiRawatGabung[],
+  zoneScope: RanapZoneCode | 'ALL',
+  winStart: string,
+  winEnd: string
+): RanapBayiSummary {
+  const aktifPerZona: Record<RanapZoneCode, number> = { Z01: 0, Z02: 0, Z03: 0, Z04: 0, Z05: 0 };
+  const summary: RanapBayiSummary = {
+    aktifSaatIni: 0,
+    totalPeriode: 0,
+    normalPeriode: 0,
+    scPeriode: 0,
+    lainnyaPeriode: 0,
+    pulangBersamaIbu: 0,
+    pindahPerina: 0,
+    pindahNicu: 0,
+    dirujuk: 0,
+    meninggal: 0,
+    aktifPerZona,
+  };
+
+  for (const b of bayiList) {
+    if (b.statusBayi === 'RAWAT_GABUNG' && b.kodeZona in aktifPerZona) {
+      aktifPerZona[b.kodeZona] += 1;
+    }
+    if (zoneScope !== 'ALL' && b.kodeZona !== zoneScope) continue;
+    if (b.statusBayi === 'RAWAT_GABUNG') summary.aktifSaatIni += 1;
+    const tg = (b.tglGabung || b.tglLahir || '').slice(0, 10);
+    const tk = (b.tglKeluar || '').slice(0, 10);
+    const inPeriod = (tg >= winStart && tg <= winEnd) || (tk >= winStart && tk <= winEnd);
+    if (inPeriod) {
+      summary.totalPeriode += 1;
+      const cl = b.caraLahir.toLowerCase();
+      if (cl.includes('sc') || cl.includes('sectio')) summary.scPeriode += 1;
+      else if (cl.includes('normal') || cl.includes('spontan')) summary.normalPeriode += 1;
+      else summary.lainnyaPeriode += 1;
+      if (b.statusBayi === 'PULANG_BERSAMA_IBU') summary.pulangBersamaIbu += 1;
+      else if (b.statusBayi === 'PINDAH_PERINA') summary.pindahPerina += 1;
+      else if (b.statusBayi === 'PINDAH_NICU') summary.pindahNicu += 1;
+      else if (b.statusBayi === 'DIRUJUK') summary.dirujuk += 1;
+      else if (b.statusBayi === 'MENINGGAL') summary.meninggal += 1;
+    }
+  }
+  return summary;
+}
+
+export function generateRanapRtlAuto(
+  efficiency: RanapEfficiencyMetrics,
+  indicators: RanapQualityIndicator[],
+  settings: RanapSettings,
+  bayiSummary: RanapBayiSummary
+): string {
+  const lines: string[] = [];
+  if (efficiency.bor < settings.borMin) {
+    lines.push(`1. BOR aktual ${efficiency.bor}% masih di bawah rentang ideal (${settings.borMin}–${settings.borMax}%): perkuat koordinasi admisi IGD/Poliklinik dan percepat konfirmasi bed READY.`);
+  } else if (efficiency.bor > settings.borMax) {
+    lines.push(`1. BOR aktual ${efficiency.bor}% melampaui batas ideal (${settings.borMin}–${settings.borMax}%): aktifkan protokol rencana pulang dini dan percepat turn-around pembersihan kamar.`);
+  } else {
+    lines.push(`1. Efisiensi penggunaan tempat tidur berada dalam rentang ideal (BOR ${efficiency.bor}%, ALOS ${efficiency.alos} hr, TOI ${efficiency.toi} hr): pertahankan disiplin alur admisi dan pemulangan.`);
+  }
+
+  const evalInds = indicators.filter((i) => i.status === 'EVALUASI');
+  if (evalInds.length > 0) {
+    lines.push(
+      `2. Prioritas perbaikan indikator mutu (PDSA): ${evalInds
+        .slice(0, 3)
+        .map((i) => `${i.nama} (${i.capaian}% vs target ${i.targetLabel})`)
+        .join('; ')}.`
+    );
+  } else {
+    lines.push('2. Seluruh indikator mutu klinis yang tercatat telah memenuhi target: lanjutkan audit kepatuhan harian per shift.');
+  }
+
+  lines.push(
+    `3. Pengawasan keselamatan pasien (identifikasi, pencegahan jatuh, surveilans PPI) serta konfirmasi sensus 3 shift lintas 5 zona dilaksanakan konsisten setiap pergantian jaga.`
+  );
+
+  if (bayiSummary.totalPeriode > 0 || bayiSummary.aktifSaatIni > 0) {
+    lines.push(
+      `4. Bayi Rawat Gabung (Non-BOR Kemenkes): ${bayiSummary.aktifSaatIni} aktif saat ini, ${bayiSummary.totalPeriode} pada periode laporan (${bayiSummary.pulangBersamaIbu} pulang bersama ibu, ${bayiSummary.pindahPerina} eskalasi Perinatologi, ${bayiSummary.pindahNicu} NICU).`
+    );
+  }
+  return lines.join('\n');
+}
+
 export function computeRanapAnalytics(
   beds: RanapBed[],
   episodes: RanapEpisode[],
@@ -709,12 +977,16 @@ export function computeRanapAnalytics(
   periodType: 'Bulanan' | 'Triwulan' | 'Tahunan',
   year: number,
   month: number,
-  quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4'
+  quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4',
+  bayiList: RanapBayiRawatGabung[] = [],
+  censusList: RanapShiftCensus[] = [],
+  references: RanapReferences = DEFAULT_RANAP_REFERENCES
 ): RanapAnalyticsResult {
   const range = getDateRangeForPeriod(periodType, year, month, quarter);
   const scopedBeds = zoneScope === 'ALL' ? beds : beds.filter((b) => b.kodeZona === zoneScope);
   const scopedEpisodes = zoneScope === 'ALL' ? episodes : episodes.filter((e) => e.kodeZona === zoneScope);
   const scopedQuality = zoneScope === 'ALL' ? qualityLogs : qualityLogs.filter((q) => q.kodeZona === zoneScope);
+  const scopedCensus = zoneScope === 'ALL' ? censusList : censusList.filter((c) => c.kodeZona === zoneScope);
 
   const efficiency = calcEfficiency(scopedEpisodes, scopedBeds.length || 123, range.start, range.end, range.days);
 
@@ -804,6 +1076,10 @@ export function computeRanapAnalytics(
   });
 
   const monthly: RanapMonthlyPoint[] = [];
+  const asesmenAwalMonthly: RanapAsesmenMonthlyPoint[] = [];
+  let totAsesNum = 0;
+  let totAsesDenum = 0;
+
   for (let m = 1; m <= 12; m += 1) {
     const mm = String(m).padStart(2, '0');
     const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
@@ -815,6 +1091,22 @@ export function computeRanapAnalytics(
     const mLogs = scopedQuality.filter((q) => q.tanggal >= mStart && q.tanggal <= mEnd);
     const mTr = mEps.filter((e) => e.durasiTransferMenit !== null);
     const mPl = mOut.filter((e) => e.durasiDokumenPulangMenit !== null);
+    const mAsesNum = mEps.filter((e) => e.statusAsesmen24J === 'Patuh').length;
+    const mAsesDenum = mEps.length;
+    const mAsesPct = mAsesDenum > 0 ? Number(((mAsesNum / mAsesDenum) * 100).toFixed(2)) : 0;
+    totAsesNum += mAsesNum;
+    totAsesDenum += mAsesDenum;
+
+    asesmenAwalMonthly.push({
+      monthIndex: m,
+      shortLabel: MONTH_SHORT_ID[m - 1],
+      num: mAsesNum,
+      denum: mAsesDenum,
+      pct: mAsesPct,
+      target: settings.targetAsesmen24J,
+      status: mAsesDenum === 0 ? '' : mAsesPct >= settings.targetAsesmen24J ? 'TERCAPAI' : 'BELUM TERCAPAI',
+    });
+
     monthly.push({
       monthIndex: m,
       label: `${MONTH_LABELS_ID[m - 1]} ${year}`,
@@ -831,12 +1123,92 @@ export function computeRanapAnalytics(
       transferPatuhPct: mTr.length > 0 ? Number(((mTr.filter((e) => (e.durasiTransferMenit ?? 999) <= settings.targetTransferMenit).length / mTr.length) * 100).toFixed(1)) : 0,
       pulangPatuhPct: mPl.length > 0 ? Number(((mPl.filter((e) => (e.durasiDokumenPulangMenit ?? 999) <= settings.targetPulangMenit).length / mPl.length) * 100).toFixed(1)) : 0,
       visitePatuhPct: mLogs.length > 0 ? Number(((mLogs.filter((q) => q.statusVisite === 'Patuh').length / mLogs.length) * 100).toFixed(1)) : 0,
-      asesmen24JPct: mEps.length > 0 ? Number(((mEps.filter((e) => e.statusAsesmen24J === 'Patuh').length / mEps.length) * 100).toFixed(1)) : 0,
+      asesmen24JPct: mAsesDenum > 0 ? Number(((mAsesNum / mAsesDenum) * 100).toFixed(1)) : 0,
       apsCount: mOut.filter((e) => e.caraKeluar.toLowerCase().includes('aps')).length,
       haisCount: mEps.filter((e) => e.kejadianHais === 'Ya').length,
       meninggalCount: mEff.pasienMeninggalKurang48 + mEff.pasienMeninggalLebih48,
     });
   }
+
+  const totAsesPct = totAsesDenum > 0 ? Number(((totAsesNum / totAsesDenum) * 100).toFixed(2)) : 0;
+  const asesmenAwalTotal = {
+    num: totAsesNum,
+    denum: totAsesDenum,
+    pct: totAsesPct,
+    target: settings.targetAsesmen24J,
+    status: (totAsesDenum === 0 ? '' : totAsesPct >= settings.targetAsesmen24J ? 'TERCAPAI' : 'BELUM TERCAPAI') as '' | 'TERCAPAI' | 'BELUM TERCAPAI',
+  };
+
+  // 16 Annual Monthly Series (Januari - Desember, strictly Non-Bayi RG)
+  const yearStr = String(year);
+  const yearZoneIn = scopedEpisodes.filter((e) => e.tglMasuk.slice(0, 4) === yearStr);
+  const yearZoneOut = scopedEpisodes.filter(
+    (e) => e.statusRawat !== 'DIRAWAT' && e.tglKeluar && e.tglKeluar.slice(0, 4) === yearStr
+  );
+  const outOrIn = yearZoneOut.length > 0 ? yearZoneOut : yearZoneIn;
+  const mIdxMasuk = (e: RanapEpisode) => Number(e.tglMasuk.slice(5, 7)) - 1;
+  const mIdxKeluar = (e: RanapEpisode) => Number((e.tglKeluar || e.tglMasuk).slice(5, 7)) - 1;
+  const mIdxOutOrIn = (e: RanapEpisode) =>
+    e.tglKeluar && e.tglKeluar.slice(0, 4) === yearStr ? Number(e.tglKeluar.slice(5, 7)) - 1 : mIdxMasuk(e);
+
+  const annualSeries: RanapAnnualSeriesItem[] = [
+    makeAnnualSeries('sif', '1. Kunjungan per Shift (SIF)', 'demografi', ['SIF 1', 'SIF 2', 'SIF 3'], yearZoneIn, mIdxMasuk, (e) => e.sifMasuk || 'SIF 1'),
+    makeAnnualSeries('usia', '2. Kategori Usia Pasien', 'demografi', ['Balita', 'Anak', 'Dewasa', 'Lansia'], yearZoneIn, mIdxMasuk, (e) => (e.kategoriUsia === 'Neonatus' ? 'Balita' : e.kategoriUsia || 'Dewasa')),
+    makeAnnualSeries('gender', '3. Jenis Kelamin', 'demografi', ['Laki-laki', 'Perempuan'], yearZoneIn, mIdxMasuk, (e) => e.jenisKelamin),
+    makeAnnualSeries('jaminan', '4. Jenis Jaminan Pembiayaan', 'demografi', references.jaminan, yearZoneIn, mIdxMasuk, (e) => e.jenisJaminan || 'BPJS Kesehatan'),
+    makeAnnualSeries('asal', '5. Asal Pasien Masuk', 'demografi', references.asalMasuk, yearZoneIn, mIdxMasuk, (e) => e.asalMasuk || 'IGD'),
+    makeAnnualSeries('asalFaskes', '6. Asal Faskes Perujuk', 'demografi', references.asalFaskes, yearZoneIn, mIdxMasuk, (e) => e.asalFaskes || 'Datang Sendiri'),
+    makeAnnualSeries('kunjungan', '7. Jenis Kunjungan (Baru / Lama)', 'demografi', ['Baru', 'Lama'], yearZoneIn, mIdxMasuk, (e) => e.jenisKunjungan || 'Baru'),
+    makeAnnualSeries('dpjp', '8. Distribusi Pasien per DPJP', 'klinis', [], yearZoneIn, mIdxMasuk, (e) => e.dpjp || 'Lainnya'),
+    makeAnnualSeries('spesialisasi', '9. Distribusi per Spesialisasi', 'klinis', [], yearZoneIn, mIdxMasuk, (e) => e.spesialisasi || 'Lainnya'),
+    makeAnnualSeries('caraKeluar', '10. Cara Keluar Pasien', 'klinis', references.caraKeluar, yearZoneOut, mIdxKeluar, (e) => e.caraKeluar || 'Pulang Sembuh / Perbaikan'),
+    makeAnnualSeries('alasanRujuk', '11. Alasan Rujuk Eksternal', 'klinis', RANAP_ALASAN_RUJUK_LIST, outOrIn, mIdxOutOrIn, (e) => normalizeAlasanRujuk(e.alasanRujuk, e.caraKeluar)),
+    makeAnnualSeries('alasanAps', '12. Alasan Pulang Paksa (APS)', 'klinis', RANAP_ALASAN_APS_LIST, outOrIn, mIdxOutOrIn, (e) => normalizeAlasanAps(e.alasanAps, e.caraKeluar)),
+    makeAnnualSeries(
+      'jenisInsiden',
+      '13. Jenis Insiden Keselamatan Pasien',
+      'keselamatan',
+      ['Tidak Cedera', 'Kondisi Potensial Cedera', 'Kejadian Nyaris Cedera', 'Kejadian Tidak Cedera', 'Kejadian Tidak Diharapkan', 'Sentinel'],
+      yearZoneIn,
+      mIdxMasuk,
+      (e) => normalizeIncidentLabel(e.jenisInsiden)
+    ),
+    makeAnnualSeries(
+      'sasaranKeselamatan',
+      '14. Sasaran Keselamatan Pasien (SKP)',
+      'keselamatan',
+      ['Identitas Pasien', 'Komunikasi Efektif', 'Keamanan Obat', 'Tepat Operasi', 'Risiko Infeksi', 'Pasien Jatuh', 'Tidak Ada'],
+      yearZoneIn,
+      mIdxMasuk,
+      (e) => normalizeSkpLabel(e.sasaranKeselamatan, e.identifikasiPasien)
+    ),
+    makeAnnualSeries('statusPasien', '15. Status Pasien (Infeksius / Non Infeksius)', 'keselamatan', ['Infeksius', 'Non Infeksius'], yearZoneIn, mIdxMasuk, (e) =>
+      e.statusPasien || (e.kasusTb === 'Ya' || e.kelasPerawatan === 'ISO' ? 'Infeksius' : 'Non Infeksius')
+    ),
+    makeAnnualSeries(
+      'surveilancePpi',
+      '16. Surveilans PPI (HAIs)',
+      'keselamatan',
+      ['Phlebitis', 'Infeksi Saluran Darah', 'Infeksi Saluran Kemih', 'Infeksi Daerah Operasi', 'Hospital Acquired Pneumonia', 'Ventilator Acquired Pneumonia', 'Tidak Ada'],
+      yearZoneIn,
+      mIdxMasuk,
+      (e) => normalizePpiLabel(e.surveilancePpi, e.kejadianIdo, e.kejadianHais)
+    ),
+  ];
+
+  // Shift census compliance in period
+  const todayIso = getTodayWibIso();
+  const effectiveEnd = range.end < todayIso ? range.end : todayIso;
+  const elapsedDays = effectiveEnd >= range.start
+    ? Math.max(1, Math.round((new Date(`${effectiveEnd}T00:00:00Z`).getTime() - new Date(`${range.start}T00:00:00Z`).getTime()) / 86400000) + 1)
+    : 1;
+  const zoneCount = zoneScope === 'ALL' ? RANAP_ZONES.length : 1;
+  const expectedShifts = Math.max(1, elapsedDays * 3 * zoneCount);
+  const confirmedInPeriod = scopedCensus.filter((c) => c.tanggal >= range.start && c.tanggal <= effectiveEnd).length;
+  const censusCompliancePct = Math.min(100, Number(((confirmedInPeriod / expectedShifts) * 100).toFixed(1)));
+
+  const bayiRawatGabung = computeRanapBayiSummary(bayiList, zoneScope, range.start, range.end);
+  const rtlAuto = generateRanapRtlAuto(efficiency, indicators, settings, bayiRawatGabung);
 
   const inEfficientRegion =
     efficiency.bor >= settings.borMin &&
@@ -847,8 +1219,9 @@ export function computeRanapAnalytics(
     efficiency.toi <= settings.toiMax;
 
   return {
-    scopeLabel: zoneScope === 'ALL' ? 'Semua 5 Zona Rawat Inap (123 Bed)' : `${RANAP_ZONE_MAP[zoneScope].nama} (${scopedBeds.length} Bed)`,
+    scopeLabel: zoneScope === 'ALL' ? `Semua 5 Zona Rawat Inap (${scopedBeds.length || 123} Bed)` : `${RANAP_ZONE_MAP[zoneScope].nama} (${scopedBeds.length} Bed)`,
     periodLabel: range.label,
+    year,
     efficiency,
     indicators,
     topIcd10,
@@ -857,6 +1230,12 @@ export function computeRanapAnalytics(
     byCaraKeluar,
     byZone,
     monthly,
+    annualSeries,
+    asesmenAwalMonthly,
+    asesmenAwalTotal,
+    bayiRawatGabung,
+    censusCompliancePct,
+    rtlAuto,
     barberJohnsonPoint: {
       toi: efficiency.toi,
       alos: efficiency.alos,

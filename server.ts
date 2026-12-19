@@ -23,6 +23,9 @@ import {
   IgdZoneCode,
   NotificationItem,
   PeriodFilter,
+  RanapBayiRawatGabung,
+  RanapBayiStatus,
+  RanapBed,
   RanapBedStatus,
   RanapBootstrapBundle,
   RanapEpisode,
@@ -49,8 +52,10 @@ import {
   calculateLosDays,
   canDeleteRanapEpisode,
   canEditRanapTargets,
+  canManageRanapMasters,
   canWriteRanapZone,
   computeRanapAgeGroup,
+  DEFAULT_RANAP_REFERENCES,
   DEFAULT_RANAP_SETTINGS,
   diffMinutesWrap,
   evaluateAsesmen24JStatus,
@@ -2362,6 +2367,16 @@ function ensureRanapState(): RanapBootstrapBundle {
     state.ranap = createInitialRanapSeed();
     saveState(state);
   }
+  let dirty = false;
+  if (!Array.isArray(state.ranap.bayiRawatGabung)) {
+    state.ranap.bayiRawatGabung = [];
+    dirty = true;
+  }
+  if (!state.ranap.references) {
+    state.ranap.references = structuredClone(DEFAULT_RANAP_REFERENCES);
+    dirty = true;
+  }
+  if (dirty) saveState(state);
   return state.ranap;
 }
 
@@ -2696,6 +2711,15 @@ app.post('/api/ranap/episodes/:id/transfer', requireAuth, (req: AuthedRequest, r
     targetBed.statusBed = 'OCCUPIED';
     targetBed.activeEpisodeId = ep.id;
     targetBed.updatedAt = nowIso;
+
+    // Auto-sync attached active Bayi Rawat Gabung to new room/bed
+    ranap.bayiRawatGabung.forEach((b) => {
+      if (b.episodeIbuId === ep.id && b.statusBayi === 'RAWAT_GABUNG') {
+        b.noKamar = targetBed.noKamar;
+        b.noBed = targetBed.noBed;
+        b.updatedAt = nowIso;
+      }
+    });
   } else {
     ep.statusRawat = 'PINDAH_ZONA';
     ep.tglKeluar = tglMutasi;
@@ -2739,6 +2763,18 @@ app.post('/api/ranap/episodes/:id/transfer', requireAuth, (req: AuthedRequest, r
     targetBed.statusBed = 'OCCUPIED';
     targetBed.activeEpisodeId = newId;
     targetBed.updatedAt = nowIso;
+
+    // Auto-sync attached active Bayi Rawat Gabung to mother's new zone & episode
+    ranap.bayiRawatGabung.forEach((b) => {
+      if (b.episodeIbuId === ep.id && b.statusBayi === 'RAWAT_GABUNG') {
+        b.episodeIbuId = newId;
+        b.kodeZona = targetBed.kodeZona;
+        b.namaZona = targetBed.namaZona;
+        b.noKamar = targetBed.noKamar;
+        b.noBed = targetBed.noBed;
+        b.updatedAt = nowIso;
+      }
+    });
   }
 
   saveState(state);
@@ -2795,10 +2831,27 @@ app.post('/api/ranap/episodes/:id/discharge', requireAuth, (req: AuthedRequest, 
     bed.updatedAt = nowIso;
   }
 
+  let dischargedBabies = 0;
+  if (body.pulangkanBayiRg !== false) {
+    ranap.bayiRawatGabung.forEach((b) => {
+      if (b.episodeIbuId === ep.id && b.statusBayi === 'RAWAT_GABUNG') {
+        b.statusBayi = 'PULANG_BERSAMA_IBU';
+        b.tglKeluar = tglKeluar;
+        b.jamKeluar = jamKeluar;
+        b.alasanStatus = 'Pulang bersama Ibu';
+        b.updatedAt = nowIso;
+        dischargedBabies += 1;
+      }
+    });
+  }
+
   saveState(state);
-  pushAudit(user, 'UPDATE', 'ranap_episodes', ep.id, 'RI', `Pulang ${ep.namaPasien} (${caraKeluar}) · LOS ${ep.lamaDirawatLos} hr`, null, ep as unknown as Record<string, unknown>);
+  pushAudit(user, 'UPDATE', 'ranap_episodes', ep.id, 'RI', `Pulang ${ep.namaPasien} (${caraKeluar}) · LOS ${ep.lamaDirawatLos} hr${dischargedBabies > 0 ? ` + ${dischargedBabies} Bayi RG` : ''}`, null, ep as unknown as Record<string, unknown>);
   broadcastEvent('ranap:updated', { action: 'episode_discharged', id: ep.id }, 'RI');
-  res.json({ ranap, message: `Kepulangan ${ep.namaPasien} dicatat (LOS ${ep.lamaDirawatLos} hr). Bed masuk CLEANING.` });
+  res.json({
+    ranap,
+    message: `Kepulangan ${ep.namaPasien} dicatat (LOS ${ep.lamaDirawatLos} hr)${dischargedBabies > 0 ? ` beserta ${dischargedBabies} Bayi Rawat Gabung` : ''}. Bed masuk CLEANING.`,
+  });
 });
 
 app.delete('/api/ranap/episodes/:id', requireAuth, (req: AuthedRequest, res) => {
@@ -2911,6 +2964,314 @@ app.put('/api/ranap/settings', requireAuth, (req: AuthedRequest, res) => {
   pushAudit(user, 'UPDATE', 'ranap_settings', 'DEFAULT', 'RI', 'Memperbarui target efisiensi & mutu Rawat Inap', null, ranap.settings as unknown as Record<string, unknown>);
   broadcastEvent('ranap:updated', { action: 'settings_updated' }, 'RI');
   res.json({ ranap, message: 'Pengaturan target efisiensi & mutu Rawat Inap tersimpan.' });
+});
+
+// --- BAYI RAWAT GABUNG (NON-BOR KEMENKES) ---
+app.post('/api/ranap/bayi', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRanap(user)) {
+    res.status(403).json({ error: 'Hanya petugas Rawat Inap atau Super Admin yang dapat mencatat Bayi Rawat Gabung.' });
+    return;
+  }
+  const ranap = ensureRanapState();
+  const b = req.body || {};
+  const episodeIbuId = String(b.episodeIbuId || '').trim();
+  const mother = ranap.episodes.find((e) => e.id === episodeIbuId);
+  if (!mother) {
+    res.status(404).json({ error: 'Episode Ibu tidak ditemukan.' });
+    return;
+  }
+  if (!canWriteRanapZone(user, mother.kodeZona)) {
+    res.status(403).json({ error: `Akses ditolak: Anda hanya dapat mencatat Bayi Rawat Gabung di zona Anda (${mother.namaZona}).` });
+    return;
+  }
+  const namaBayi = String(b.namaBayi || '').trim();
+  if (!namaBayi) {
+    res.status(400).json({ error: 'Nama Bayi wajib diisi.' });
+    return;
+  }
+  const nowIso = new Date().toISOString();
+  const existingId = String(b.id || '').trim();
+  const existing = existingId ? ranap.bayiRawatGabung.find((x) => x.id === existingId) : undefined;
+  const tglLahir = normalizeIsoDate(String(b.tglLahir || mother.tglMasuk || getTodayWibIso()));
+  const validStatuses: RanapBayiStatus[] = ['RAWAT_GABUNG', 'PULANG_BERSAMA_IBU', 'PINDAH_PERINA', 'PINDAH_NICU', 'DIRUJUK', 'MENINGGAL'];
+  const statusBayi: RanapBayiStatus = validStatuses.includes(b.statusBayi) ? b.statusBayi : (existing?.statusBayi || 'RAWAT_GABUNG');
+  const tglKeluar = statusBayi === 'RAWAT_GABUNG' ? '' : normalizeIsoDate(String(b.tglKeluar || getTodayWibIso()));
+  const jamKeluar = statusBayi === 'RAWAT_GABUNG' ? '' : String(b.jamKeluar || getCurrentWibTime()).slice(0, 5);
+
+  if (existing) {
+    const oldSnap = { ...existing };
+    existing.noRmBayi = String(b.noRmBayi ?? existing.noRmBayi).trim();
+    existing.namaBayi = namaBayi;
+    existing.jenisKelamin = b.jenisKelamin === 'Perempuan' ? 'Perempuan' : 'Laki-laki';
+    existing.tglLahir = tglLahir;
+    existing.jamLahir = String(b.jamLahir ?? existing.jamLahir).slice(0, 5);
+    existing.tglGabung = normalizeIsoDate(String(b.tglGabung || existing.tglGabung || tglLahir));
+    existing.jamGabung = String(b.jamGabung || existing.jamGabung || existing.jamLahir).slice(0, 5);
+    existing.beratLahirGram = b.beratLahirGram !== '' && b.beratLahirGram != null ? Math.max(300, Number(b.beratLahirGram)) : existing.beratLahirGram;
+    existing.caraLahir = String(b.caraLahir || existing.caraLahir || 'Normal / Spontan');
+    existing.dpjpAnak = String(b.dpjpAnak ?? existing.dpjpAnak).trim();
+    existing.statusBayi = statusBayi;
+    existing.tglKeluar = tglKeluar;
+    existing.jamKeluar = jamKeluar;
+    existing.alasanStatus = String(b.alasanStatus ?? existing.alasanStatus).trim();
+    existing.catatanKlinis = String(b.catatanKlinis ?? existing.catatanKlinis).trim();
+    existing.updatedAt = nowIso;
+    saveState(state);
+    pushAudit(user, 'UPDATE', 'ranap_bayi_rawat_gabung', existing.id, 'RI', `Memperbarui Bayi RG ${existing.namaBayi} (${existing.statusBayi})`, oldSnap as unknown as Record<string, unknown>, existing as unknown as Record<string, unknown>);
+    broadcastEvent('ranap:updated', { action: 'bayi_updated', id: existing.id }, 'RI');
+    res.json({ ranap, bayi: existing, message: `Data Bayi Rawat Gabung ${existing.namaBayi} diperbarui.` });
+    return;
+  }
+
+  const jamLahirVal = String(b.jamLahir || getCurrentWibTime()).slice(0, 5);
+  const newBayi: RanapBayiRawatGabung = {
+    id: `BRG-${tglLahir.slice(0, 4)}-${String(ranap.bayiRawatGabung.length + 1).padStart(4, '0')}-${Date.now().toString(36).slice(-2).toUpperCase()}`,
+    episodeIbuId: mother.id,
+    noRmIbu: mother.noRm,
+    namaIbu: mother.namaPasien,
+    kodeZona: mother.kodeZona,
+    namaZona: mother.namaZona,
+    noKamar: mother.noKamar,
+    noBed: mother.noBed,
+    noRmBayi: String(b.noRmBayi || '').trim(),
+    namaBayi,
+    jenisKelamin: b.jenisKelamin === 'Perempuan' ? 'Perempuan' : 'Laki-laki',
+    tglLahir,
+    jamLahir: jamLahirVal,
+    tglGabung: normalizeIsoDate(String(b.tglGabung || tglLahir)),
+    jamGabung: String(b.jamGabung || jamLahirVal).slice(0, 5),
+    beratLahirGram: b.beratLahirGram !== '' && b.beratLahirGram != null ? Math.max(300, Number(b.beratLahirGram)) : 3000,
+    caraLahir: String(b.caraLahir || 'Normal / Spontan'),
+    dpjpAnak: String(b.dpjpAnak || '').trim(),
+    statusBayi,
+    tglKeluar,
+    jamKeluar,
+    alasanStatus: String(b.alasanStatus || '').trim(),
+    catatanKlinis: String(b.catatanKlinis || '').trim(),
+    petugasInput: user.namaLengkap,
+    timestampInput: nowIso,
+    updatedAt: nowIso,
+  };
+  ranap.bayiRawatGabung.unshift(newBayi);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'ranap_bayi_rawat_gabung', newBayi.id, 'RI', `Mencatat Bayi RG ${newBayi.namaBayi} pada Ibu ${mother.namaPasien} (${mother.noKamar} ${mother.noBed})`, null, newBayi as unknown as Record<string, unknown>);
+  broadcastEvent('ranap:updated', { action: 'bayi_created', id: newBayi.id }, 'RI');
+  res.status(201).json({ ranap, bayi: newBayi, message: `Bayi Rawat Gabung ${newBayi.namaBayi} berhasil dicatat (Non-BOR).` });
+});
+
+app.patch('/api/ranap/bayi/:id/status', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRanap(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin memperbarui status Bayi Rawat Gabung.' });
+    return;
+  }
+  const ranap = ensureRanapState();
+  const bayi = ranap.bayiRawatGabung.find((x) => x.id === req.params.id);
+  if (!bayi) {
+    res.status(404).json({ error: 'Data Bayi Rawat Gabung tidak ditemukan.' });
+    return;
+  }
+  if (!canWriteRanapZone(user, bayi.kodeZona)) {
+    res.status(403).json({ error: `Akses ditolak: Anda hanya dapat mengubah status Bayi RG di zona Anda (${bayi.namaZona}).` });
+    return;
+  }
+  const b = req.body || {};
+  const validStatuses: RanapBayiStatus[] = ['RAWAT_GABUNG', 'PULANG_BERSAMA_IBU', 'PINDAH_PERINA', 'PINDAH_NICU', 'DIRUJUK', 'MENINGGAL'];
+  const statusBayi: RanapBayiStatus = validStatuses.includes(b.statusBayi) ? b.statusBayi : bayi.statusBayi;
+  const oldSnap = { ...bayi };
+  bayi.statusBayi = statusBayi;
+  bayi.tglKeluar = statusBayi === 'RAWAT_GABUNG' ? '' : normalizeIsoDate(String(b.tglKeluar || getTodayWibIso()));
+  bayi.jamKeluar = statusBayi === 'RAWAT_GABUNG' ? '' : String(b.jamKeluar || getCurrentWibTime()).slice(0, 5);
+  bayi.alasanStatus = String(b.alasanStatus ?? bayi.alasanStatus).trim();
+  if (b.catatanKlinis !== undefined) bayi.catatanKlinis = String(b.catatanKlinis).trim();
+  bayi.updatedAt = new Date().toISOString();
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ranap_bayi_rawat_gabung', bayi.id, 'RI', `Status Bayi RG ${bayi.namaBayi} -> ${statusBayi}`, oldSnap as unknown as Record<string, unknown>, bayi as unknown as Record<string, unknown>);
+  broadcastEvent('ranap:updated', { action: 'bayi_status_updated', id: bayi.id }, 'RI');
+  res.json({ ranap, bayi, message: `Status ${bayi.namaBayi} diubah ke ${statusBayi}.` });
+});
+
+app.delete('/api/ranap/bayi/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteRanap(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit Rawat Inap atau Super Admin yang dapat menghapus data Bayi Rawat Gabung.' });
+    return;
+  }
+  const ranap = ensureRanapState();
+  const idx = ranap.bayiRawatGabung.findIndex((x) => x.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Data Bayi Rawat Gabung tidak ditemukan.' });
+    return;
+  }
+  const [removed] = ranap.bayiRawatGabung.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'ranap_bayi_rawat_gabung', removed.id, 'RI', `Menghapus data Bayi RG ${removed.namaBayi}`, removed as unknown as Record<string, unknown>, null);
+  broadcastEvent('ranap:updated', { action: 'bayi_deleted', id: removed.id }, 'RI');
+  res.json({ ranap, message: 'Data Bayi Rawat Gabung dihapus.' });
+});
+
+// --- CRUD MASTER BED RAWAT INAP ---
+app.post('/api/ranap/beds', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageRanapMasters(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit Rawat Inap, Manajemen, atau Super Admin yang dapat menambah Master Bed.' });
+    return;
+  }
+  const ranap = ensureRanapState();
+  const b = req.body || {};
+  const kodeZona = (String(b.kodeZona || 'Z01') in RANAP_ZONE_MAP ? String(b.kodeZona) : 'Z01') as RanapZoneCode;
+  const zoneMeta = RANAP_ZONE_MAP[kodeZona];
+  const noKamar = String(b.noKamar || '').trim();
+  const noBed = String(b.noBed || '').trim();
+  if (!noKamar || !noBed) {
+    res.status(400).json({ error: 'Nomor Kamar dan Nomor Bed wajib diisi.' });
+    return;
+  }
+  const validClasses: RanapBed['kelas'][] = ['VVIP', 'VIP', 'Kelas 1', 'Kelas 2', 'Kelas 3', 'ISO'];
+  const kelas: RanapBed['kelas'] = validClasses.includes(b.kelas) ? b.kelas : 'Kelas 3';
+  const duplicate = ranap.beds.find(
+    (x) => x.kodeZona === kodeZona && x.noKamar.toLowerCase() === noKamar.toLowerCase() && x.noBed.toLowerCase() === noBed.toLowerCase()
+  );
+  if (duplicate) {
+    res.status(409).json({ error: `Bed ${noKamar} · ${noBed} sudah terdaftar di ${zoneMeta.nama}.` });
+    return;
+  }
+  const slug = `${kodeZona}-${noKamar.replace(/[^A-Za-z0-9]/g, '').toUpperCase()}-${noBed.replace(/[^A-Za-z0-9]/g, '').toUpperCase()}`;
+  const uniqueId = ranap.beds.some((x) => x.id === slug) ? `${slug}-${Date.now().toString(36).slice(-3).toUpperCase()}` : slug;
+  const nowIso = new Date().toISOString();
+  const newBed: RanapBed = {
+    id: uniqueId,
+    kodeBed: uniqueId,
+    kodeZona,
+    namaZona: zoneMeta.nama,
+    lantai: zoneMeta.lantai,
+    peruntukan: zoneMeta.peruntukan,
+    noKamar,
+    noBed,
+    kelas,
+    statusBed: 'READY',
+    catatanBed: String(b.catatanBed || '').trim().slice(0, 200),
+    updatedAt: nowIso,
+  };
+  ranap.beds.push(newBed);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'ranap_beds', newBed.id, 'RI', `Menambah Master Bed ${newBed.namaZona} ${newBed.noKamar} ${newBed.noBed} (${newBed.kelas})`, null, newBed as unknown as Record<string, unknown>);
+  broadcastEvent('ranap:updated', { action: 'bed_created', id: newBed.id }, 'RI');
+  res.status(201).json({ ranap, bed: newBed, message: `Bed ${newBed.noKamar} · ${newBed.noBed} ditambahkan ke ${newBed.namaZona}.` });
+});
+
+app.put('/api/ranap/beds/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageRanapMasters(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit Rawat Inap, Manajemen, atau Super Admin yang dapat mengubah Master Bed.' });
+    return;
+  }
+  const ranap = ensureRanapState();
+  const bed = ranap.beds.find((x) => x.id === req.params.id);
+  if (!bed) {
+    res.status(404).json({ error: 'Tempat tidur tidak ditemukan.' });
+    return;
+  }
+  const b = req.body || {};
+  const kodeZona = (String(b.kodeZona || bed.kodeZona) in RANAP_ZONE_MAP ? String(b.kodeZona || bed.kodeZona) : bed.kodeZona) as RanapZoneCode;
+  const zoneMeta = RANAP_ZONE_MAP[kodeZona];
+  const noKamar = String(b.noKamar ?? bed.noKamar).trim();
+  const noBed = String(b.noBed ?? bed.noBed).trim();
+  if (!noKamar || !noBed) {
+    res.status(400).json({ error: 'Nomor Kamar dan Nomor Bed wajib diisi.' });
+    return;
+  }
+  const validClasses: RanapBed['kelas'][] = ['VVIP', 'VIP', 'Kelas 1', 'Kelas 2', 'Kelas 3', 'ISO'];
+  const kelas: RanapBed['kelas'] = validClasses.includes(b.kelas) ? b.kelas : bed.kelas;
+  const oldSnap = { ...bed };
+  const nowIso = new Date().toISOString();
+  bed.kodeZona = kodeZona;
+  bed.namaZona = zoneMeta.nama;
+  bed.lantai = zoneMeta.lantai;
+  bed.peruntukan = zoneMeta.peruntukan;
+  bed.noKamar = noKamar;
+  bed.noBed = noBed;
+  bed.kelas = kelas;
+  if (b.catatanBed !== undefined) bed.catatanBed = String(b.catatanBed).trim().slice(0, 200);
+  bed.updatedAt = nowIso;
+
+  // Sync active episode & attached Bayi RG if bed is currently OCCUPIED
+  if (bed.activeEpisodeId) {
+    const activeEp = ranap.episodes.find((e) => e.id === bed.activeEpisodeId);
+    if (activeEp) {
+      activeEp.kodeZona = kodeZona;
+      activeEp.namaZona = zoneMeta.nama;
+      activeEp.noKamar = noKamar;
+      activeEp.noBed = noBed;
+      activeEp.kelasPerawatan = kelas;
+      activeEp.updatedAt = nowIso;
+      ranap.bayiRawatGabung.forEach((baby) => {
+        if (baby.episodeIbuId === activeEp.id && baby.statusBayi === 'RAWAT_GABUNG') {
+          baby.kodeZona = kodeZona;
+          baby.namaZona = zoneMeta.nama;
+          baby.noKamar = noKamar;
+          baby.noBed = noBed;
+          baby.updatedAt = nowIso;
+        }
+      });
+    }
+  }
+
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ranap_beds', bed.id, 'RI', `Mengubah Master Bed ${bed.id} -> ${bed.namaZona} ${bed.noKamar} ${bed.noBed} (${bed.kelas})`, oldSnap as unknown as Record<string, unknown>, bed as unknown as Record<string, unknown>);
+  broadcastEvent('ranap:updated', { action: 'bed_master_updated', id: bed.id }, 'RI');
+  res.json({ ranap, bed, message: `Master Bed ${bed.noKamar} · ${bed.noBed} berhasil diperbarui.` });
+});
+
+app.delete('/api/ranap/beds/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageRanapMasters(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit Rawat Inap, Manajemen, atau Super Admin yang dapat menghapus Master Bed.' });
+    return;
+  }
+  const ranap = ensureRanapState();
+  const idx = ranap.beds.findIndex((x) => x.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Tempat tidur tidak ditemukan.' });
+    return;
+  }
+  const bed = ranap.beds[idx];
+  if (bed.statusBed === 'OCCUPIED' || bed.activeEpisodeId) {
+    res.status(409).json({ error: 'Bed sedang terisi pasien (OCCUPIED). Mutasikan atau pulangkan pasien terlebih dahulu sebelum menghapus bed.' });
+    return;
+  }
+  ranap.beds.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'ranap_beds', bed.id, 'RI', `Menghapus Master Bed ${bed.namaZona} ${bed.noKamar} ${bed.noBed}`, bed as unknown as Record<string, unknown>, null);
+  broadcastEvent('ranap:updated', { action: 'bed_deleted', id: bed.id }, 'RI');
+  res.json({ ranap, message: `Bed ${bed.noKamar} · ${bed.noBed} berhasil dihapus.` });
+});
+
+// --- CRUD MASTER REFERENSI RAWAT INAP ---
+app.put('/api/ranap/references', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageRanapMasters(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit Rawat Inap, Manajemen, atau Super Admin yang dapat mengubah referensi Rawat Inap.' });
+    return;
+  }
+  const ranap = ensureRanapState();
+  const b = req.body || {};
+  const sanitizeList = (arr: unknown, fallback: string[]) => {
+    if (!Array.isArray(arr)) return fallback;
+    const cleaned = Array.from(new Set(arr.map((v) => String(v || '').trim()).filter(Boolean)));
+    return cleaned.length > 0 ? cleaned : fallback;
+  };
+  ranap.references = {
+    ...ranap.references,
+    jaminan: sanitizeList(b.jaminan, ranap.references.jaminan),
+    asalMasuk: sanitizeList(b.asalMasuk, ranap.references.asalMasuk),
+    caraKeluar: sanitizeList(b.caraKeluar, ranap.references.caraKeluar),
+  };
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ranap_references', 'DEFAULT', 'RI', 'Memperbarui daftar referensi Jaminan, Asal Masuk, dan Cara Keluar Rawat Inap', null, ranap.references as unknown as Record<string, unknown>);
+  broadcastEvent('ranap:updated', { action: 'references_updated' }, 'RI');
+  res.json({ ranap, message: 'Referensi Rawat Inap berhasil disimpan.' });
 });
 
 // ===================== INSTALASI GAWAT DARURAT & PONEK (FLOWTRACK) =====================

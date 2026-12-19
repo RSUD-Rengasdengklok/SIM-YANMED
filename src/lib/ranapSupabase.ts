@@ -1,5 +1,7 @@
 import { supabase } from './supabase';
 import type {
+  RanapBayiRawatGabung,
+  RanapBayiStatus,
   RanapBed,
   RanapBedStatus,
   RanapBootstrapBundle,
@@ -18,6 +20,7 @@ import {
   calculateLosDays,
   canDeleteRanapEpisode,
   canEditRanapTargets,
+  canManageRanapMasters,
   canWriteRanapZone,
   computeRanapAgeGroup,
   DEFAULT_RANAP_REFERENCES,
@@ -233,6 +236,53 @@ function mapCensus(row: Record<string, unknown>): RanapShiftCensus {
   };
 }
 
+function mapBayi(row: Record<string, unknown>): RanapBayiRawatGabung {
+  const tglLahir = String(row.tgl_lahir || '');
+  const jamLahir = String(row.jam_lahir || '');
+  return {
+    id: String(row.id),
+    episodeIbuId: String(row.episode_ibu_id || ''),
+    noRmIbu: String(row.no_rm_ibu || ''),
+    namaIbu: String(row.nama_ibu || ''),
+    kodeZona: String(row.kode_zona || 'Z01') as RanapZoneCode,
+    namaZona: String(row.nama_zona || ''),
+    noKamar: String(row.no_kamar || ''),
+    noBed: String(row.no_bed || ''),
+    noRmBayi: String(row.no_rm_bayi || ''),
+    namaBayi: String(row.nama_bayi || ''),
+    jenisKelamin: row.jenis_kelamin === 'Perempuan' ? 'Perempuan' : 'Laki-laki',
+    tglLahir,
+    jamLahir,
+    tglGabung: String(row.tgl_gabung || tglLahir),
+    jamGabung: String(row.jam_gabung || jamLahir),
+    beratLahirGram: row.berat_lahir_gram == null ? 3000 : Number(row.berat_lahir_gram),
+    caraLahir: String(row.cara_lahir || 'Normal / Spontan'),
+    dpjpAnak: String(row.dpjp_anak || ''),
+    statusBayi: String(row.status_bayi || 'RAWAT_GABUNG') as RanapBayiStatus,
+    tglKeluar: row.tgl_keluar ? String(row.tgl_keluar) : '',
+    jamKeluar: String(row.jam_keluar || ''),
+    alasanStatus: String(row.alasan_status || ''),
+    catatanKlinis: String(row.catatan_klinis || ''),
+    petugasInput: String(row.petugas_input || ''),
+    timestampInput: String(row.created_at || ''),
+    updatedAt: String(row.updated_at || ''),
+  };
+}
+
+function mapReferences(row?: Record<string, unknown> | null): RanapBootstrapBundle['references'] {
+  const base = structuredClone(DEFAULT_RANAP_REFERENCES);
+  const custom = row?.custom_references as Record<string, unknown> | null | undefined;
+  if (!custom || typeof custom !== 'object') return base;
+  const pick = (v: unknown, fb: string[]) =>
+    Array.isArray(v) && v.length > 0 ? v.map((x) => String(x)).filter(Boolean) : [...fb];
+  return {
+    ...base,
+    jaminan: pick(custom.jaminan, base.jaminan),
+    asalMasuk: pick(custom.asalMasuk, base.asalMasuk),
+    caraKeluar: pick(custom.caraKeluar, base.caraKeluar),
+  };
+}
+
 function mapSettings(row?: Record<string, unknown> | null): RanapSettings {
   if (!row) return { ...DEFAULT_RANAP_SETTINGS };
   return {
@@ -290,12 +340,13 @@ export async function fetchPublicRanapTvSupabase(): Promise<RanapPublicTvSummary
 
 async function loadRanapBundle(): Promise<RanapBootstrapBundle> {
   const sb = requireClient();
-  const [bedsRes, epsRes, qRes, cRes, setRes] = await Promise.all([
+  const [bedsRes, epsRes, qRes, cRes, setRes, bayiRes] = await Promise.all([
     sb.from('ranap_beds').select('*').order('kode_bed', { ascending: true }),
     sb.from('ranap_episodes').select('*').order('tgl_masuk', { ascending: false }).limit(2000),
     sb.from('ranap_quality_logs').select('*').order('tanggal', { ascending: false }).limit(1000),
     sb.from('ranap_shift_census').select('*').order('tanggal', { ascending: false }).limit(1000),
     sb.from('ranap_settings').select('*').eq('id', 'DEFAULT').maybeSingle(),
+    sb.from('ranap_bayi_rawat_gabung').select('*').order('created_at', { ascending: false }).limit(1000),
   ]);
   if (bedsRes.error) {
     throw new Error(
@@ -304,13 +355,16 @@ async function loadRanapBundle(): Promise<RanapBootstrapBundle> {
         : bedsRes.error.message
     );
   }
+  const settingsRow = (setRes.data as Record<string, unknown>) || null;
+  const bayiRows = bayiRes.error ? [] : ((bayiRes.data || []) as Record<string, unknown>[]);
   return {
     beds: ((bedsRes.data || []) as Record<string, unknown>[]).map(mapBed),
     episodes: ((epsRes.data || []) as Record<string, unknown>[]).map(mapEpisode),
     qualityLogs: ((qRes.data || []) as Record<string, unknown>[]).map(mapQualityLog),
     census: ((cRes.data || []) as Record<string, unknown>[]).map(mapCensus),
-    settings: mapSettings((setRes.data as Record<string, unknown>) || null),
-    references: structuredClone(DEFAULT_RANAP_REFERENCES),
+    bayiRawatGabung: bayiRows.map(mapBayi),
+    settings: mapSettings(settingsRow),
+    references: mapReferences(settingsRow),
   };
 }
 
@@ -586,6 +640,20 @@ export async function handleRanapSupabaseRequest<T>(
       .update({ status_bed: 'CLEANING', active_episode_id: null, catatan_bed: 'Pembersihan pasca pasien pulang', updated_at: nowIso })
       .eq('id', epRow.bed_id);
 
+    if (body.pulangkanBayiRg !== false) {
+      await sb
+        .from('ranap_bayi_rawat_gabung')
+        .update({
+          status_bayi: 'PULANG_BERSAMA_IBU',
+          tgl_keluar: tglKeluar,
+          jam_keluar: jamKeluar,
+          alasan_status: 'Pulang bersama Ibu',
+          updated_at: nowIso,
+        })
+        .eq('episode_ibu_id', id)
+        .eq('status_bayi', 'RAWAT_GABUNG');
+    }
+
     return { ranap: await loadRanapBundle(), message: 'Proses pulang pasien selesai. Bed dialihkan ke CLEANING.' } as unknown as T;
   }
 
@@ -713,6 +781,233 @@ export async function handleRanapSupabaseRequest<T>(
     });
     if (error) throw new Error(error.message);
     return { ranap: await loadRanapBundle(), message: 'Pengaturan target mutu Rawat Inap disimpan.' } as unknown as T;
+  }
+
+  // --- BAYI RAWAT GABUNG (NON-BOR KEMENKES) ---
+  if (rawPath === '/api/ranap/bayi' && method === 'POST') {
+    const episodeIbuId = String(body.episodeIbuId || '').trim();
+    const { data: motherRow, error: mErr } = await sb.from('ranap_episodes').select('*').eq('id', episodeIbuId).single();
+    if (mErr || !motherRow) throw new Error('Episode Ibu tidak ditemukan.');
+    if (!canWriteRanapZone(user, String(motherRow.kode_zona) as RanapZoneCode)) {
+      throw new Error(`Akses ditolak: Anda hanya dapat mencatat Bayi Rawat Gabung di zona Anda (${String(motherRow.nama_zona)}).`);
+    }
+    const namaBayi = String(body.namaBayi || '').trim();
+    if (!namaBayi) throw new Error('Nama Bayi wajib diisi.');
+    const nowIso = new Date().toISOString();
+    const tglLahir = String(body.tglLahir || motherRow.tgl_masuk || getTodayWibIso()).slice(0, 10);
+    const statusBayi = String(body.statusBayi || 'RAWAT_GABUNG') as RanapBayiStatus;
+    const tglKeluar = statusBayi === 'RAWAT_GABUNG' ? null : String(body.tglKeluar || getTodayWibIso()).slice(0, 10);
+    const jamKeluar = statusBayi === 'RAWAT_GABUNG' ? '' : String(body.jamKeluar || getCurrentWibTime()).slice(0, 5);
+    const existingId = String(body.id || '').trim();
+
+    if (existingId) {
+      const { error } = await sb
+        .from('ranap_bayi_rawat_gabung')
+        .update({
+          no_rm_bayi: String(body.noRmBayi ?? '').trim(),
+          nama_bayi: namaBayi,
+          jenis_kelamin: body.jenisKelamin === 'Perempuan' ? 'Perempuan' : 'Laki-laki',
+          tgl_lahir: tglLahir,
+          jam_lahir: String(body.jamLahir ?? '').slice(0, 5),
+          berat_lahir_gram: body.beratLahirGram !== '' && body.beratLahirGram != null ? Number(body.beratLahirGram) : null,
+          cara_lahir: String(body.caraLahir || 'Normal / Spontan'),
+          dpjp_anak: String(body.dpjpAnak ?? '').trim(),
+          status_bayi: statusBayi,
+          tgl_keluar: tglKeluar,
+          jam_keluar: jamKeluar,
+          alasan_status: String(body.alasanStatus ?? '').trim(),
+          catatan_klinis: String(body.catatanKlinis ?? '').trim(),
+          updated_at: nowIso,
+        })
+        .eq('id', existingId);
+      if (error) throw new Error(error.message.includes('ranap_bayi_rawat_gabung') ? 'Tabel Bayi Rawat Gabung belum ada. Jalankan supabase_migrate_ranap_update.sql di SQL Editor Supabase.' : error.message);
+      return { ranap: await loadRanapBundle(), message: `Data Bayi Rawat Gabung ${namaBayi} diperbarui.` } as unknown as T;
+    }
+
+    const newId = `BRG-${tglLahir.slice(0, 4)}-${Date.now().toString(36).slice(-5).toUpperCase()}`;
+    const { error } = await sb.from('ranap_bayi_rawat_gabung').insert({
+      id: newId,
+      episode_ibu_id: episodeIbuId,
+      no_rm_ibu: String(motherRow.no_rm || ''),
+      nama_ibu: String(motherRow.nama_pasien || ''),
+      kode_zona: String(motherRow.kode_zona),
+      nama_zona: String(motherRow.nama_zona),
+      no_kamar: String(motherRow.no_kamar),
+      no_bed: String(motherRow.no_bed),
+      no_rm_bayi: String(body.noRmBayi || '').trim(),
+      nama_bayi: namaBayi,
+      jenis_kelamin: body.jenisKelamin === 'Perempuan' ? 'Perempuan' : 'Laki-laki',
+      tgl_lahir: tglLahir,
+      jam_lahir: String(body.jamLahir || getCurrentWibTime()).slice(0, 5),
+      berat_lahir_gram: body.beratLahirGram !== '' && body.beratLahirGram != null ? Number(body.beratLahirGram) : null,
+      cara_lahir: String(body.caraLahir || 'Normal / Spontan'),
+      dpjp_anak: String(body.dpjpAnak || '').trim(),
+      status_bayi: statusBayi,
+      tgl_keluar: tglKeluar,
+      jam_keluar: jamKeluar,
+      alasan_status: String(body.alasanStatus || '').trim(),
+      catatan_klinis: String(body.catatanKlinis || '').trim(),
+      petugas_input: user.namaLengkap,
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+    if (error) throw new Error(error.message.includes('ranap_bayi_rawat_gabung') ? 'Tabel Bayi Rawat Gabung belum ada. Jalankan supabase_migrate_ranap_update.sql di SQL Editor Supabase.' : error.message);
+    return { ranap: await loadRanapBundle(), message: `Bayi Rawat Gabung ${namaBayi} berhasil dicatat (Non-BOR).` } as unknown as T;
+  }
+
+  const bayiStatusMatch = rawPath.match(/^\/api\/ranap\/bayi\/([^/]+)\/status$/);
+  if (bayiStatusMatch && method === 'PATCH') {
+    const id = decodeURIComponent(bayiStatusMatch[1]);
+    const { data: bayiRow } = await sb.from('ranap_bayi_rawat_gabung').select('*').eq('id', id).single();
+    if (!bayiRow) throw new Error('Data Bayi Rawat Gabung tidak ditemukan.');
+    if (!canWriteRanapZone(user, String(bayiRow.kode_zona) as RanapZoneCode)) {
+      throw new Error('Akses ditolak: Anda hanya dapat mengubah status Bayi RG di zona Anda.');
+    }
+    const statusBayi = String(body.statusBayi || bayiRow.status_bayi) as RanapBayiStatus;
+    const { error } = await sb
+      .from('ranap_bayi_rawat_gabung')
+      .update({
+        status_bayi: statusBayi,
+        tgl_keluar: statusBayi === 'RAWAT_GABUNG' ? null : String(body.tglKeluar || getTodayWibIso()).slice(0, 10),
+        jam_keluar: statusBayi === 'RAWAT_GABUNG' ? '' : String(body.jamKeluar || getCurrentWibTime()).slice(0, 5),
+        alasan_status: String(body.alasanStatus ?? bayiRow.alasan_status ?? '').trim(),
+        catatan_klinis: body.catatanKlinis !== undefined ? String(body.catatanKlinis).trim() : String(bayiRow.catatan_klinis || ''),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id);
+    if (error) throw new Error(error.message);
+    return { ranap: await loadRanapBundle(), message: 'Status Bayi Rawat Gabung diperbarui.' } as unknown as T;
+  }
+
+  const bayiIdMatch = rawPath.match(/^\/api\/ranap\/bayi\/([^/]+)$/);
+  if (bayiIdMatch && method === 'DELETE') {
+    if (!canDeleteRanapEpisode(user)) {
+      throw new Error('Hanya Kepala Unit Rawat Inap atau Super Admin yang dapat menghapus data Bayi Rawat Gabung.');
+    }
+    const id = decodeURIComponent(bayiIdMatch[1]);
+    const { error } = await sb.from('ranap_bayi_rawat_gabung').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+    return { ranap: await loadRanapBundle(), message: 'Data Bayi Rawat Gabung dihapus.' } as unknown as T;
+  }
+
+  // --- CRUD MASTER BED RAWAT INAP ---
+  if (rawPath === '/api/ranap/beds' && method === 'POST') {
+    if (!canManageRanapMasters(user)) {
+      throw new Error('Hanya Kepala Unit Rawat Inap, Manajemen, atau Super Admin yang dapat menambah Master Bed.');
+    }
+    const kodeZona = (String(body.kodeZona || 'Z01') in RANAP_ZONE_MAP ? String(body.kodeZona) : 'Z01') as RanapZoneCode;
+    const zoneMeta = RANAP_ZONE_MAP[kodeZona];
+    const noKamar = String(body.noKamar || '').trim();
+    const noBed = String(body.noBed || '').trim();
+    if (!noKamar || !noBed) throw new Error('Nomor Kamar dan Nomor Bed wajib diisi.');
+    const slug = `${kodeZona}-${noKamar.replace(/[^A-Za-z0-9]/g, '').toUpperCase()}-${noBed.replace(/[^A-Za-z0-9]/g, '').toUpperCase()}-${Date.now().toString(36).slice(-2).toUpperCase()}`;
+    const nowIso = new Date().toISOString();
+    const { error } = await sb.from('ranap_beds').insert({
+      id: slug,
+      kode_bed: slug,
+      kode_zona: kodeZona,
+      nama_zona: zoneMeta.nama,
+      lantai: zoneMeta.lantai,
+      peruntukan: zoneMeta.peruntukan,
+      no_kamar: noKamar,
+      no_bed: noBed,
+      kelas: String(body.kelas || 'Kelas 3'),
+      status_bed: 'READY',
+      catatan_bed: String(body.catatanBed || '').trim(),
+      updated_at: nowIso,
+    });
+    if (error) throw new Error(error.message);
+    return { ranap: await loadRanapBundle(), message: `Bed ${noKamar} · ${noBed} ditambahkan ke ${zoneMeta.nama}.` } as unknown as T;
+  }
+
+  if (bedMatch && method === 'PUT') {
+    if (!canManageRanapMasters(user)) {
+      throw new Error('Hanya Kepala Unit Rawat Inap, Manajemen, atau Super Admin yang dapat mengubah Master Bed.');
+    }
+    const bedId = decodeURIComponent(bedMatch[1]);
+    const { data: bedRow } = await sb.from('ranap_beds').select('*').eq('id', bedId).single();
+    if (!bedRow) throw new Error('Tempat tidur tidak ditemukan.');
+    const kodeZona = (String(body.kodeZona || bedRow.kode_zona) in RANAP_ZONE_MAP ? String(body.kodeZona || bedRow.kode_zona) : String(bedRow.kode_zona)) as RanapZoneCode;
+    const zoneMeta = RANAP_ZONE_MAP[kodeZona];
+    const noKamar = String(body.noKamar ?? bedRow.no_kamar).trim();
+    const noBed = String(body.noBed ?? bedRow.no_bed).trim();
+    const kelas = String(body.kelas ?? bedRow.kelas);
+    const nowIso = new Date().toISOString();
+    const { error } = await sb
+      .from('ranap_beds')
+      .update({
+        kode_zona: kodeZona,
+        nama_zona: zoneMeta.nama,
+        lantai: zoneMeta.lantai,
+        peruntukan: zoneMeta.peruntukan,
+        no_kamar: noKamar,
+        no_bed: noBed,
+        kelas,
+        catatan_bed: body.catatanBed !== undefined ? String(body.catatanBed).trim() : String(bedRow.catatan_bed || ''),
+        updated_at: nowIso,
+      })
+      .eq('id', bedId);
+    if (error) throw new Error(error.message);
+    if (bedRow.active_episode_id) {
+      await sb
+        .from('ranap_episodes')
+        .update({
+          kode_zona: kodeZona,
+          nama_zona: zoneMeta.nama,
+          no_kamar: noKamar,
+          no_bed: noBed,
+          kelas_perawatan: kelas,
+          updated_at: nowIso,
+        })
+        .eq('id', bedRow.active_episode_id);
+      await sb
+        .from('ranap_bayi_rawat_gabung')
+        .update({
+          kode_zona: kodeZona,
+          nama_zona: zoneMeta.nama,
+          no_kamar: noKamar,
+          no_bed: noBed,
+          updated_at: nowIso,
+        })
+        .eq('episode_ibu_id', bedRow.active_episode_id)
+        .eq('status_bayi', 'RAWAT_GABUNG');
+    }
+    return { ranap: await loadRanapBundle(), message: `Master Bed ${noKamar} · ${noBed} diperbarui.` } as unknown as T;
+  }
+
+  if (bedMatch && method === 'DELETE') {
+    if (!canManageRanapMasters(user)) {
+      throw new Error('Hanya Kepala Unit Rawat Inap, Manajemen, atau Super Admin yang dapat menghapus Master Bed.');
+    }
+    const bedId = decodeURIComponent(bedMatch[1]);
+    const { data: bedRow } = await sb.from('ranap_beds').select('*').eq('id', bedId).single();
+    if (!bedRow) throw new Error('Tempat tidur tidak ditemukan.');
+    if (bedRow.status_bed === 'OCCUPIED' || bedRow.active_episode_id) {
+      throw new Error('Bed sedang terisi pasien (OCCUPIED). Mutasikan atau pulangkan pasien terlebih dahulu.');
+    }
+    const { error } = await sb.from('ranap_beds').delete().eq('id', bedId);
+    if (error) throw new Error(error.message);
+    return { ranap: await loadRanapBundle(), message: 'Master Bed berhasil dihapus.' } as unknown as T;
+  }
+
+  // --- CRUD MASTER REFERENSI RAWAT INAP ---
+  if (rawPath === '/api/ranap/references' && method === 'PUT') {
+    if (!canManageRanapMasters(user)) {
+      throw new Error('Hanya Kepala Unit Rawat Inap, Manajemen, atau Super Admin yang dapat mengubah referensi Rawat Inap.');
+    }
+    const sanitize = (arr: unknown, fb: string[]) =>
+      Array.isArray(arr) ? Array.from(new Set(arr.map((v) => String(v || '').trim()).filter(Boolean))) : fb;
+    const refs = {
+      jaminan: sanitize(body.jaminan, DEFAULT_RANAP_REFERENCES.jaminan),
+      asalMasuk: sanitize(body.asalMasuk, DEFAULT_RANAP_REFERENCES.asalMasuk),
+      caraKeluar: sanitize(body.caraKeluar, DEFAULT_RANAP_REFERENCES.caraKeluar),
+    };
+    const { error } = await sb
+      .from('ranap_settings')
+      .update({ custom_references: refs, updated_at: new Date().toISOString() })
+      .eq('id', 'DEFAULT');
+    if (error) throw new Error(error.message.includes('custom_references') ? 'Kolom custom_references belum ada. Jalankan supabase_migrate_ranap_update.sql di SQL Editor Supabase.' : error.message);
+    return { ranap: await loadRanapBundle(), message: 'Referensi Rawat Inap berhasil disimpan.' } as unknown as T;
   }
 
   return null;

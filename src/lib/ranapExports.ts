@@ -2,12 +2,38 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import PptxGenJS from 'pptxgenjs';
 import * as XLSX from 'xlsx';
-import type { RanapAnalyticsResult, RanapSettings, UserProfile } from '../shared/types';
-import { formatIndoDateTime } from '../shared/dateUtils';
+import type {
+  RanapAnalyticsResult,
+  RanapBayiRawatGabung,
+  RanapReportSignatories,
+  RanapSettings,
+  UserProfile,
+} from '../shared/types';
+import { formatDmy, formatIndoDateTime } from '../shared/dateUtils';
 
-export function exportRanapExcel(analytics: RanapAnalyticsResult, settings: RanapSettings): void {
+export function buildDefaultRanapSignatories(
+  user: UserProfile,
+  rtlAuto: string
+): RanapReportSignatories {
+  return {
+    jabatanPembuat: user.jabatan || 'Kepala Instalasi Rawat Inap',
+    namaPembuat: user.namaLengkap || 'Petugas Rawat Inap',
+    nipPembuat: '',
+    jabatanMengetahui: 'Kepala Bidang Pelayanan Medis & Keperawatan',
+    namaMengetahui: 'dr. Hj. Siti Rahmawati, MARS',
+    nipMengetahui: '',
+    rtlPdsa: rtlAuto,
+  };
+}
+
+export function exportRanapExcel(
+  analytics: RanapAnalyticsResult,
+  settings: RanapSettings,
+  bayiList: RanapBayiRawatGabung[] = []
+): void {
   const wb = XLSX.utils.book_new();
   const eff = analytics.efficiency;
+  const bayi = analytics.bayiRawatGabung;
 
   const summaryRows = [
     ['RSUD RENGASDENGKLOK — LAPORAN EFISIENSI & MUTU RAWAT INAP (SIM-RANAP)'],
@@ -27,7 +53,15 @@ export function exportRanapExcel(analytics: RanapAnalyticsResult, settings: Rana
     ['Hari Perawatan', eff.hariPerawatan, 'Hari', '-'],
     ['Pasien Masuk', eff.pasienMasuk, 'Pasien', '-'],
     ['Pasien Keluar Total', eff.pasienKeluarTotal, 'Pasien', '-'],
+    ['Kepatuhan Sensus Shift', analytics.censusCompliancePct, '%', '>= 95%'],
     ['Daerah Efisien Barber-Johnson', analytics.barberJohnsonPoint.inEfficientRegion ? 'EFISIEN' : 'PERLU EVALUASI', '-', 'BOR 60-85%, TOI 1-3, ALOS 3-9'],
+    [],
+    ['BAYI RAWAT GABUNG (NON-BOR KEMENKES)', '', '', ''],
+    ['Aktif Saat Ini', bayi.aktifSaatIni, 'Bayi', 'Non-BOR'],
+    ['Total Periode', bayi.totalPeriode, 'Bayi', `Normal: ${bayi.normalPeriode}, SC: ${bayi.scPeriode}`],
+    ['Pulang Bersama Ibu', bayi.pulangBersamaIbu, 'Bayi', '-'],
+    ['Eskalasi Perinatologi', bayi.pindahPerina, 'Bayi', '-'],
+    ['Eskalasi NICU', bayi.pindahNicu, 'Bayi', '-'],
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summaryRows), 'Ringkasan Efisiensi');
 
@@ -52,11 +86,50 @@ export function exportRanapExcel(analytics: RanapAnalyticsResult, settings: Rana
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(monthlyRows), 'Tren Bulanan');
 
+  const asesmenRows = [
+    ['Bulan', 'Numerator (Patuh)', 'Denominator (Total)', 'Capaian (%)', 'Target (%)', 'Status'],
+    ...analytics.asesmenAwalMonthly.map((m) => [
+      m.shortLabel,
+      m.num,
+      m.denum,
+      m.denum > 0 ? m.pct : '-',
+      m.target,
+      m.status || '-',
+    ]),
+    [
+      'TOTAL',
+      analytics.asesmenAwalTotal.num,
+      analytics.asesmenAwalTotal.denum,
+      analytics.asesmenAwalTotal.denum > 0 ? analytics.asesmenAwalTotal.pct : '-',
+      analytics.asesmenAwalTotal.target,
+      analytics.asesmenAwalTotal.status || '-',
+    ],
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(asesmenRows), 'Asesmen Awal 24J');
+
   const icdRows = [
     ['Peringkat', 'Kode ICD-10', 'Diagnosis', 'Jumlah Kasus'],
     ...analytics.topIcd10.map((x, idx) => [idx + 1, x.kode, x.nama, x.jumlah]),
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(icdRows), 'Top 10 ICD-10');
+
+  const bayiRows = [
+    ['ID', 'Zona', 'Kamar', 'Bed', 'Jenis Kelamin', 'Cara Lahir', 'Berat (gr)', 'Tgl Lahir', 'Status Bayi', 'Tgl Keluar', 'Alasan Status'],
+    ...bayiList.map((b) => [
+      b.id,
+      b.namaZona,
+      b.noKamar,
+      b.noBed,
+      b.jenisKelamin,
+      b.caraLahir,
+      b.beratLahirGram,
+      formatDmy(b.tglLahir),
+      b.statusBayi,
+      b.tglKeluar ? formatDmy(b.tglKeluar) : '-',
+      b.alasanStatus || '-',
+    ]),
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(bayiRows), 'Bayi Rawat Gabung');
 
   XLSX.writeFile(wb, `Laporan_Rawat_Inap_${analytics.periodLabel.replace(/\s+/g, '_')}.xlsx`);
 }
@@ -64,37 +137,43 @@ export function exportRanapExcel(analytics: RanapAnalyticsResult, settings: Rana
 export function exportRanapPdf(
   analytics: RanapAnalyticsResult,
   settings: RanapSettings,
-  user: UserProfile
+  user: UserProfile,
+  signatories?: RanapReportSignatories
 ): void {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const eff = analytics.efficiency;
+  const bayi = analytics.bayiRawatGabung;
+  const sig = signatories || buildDefaultRanapSignatories(user, analytics.rtlAuto);
   const printedAt = formatIndoDateTime(new Date().toISOString());
 
+  // Kop Surat Formal (Double Line)
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
+  doc.setFontSize(10);
   doc.setTextColor(21, 128, 61);
-  doc.text('PEMERINTAH KABUPATEN KARAWANG', 105, 13, { align: 'center' });
+  doc.text('PEMERINTAH KABUPATEN KARAWANG', 105, 12.5, { align: 'center' });
   doc.setFontSize(14);
   doc.setTextColor(15, 30, 23);
-  doc.text('RSUD RENGASDENGKLOK', 105, 19.5, { align: 'center' });
+  doc.text('RSUD RENGASDENGKLOK', 105, 18.5, { align: 'center' });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.setTextColor(71, 85, 105);
-  doc.text('Instalasi Rawat Inap (SK Dir. No. 000.8.1.1/337/RSUD-Rdk/XI/2026) · Data Agregat Teranonimisasi', 105, 24.5, { align: 'center' });
-  doc.setDrawColor(21, 128, 61);
-  doc.setLineWidth(0.7);
-  doc.line(14, 27.5, 196, 27.5);
+  doc.text('Instalasi Rawat Inap (SK Dir. No. 000.8.1.1/337/RSUD-Rdk/XI/2026) · Data Agregat Teranonimisasi', 105, 23.5, { align: 'center' });
+  doc.setDrawColor(6, 78, 59);
+  doc.setLineWidth(0.9);
+  doc.line(14, 26.2, 196, 26.2);
+  doc.setLineWidth(0.3);
+  doc.line(14, 27.2, 196, 27.2);
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
   doc.setTextColor(15, 30, 23);
-  doc.text('LAPORAN EFISIENSI BARBER-JOHNSON & MUTU RAWAT INAP', 105, 35, { align: 'center' });
+  doc.text('LAPORAN EFISIENSI BARBER-JOHNSON & MUTU RAWAT INAP', 105, 34, { align: 'center' });
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.text(`Cakupan: ${analytics.scopeLabel}  |  Periode: ${analytics.periodLabel}  |  Dicetak: ${printedAt}`, 105, 40.5, { align: 'center' });
+  doc.setFontSize(8.2);
+  doc.text(`Cakupan: ${analytics.scopeLabel}  |  Periode: ${analytics.periodLabel}  |  Dicetak: ${printedAt}`, 105, 39.2, { align: 'center' });
 
   autoTable(doc, {
-    startY: 46,
+    startY: 44,
     head: [['Indikator Efisiensi', 'Capaian', 'Standar Ideal', 'Evaluasi']],
     body: [
       ['BOR (Bed Occupancy Rate)', `${eff.bor}%`, `${settings.borMin}% – ${settings.borMax}%`, eff.bor >= settings.borMin && eff.bor <= settings.borMax ? 'IDEAL' : 'EVALUASI'],
@@ -105,68 +184,110 @@ export function exportRanapPdf(
       ['GDR (Gross Death Rate)', `${eff.gdr}‰`, `<= ${settings.gdrMaxPermil}‰`, eff.gdr <= settings.gdrMaxPermil ? 'TERCAPAI' : 'EVALUASI'],
     ],
     headStyles: { fillColor: [21, 128, 61] },
-    styles: { fontSize: 8.5, cellPadding: 2.3 },
+    styles: { fontSize: 8, cellPadding: 2 },
   });
 
-  const y1 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 100;
+  const y1 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 95;
   autoTable(doc, {
-    startY: y1 + 6,
+    startY: y1 + 5,
     head: [['Zona', 'Bed', 'Aktif', 'Admisi', 'Pulang', 'BOR %', 'ALOS', 'TOI', 'NDR ‰', 'GDR ‰']],
     body: analytics.byZone.map((z) => [
       z.namaZona, String(z.totalBed), String(z.aktif), String(z.admisi), String(z.pulang),
       `${z.bor}%`, String(z.alos), String(z.toi), String(z.ndr), String(z.gdr),
     ]),
     headStyles: { fillColor: [6, 78, 59] },
-    styles: { fontSize: 7.5, cellPadding: 2 },
+    styles: { fontSize: 7.5, cellPadding: 1.8 },
   });
 
-  const y2 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 150;
+  const y2 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 145;
   autoTable(doc, {
-    startY: y2 + 6,
+    startY: y2 + 5,
     head: [['Kat.', 'Indikator Mutu Rawat Inap', 'N / D', 'Capaian', 'Target', 'Status']],
     body: analytics.indicators.map((i) => [
       i.kategori, i.nama, `${i.numerator}/${i.denominator}`, `${i.capaian}%`, i.targetLabel, i.status,
     ]),
     headStyles: { fillColor: [21, 128, 61] },
-    styles: { fontSize: 7.5, cellPadding: 1.9 },
+    styles: { fontSize: 7.3, cellPadding: 1.7 },
   });
 
+  // Bayi Rawat Gabung (Non-BOR Kemenkes) section
+  const yBayi = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 220;
+  autoTable(doc, {
+    startY: yBayi + 5,
+    head: [['Bayi Rawat Gabung (Non-BOR Kemenkes)', 'Aktif', 'Total Periode', 'Normal / SC', 'Pulang Ibu', 'Perina / NICU', 'Rujuk / Mati']],
+    body: [[
+      'Catatan Terpisah dari BOR Dewasa',
+      String(bayi.aktifSaatIni),
+      String(bayi.totalPeriode),
+      `${bayi.normalPeriode} / ${bayi.scPeriode}`,
+      String(bayi.pulangBersamaIbu),
+      `${bayi.pindahPerina} / ${bayi.pindahNicu}`,
+      `${bayi.dirujuk} / ${bayi.meninggal}`,
+    ]],
+    headStyles: { fillColor: [190, 24, 93] },
+    styles: { fontSize: 7.5, cellPadding: 2 },
+  });
+
+  // Page 2: Top 10 ICD-10 + Rekapitulasi Bulanan + RTL PDSA + Dual Signatures
   doc.addPage();
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
+  doc.setFontSize(10.5);
   doc.setTextColor(15, 30, 23);
-  doc.text('TOP 10 DIAGNOSIS ICD-10 & REKAPITULASI BULANAN', 14, 18);
+  doc.text('TOP 10 DIAGNOSIS ICD-10 & REKAPITULASI BULANAN', 14, 16);
 
   autoTable(doc, {
-    startY: 23,
+    startY: 20,
     head: [['No', 'Kode ICD-10', 'Diagnosis', 'Kasus']],
     body: (analytics.topIcd10.length ? analytics.topIcd10 : [{ kode: '-', nama: 'Belum ada data', jumlah: 0 }]).map((x, idx) => [
       String(idx + 1), x.kode, x.nama, String(x.jumlah),
     ]),
     headStyles: { fillColor: [6, 78, 59] },
-    styles: { fontSize: 8, cellPadding: 2 },
+    styles: { fontSize: 7.8, cellPadding: 1.8 },
   });
 
-  const y3 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 90;
+  const y3 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 85;
   autoTable(doc, {
-    startY: y3 + 6,
+    startY: y3 + 5,
     head: [['Bulan', 'Admisi', 'Pulang', 'Hari Rwt', 'BOR %', 'ALOS', 'TOI', 'Visite %', 'Asesmen %']],
     body: analytics.monthly.map((m) => [
       m.shortLabel, String(m.admisi), String(m.pulang), String(m.hariPerawatan),
       `${m.bor}%`, String(m.alos), String(m.toi), `${m.visitePatuhPct}%`, `${m.asesmen24JPct}%`,
     ]),
     headStyles: { fillColor: [21, 128, 61] },
-    styles: { fontSize: 7.5, cellPadding: 1.8 },
+    styles: { fontSize: 7.3, cellPadding: 1.6 },
   });
 
-  const y4 = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 190) + 14;
+  const yRtl = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 175) + 7;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(6, 78, 59);
+  doc.text('ANALISIS & RENCANA TINDAK LANJUT (RTL PDSA)', 14, yRtl);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.2);
+  doc.setTextColor(30, 41, 59);
+  const rtlText = (sig.rtlPdsa || analytics.rtlAuto || '').trim();
+  const rtlLines = doc.splitTextToSize(rtlText, 182);
+  doc.text(rtlLines.slice(0, 8), 14, yRtl + 5);
+
+  const ySig = Math.min(250, yRtl + 8 + Math.min(rtlLines.length, 8) * 4 + 8);
+  const todayText = formatDmy(new Date().toISOString().slice(0, 10));
+
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text(`Penanggung Jawab Laporan,`, 150, y4);
+  doc.setTextColor(15, 30, 23);
+  doc.text('Mengetahui,', 20, ySig);
+  doc.text(sig.jabatanMengetahui || 'Kepala Bidang Pelayanan Medis', 20, ySig + 4.5);
   doc.setFont('helvetica', 'bold');
-  doc.text(user.namaLengkap, 150, y4 + 18);
+  doc.text(sig.namaMengetahui || '..........................................', 20, ySig + 22);
   doc.setFont('helvetica', 'normal');
-  doc.text(user.jabatan || 'Instalasi Rawat Inap', 150, y4 + 23);
+  if (sig.nipMengetahui) doc.text(`NIP. ${sig.nipMengetahui}`, 20, ySig + 26.5);
+
+  doc.text(`Karawang, ${todayText}`, 132, ySig);
+  doc.text(sig.jabatanPembuat || user.jabatan || 'Kepala Instalasi Rawat Inap', 132, ySig + 4.5);
+  doc.setFont('helvetica', 'bold');
+  doc.text(sig.namaPembuat || user.namaLengkap, 132, ySig + 22);
+  doc.setFont('helvetica', 'normal');
+  if (sig.nipPembuat) doc.text(`NIP. ${sig.nipPembuat}`, 132, ySig + 26.5);
 
   doc.save(`Laporan_Rawat_Inap_${analytics.periodLabel.replace(/\s+/g, '_')}.pdf`);
 }
@@ -174,11 +295,14 @@ export function exportRanapPdf(
 export async function exportRanapPptx(
   analytics: RanapAnalyticsResult,
   settings: RanapSettings,
-  user: UserProfile
+  user: UserProfile,
+  signatories?: RanapReportSignatories
 ): Promise<void> {
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_16x9';
   const eff = analytics.efficiency;
+  const bayi = analytics.bayiRawatGabung;
+  const sig = signatories || buildDefaultRanapSignatories(user, analytics.rtlAuto);
   const PRIMARY = '064E3B';
   const ACCENT = '15803D';
 
@@ -191,12 +315,15 @@ export async function exportRanapPptx(
   // Slide 1: Cover
   const s1 = pptx.addSlide();
   s1.background = { color: PRIMARY };
-  s1.addText('RSUD RENGASDENGKLOK · KABUPATEN KARAWANG', { x: 0.6, y: 1.4, w: 8.8, h: 0.4, fontSize: 13, bold: true, color: '86EFAC' });
-  s1.addText('Laporan Efisiensi & Mutu\nInstalasi Rawat Inap', { x: 0.6, y: 1.95, w: 8.8, h: 1.4, fontSize: 34, bold: true, color: 'FFFFFF' });
-  s1.addText(`${analytics.scopeLabel} · ${analytics.periodLabel}`, { x: 0.6, y: 3.55, w: 8.8, h: 0.4, fontSize: 15, color: 'D1FAE5' });
-  s1.addText(`Disusun oleh: ${user.namaLengkap} · Referensi SK Dir. 000.8.1.1/337/RSUD-Rdk/XI/2026 (123 Bed)`, { x: 0.6, y: 4.85, w: 8.8, h: 0.35, fontSize: 10, color: 'A7F3D0' });
+  s1.addText('RSUD RENGASDENGKLOK · KABUPATEN KARAWANG', { x: 0.6, y: 1.35, w: 8.8, h: 0.4, fontSize: 13, bold: true, color: '86EFAC' });
+  s1.addText('Laporan Efisiensi & Mutu\nInstalasi Rawat Inap', { x: 0.6, y: 1.9, w: 8.8, h: 1.4, fontSize: 34, bold: true, color: 'FFFFFF' });
+  s1.addText(`${analytics.scopeLabel} · ${analytics.periodLabel}`, { x: 0.6, y: 3.5, w: 8.8, h: 0.4, fontSize: 15, color: 'D1FAE5' });
+  s1.addText(
+    `Disusun oleh: ${sig.namaPembuat || user.namaLengkap} (${sig.jabatanPembuat}) · SK Dir. 000.8.1.1/337/RSUD-Rdk/XI/2026`,
+    { x: 0.6, y: 4.85, w: 8.8, h: 0.35, fontSize: 10, color: 'A7F3D0' }
+  );
 
-  // Slide 2: Ringkasan Eksekutif
+  // Slide 2: Ringkasan Eksekutif + Bayi Rawat Gabung (Non-BOR)
   const s2 = pptx.addSlide();
   headerBar(s2, 'Ringkasan Eksekutif', `${analytics.scopeLabel} · ${analytics.periodLabel}`);
   const cards = [
@@ -211,12 +338,17 @@ export async function exportRanapPptx(
     const col = i % 3;
     const row = Math.floor(i / 3);
     const x = 0.5 + col * 3.05;
-    const y = 1.4 + row * 1.7;
-    s2.addShape('roundRect', { x, y, w: 2.85, h: 1.45, fill: { color: 'F3FAF5' }, line: { color: 'C6E4D0', width: 1 } });
-    s2.addText(k, { x: x + 0.2, y: y + 0.16, w: 2.45, h: 0.3, fontSize: 12, bold: true, color: ACCENT });
-    s2.addText(v, { x: x + 0.2, y: y + 0.52, w: 2.45, h: 0.48, fontSize: 26, bold: true, color: '0F1E17' });
-    s2.addText(sub, { x: x + 0.2, y: y + 1.05, w: 2.45, h: 0.25, fontSize: 10, color: '55695E' });
+    const y = 1.2 + row * 1.5;
+    s2.addShape('roundRect', { x, y, w: 2.85, h: 1.32, fill: { color: 'F3FAF5' }, line: { color: 'C6E4D0', width: 1 } });
+    s2.addText(k, { x: x + 0.18, y: y + 0.12, w: 2.45, h: 0.28, fontSize: 11, bold: true, color: ACCENT });
+    s2.addText(v, { x: x + 0.18, y: y + 0.44, w: 2.45, h: 0.44, fontSize: 24, bold: true, color: '0F1E17' });
+    s2.addText(sub, { x: x + 0.18, y: y + 0.94, w: 2.45, h: 0.24, fontSize: 9.5, color: '55695E' });
   });
+  s2.addShape('roundRect', { x: 0.5, y: 4.35, w: 8.95, h: 0.85, fill: { color: 'FDF2F8' }, line: { color: 'FBCFE8', width: 1 } });
+  s2.addText(
+    `Bayi Rawat Gabung (Non-BOR Kemenkes): Aktif ${bayi.aktifSaatIni} bayi · Total Periode ${bayi.totalPeriode} (Normal ${bayi.normalPeriode}, SC ${bayi.scPeriode}) · Pulang Ibu ${bayi.pulangBersamaIbu} · Eskalasi Perina ${bayi.pindahPerina} / NICU ${bayi.pindahNicu}`,
+    { x: 0.7, y: 4.52, w: 8.55, h: 0.52, fontSize: 10.5, bold: true, color: '9D174D' }
+  );
 
   // Slide 3: Posisi Barber-Johnson
   const s3 = pptx.addSlide();
@@ -294,24 +426,26 @@ export async function exportRanapPptx(
     { x: 0.6, y: 1.35, w: 8.8, fontSize: 10.5, border: { type: 'solid', color: 'DCE5DF', pt: 1 } }
   );
 
-  // Slide 9: Evaluasi & Rekomendasi
+  // Slide 9: Analisis & RTL PDSA
   const s9 = pptx.addSlide();
-  headerBar(s9, 'Rekomendasi & Tindak Lanjut', 'Fokus peningkatan mutu dan efisiensi Rawat Inap');
-  const recs = [
-    `BOR aktual ${eff.bor}% (ideal ${settings.borMin}-${settings.borMax}%): optimalkan rotasi bed & percepat pembersihan kamar pasca pulang.`,
-    `Transfer pasien baru & dokumen pulang dipantau ketat pada target <= ${settings.targetTransferMenit} mnt dan <= ${settings.targetPulangMenit} mnt.`,
-    `Pastikan seluruh 5 zona mengonfirmasi sensus 3 shift harian tepat waktu serta menjaga kepatuhan visite DPJP 06:00–14:00 WIB.`,
-    `Pengelolaan risiko jatuh, identifikasi pasien, dan surveilans PPI dilakukan konsisten pada setiap episode rawat.`,
-  ];
-  recs.forEach((txt, i) => {
-    s9.addText(`${i + 1}.  ${txt}`, { x: 0.6, y: 1.5 + i * 0.85, w: 8.8, h: 0.7, fontSize: 13, color: '0F1E17' });
+  headerBar(s9, 'Analisis & Rencana Tindak Lanjut (RTL PDSA)', 'Fokus peningkatan mutu dan efisiensi Rawat Inap');
+  const rtlLines = (sig.rtlPdsa || analytics.rtlAuto)
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  rtlLines.slice(0, 6).forEach((txt, i) => {
+    s9.addText(txt, { x: 0.6, y: 1.3 + i * 0.66, w: 8.8, h: 0.58, fontSize: 12, color: '0F1E17' });
   });
 
-  // Slide 10: Penutup
+  // Slide 10: Penutup & Pengesahan
   const s10 = pptx.addSlide();
   s10.background = { color: PRIMARY };
-  s10.addText('Terima Kasih', { x: 0.6, y: 2.0, w: 8.8, h: 0.8, fontSize: 36, bold: true, color: 'FFFFFF', align: 'center' });
-  s10.addText('RSUD Rengasdengklok · SIM-YANMED & Penunjang Medis\nData agregat teranonimisasi sesuai ketentuan UU PDP', { x: 0.6, y: 2.9, w: 8.8, h: 0.9, fontSize: 13, color: 'D1FAE5', align: 'center' });
+  s10.addText('Terima Kasih', { x: 0.6, y: 1.5, w: 8.8, h: 0.8, fontSize: 36, bold: true, color: 'FFFFFF', align: 'center' });
+  s10.addText('RSUD Rengasdengklok · SIM-YANMED & Penunjang Medis\nData agregat teranonimisasi sesuai ketentuan UU PDP', { x: 0.6, y: 2.4, w: 8.8, h: 0.85, fontSize: 13, color: 'D1FAE5', align: 'center' });
+  s10.addText(
+    `Pembuat Laporan: ${sig.namaPembuat || user.namaLengkap} (${sig.jabatanPembuat})\nMengetahui: ${sig.namaMengetahui} (${sig.jabatanMengetahui})`,
+    { x: 0.6, y: 3.7, w: 8.8, h: 0.9, fontSize: 11, color: 'A7F3D0', align: 'center' }
+  );
 
   await pptx.writeFile({ fileName: `Presentasi_Rawat_Inap_${analytics.periodLabel.replace(/\s+/g, '_')}.pptx` });
 }

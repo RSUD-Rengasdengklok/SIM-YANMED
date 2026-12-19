@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Check } from 'lucide-react';
+import { Baby, RefreshCw, Check } from 'lucide-react';
 import type {
   RanapBootstrapBundle,
   RanapZoneCode,
@@ -11,8 +11,9 @@ import {
   RANAP_ZONE_MAP,
   RANAP_ZONES,
 } from '../shared/ranap';
-import { detectActiveShift } from '../shared/dateUtils';
+import { detectActiveShift, formatDmy, normalizeIsoDate } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
+import { IndoDateInput } from './IndoDateInput';
 
 interface RanapCensusPanelProps {
   ranap: RanapBootstrapBundle;
@@ -34,7 +35,7 @@ export function RanapCensusPanel({
   onUpdated,
   onToast,
 }: RanapCensusPanelProps) {
-  const [tanggal, setTanggal] = useState(getTodayWibIso());
+  const [tanggalDmy, setTanggalDmy] = useState(formatDmy(getTodayWibIso()));
   const [kodeZona, setKodeZona] = useState<RanapZoneCode>(assignedZone || 'Z01');
   const [sif, setSif] = useState<ShiftCode>(detectActiveShift());
   const [matrixMonth, setMatrixMonth] = useState(getTodayWibIso().slice(0, 7));
@@ -42,6 +43,13 @@ export function RanapCensusPanel({
   useEffect(() => {
     if (assignedZone) setKodeZona(assignedZone);
   }, [assignedZone]);
+
+  const tanggalIso = /^\d{2}\/\d{2}\/\d{4}$/.test(tanggalDmy) ? normalizeIsoDate(tanggalDmy) : getTodayWibIso();
+  const activeZone = assignedZone || kodeZona;
+  const activeBayiZone = useMemo(
+    () => (ranap.bayiRawatGabung || []).filter((b) => b.kodeZona === activeZone && b.statusBayi === 'RAWAT_GABUNG'),
+    [ranap.bayiRawatGabung, activeZone]
+  );
 
   const [pasienAwal, setPasienAwal] = useState(0);
   const [pasienMasuk, setPasienMasuk] = useState(0);
@@ -64,7 +72,7 @@ export function RanapCensusPanel({
       (pulangHidup + pulangAps + dirujuk + meninggalKurang48 + meninggalLebih48 + pindahKeluar)
   );
 
-  const pullAuto = (t = tanggal, z = assignedZone || kodeZona, s = sif) => {
+  const pullAuto = (t = tanggalIso, z = activeZone, s = sif) => {
     const sug = computeSuggestedShiftCensus(ranap.episodes, t, z, s);
     setPasienAwal(sug.pasienAwal);
     setPasienMasuk(sug.pasienMasuk);
@@ -88,8 +96,8 @@ export function RanapCensusPanel({
       const res = await apiFetch<{ ranap: RanapBootstrapBundle; message: string }>('/api/ranap/census', {
         method: 'POST',
         body: JSON.stringify({
-          tanggal,
-          kodeZona: assignedZone || kodeZona,
+          tanggal: tanggalIso,
+          kodeZona: activeZone,
           sif,
           petugasPj: defaultStaffName,
           pasienAwal,
@@ -164,12 +172,11 @@ export function RanapCensusPanel({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5] mb-1">Tanggal</label>
-            <input
-              type="date"
-              value={tanggal}
-              onChange={(e) => setTanggal(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#DCE5DF] dark:border-[#243B31] text-xs font-mono text-[#0F1E17] dark:text-white"
+            <label className="block text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5] mb-1">Tanggal (dd/mm/yyyy)</label>
+            <IndoDateInput
+              value={tanggalDmy}
+              onChange={setTanggalDmy}
+              className="!py-2 !px-3 !text-xs !bg-[#F6F9F7] dark:!bg-[#0D1713]"
             />
           </div>
           <div>
@@ -251,6 +258,14 @@ export function RanapCensusPanel({
             />
             <span>Nihil Mutasi (tidak ada pasien masuk/keluar pada shift ini)</span>
           </label>
+          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#FDF2F8] dark:bg-[#3B1225] border border-[#FBCFE8] dark:border-[#6B2142] text-[11px] text-[#9D174D] dark:text-[#FBCFE8]">
+            <Baby className="w-3.5 h-3.5 text-[#BE185D] dark:text-[#F472B6] shrink-0" />
+            <span>
+              Bayi Rawat Gabung Aktif di {RANAP_ZONE_MAP[activeZone].nama}:{' '}
+              <strong className="font-mono tabular-nums">{activeBayiZone.length}</strong>{' '}
+              <span className="opacity-80">(Non-BOR Kemenkes · tidak menambah Sisa Akhir)</span>
+            </span>
+          </div>
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -359,7 +374,7 @@ export function RanapCensusPanel({
               {ranap.census.slice(0, 15).map((c) => (
                 <tr key={c.id} className="hover:bg-[#F7FAF8] dark:hover:bg-[#15241D]">
                   <td className="py-2.5 px-4 font-mono whitespace-nowrap">
-                    {c.tanggal} · {c.sif}
+                    {formatDmy(c.tanggal)} · {c.sif}
                   </td>
                   <td className="py-2.5 px-4 font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">{c.namaZona}</td>
                   <td className="py-2.5 px-3 text-right font-mono tabular-nums">{c.pasienAwal}</td>

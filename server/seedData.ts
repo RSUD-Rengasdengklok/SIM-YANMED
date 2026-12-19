@@ -9,6 +9,7 @@ import {
   MasterDataBundle,
   NotificationItem,
   QualityTargets,
+  RanapBayiRawatGabung,
   RanapBootstrapBundle,
   RanapEpisode,
   RanapQualityLog,
@@ -645,6 +646,7 @@ export function createInitialRanapSeed(): RanapBootstrapBundle {
   const episodes: RanapEpisode[] = [];
   const qualityLogs: RanapQualityLog[] = [];
   const census: RanapShiftCensus[] = [];
+  const bayiRawatGabung: RanapBayiRawatGabung[] = [];
 
   const syntheticNames = [
     ['Ny. Sari Wulandari', 'Perempuan'], ['Tn. Hendra Gunawan', 'Laki-laki'],
@@ -738,8 +740,8 @@ export function createInitialRanapSeed(): RanapBootstrapBundle {
         identifikasiPasien: 'Ya',
         skorRisikoJatuh: i % 4 === 0 ? 'Tinggi' : i % 2 === 0 ? 'Sedang' : 'Rendah',
         asesmenKepSelesai: `${tglMasuk}T09:30`,
-        asesmenMedisSelesai: `${tglMasuk}T11:15`,
-        statusAsesmen24J: 'Patuh',
+        asesmenMedisSelesai: i === occCount - 1 && z.kode !== 'Z05' ? '' : `${tglMasuk}T11:15`,
+        statusAsesmen24J: i === occCount - 1 && z.kode !== 'Z05' ? 'Menunggu' : 'Patuh',
         upayaCegahJatuh: 'Ya',
         kejadianJatuhCacat: 'Tidak',
         kejadianHais: 'Tidak',
@@ -914,11 +916,170 @@ export function createInitialRanapSeed(): RanapBootstrapBundle {
     });
   }
 
+  // Seed 5 demo Bayi Rawat Gabung (Non-BOR Kemenkes) linked to Z01 Fatmawati KIA mothers
+  const activeZ01Mothers = episodes.filter((e) => e.kodeZona === 'Z01' && e.statusRawat === 'DIRAWAT');
+  const dischargedZ01Mother = episodes.find((e) => e.kodeZona === 'Z01' && e.statusRawat === 'PULANG');
+  if (activeZ01Mothers[0]) {
+    const m0 = activeZ01Mothers[0];
+    bayiRawatGabung.push({
+      id: `BRG-${m0.tglMasuk.slice(0, 4)}-0001`,
+      episodeIbuId: m0.id,
+      noRmIbu: m0.noRm,
+      namaIbu: m0.namaPasien,
+      kodeZona: m0.kodeZona,
+      namaZona: m0.namaZona,
+      noKamar: m0.noKamar,
+      noBed: m0.noBed,
+      noRmBayi: '00-910001',
+      namaBayi: `By. ${m0.namaPasien}`,
+      jenisKelamin: 'Laki-laki',
+      tglLahir: m0.tglMasuk,
+      jamLahir: '09:40',
+      tglGabung: m0.tglMasuk,
+      jamGabung: '10:30',
+      beratLahirGram: 3180,
+      caraLahir: 'SC (Sectio Caesarea)',
+      dpjpAnak: 'dr. Erick Kristianto Adityatama, Sp.A',
+      statusBayi: 'RAWAT_GABUNG',
+      tglKeluar: '',
+      jamKeluar: '',
+      alasanStatus: '',
+      catatanKlinis: 'Menyusu ASI eksklusif baik, ikterus (-), refleks isap kuat.',
+      petugasInput: 'Bidan Jaga Fatmawati',
+      timestampInput: nowIso,
+      updatedAt: nowIso,
+    });
+  }
+  if (activeZ01Mothers[1]) {
+    const m1 = activeZ01Mothers[1];
+    bayiRawatGabung.push(
+      {
+        id: `BRG-${m1.tglMasuk.slice(0, 4)}-0002`,
+        episodeIbuId: m1.id,
+        noRmIbu: m1.noRm,
+        namaIbu: m1.namaPasien,
+        kodeZona: m1.kodeZona,
+        namaZona: m1.namaZona,
+        noKamar: m1.noKamar,
+        noBed: m1.noBed,
+        noRmBayi: '00-910002',
+        namaBayi: `By. ${m1.namaPasien} I (Gemelli)`,
+        jenisKelamin: 'Perempuan',
+        tglLahir: m1.tglMasuk,
+        jamLahir: '14:15',
+        tglGabung: m1.tglMasuk,
+        jamGabung: '15:00',
+        beratLahirGram: 2740,
+        caraLahir: 'Normal / Spontan',
+        dpjpAnak: 'dr. Erick Kristianto Adityatama, Sp.A',
+        statusBayi: 'RAWAT_GABUNG',
+        tglKeluar: '',
+        jamKeluar: '',
+        alasanStatus: '',
+        catatanKlinis: 'Bayi kembar I stabil, suhu aksila 36,8 C, IMD berhasil.',
+        petugasInput: 'Bidan Jaga Fatmawati',
+        timestampInput: nowIso,
+        updatedAt: nowIso,
+      },
+      {
+        id: `BRG-${m1.tglMasuk.slice(0, 4)}-0003`,
+        episodeIbuId: m1.id,
+        noRmIbu: m1.noRm,
+        namaIbu: m1.namaPasien,
+        kodeZona: m1.kodeZona,
+        namaZona: m1.namaZona,
+        noKamar: m1.noKamar,
+        noBed: m1.noBed,
+        noRmBayi: '00-910003',
+        namaBayi: `By. ${m1.namaPasien} II (Gemelli)`,
+        jenisKelamin: 'Laki-laki',
+        tglLahir: m1.tglMasuk,
+        jamLahir: '14:22',
+        tglGabung: m1.tglMasuk,
+        jamGabung: '15:00',
+        beratLahirGram: 2650,
+        caraLahir: 'Normal / Spontan',
+        dpjpAnak: 'dr. Erick Kristianto Adityatama, Sp.A',
+        statusBayi: 'RAWAT_GABUNG',
+        tglKeluar: '',
+        jamKeluar: '',
+        alasanStatus: '',
+        catatanKlinis: 'Bayi kembar II stabil, observasi glukosa sewaktu normal.',
+        petugasInput: 'Bidan Jaga Fatmawati',
+        timestampInput: nowIso,
+        updatedAt: nowIso,
+      }
+    );
+  }
+  if (activeZ01Mothers[2]) {
+    const m2 = activeZ01Mothers[2];
+    bayiRawatGabung.push({
+      id: `BRG-${m2.tglMasuk.slice(0, 4)}-0004`,
+      episodeIbuId: m2.id,
+      noRmIbu: m2.noRm,
+      namaIbu: m2.namaPasien,
+      kodeZona: m2.kodeZona,
+      namaZona: m2.namaZona,
+      noKamar: m2.noKamar,
+      noBed: m2.noBed,
+      noRmBayi: '00-910004',
+      namaBayi: `By. ${m2.namaPasien}`,
+      jenisKelamin: 'Laki-laki',
+      tglLahir: m2.tglMasuk,
+      jamLahir: '06:50',
+      tglGabung: m2.tglMasuk,
+      jamGabung: '07:45',
+      beratLahirGram: 2480,
+      caraLahir: 'SC (Sectio Caesarea)',
+      dpjpAnak: 'dr. Erick Kristianto Adityatama, Sp.A',
+      statusBayi: 'PINDAH_PERINA',
+      tglKeluar: todayIso,
+      jamKeluar: '11:20',
+      alasanStatus: 'Ikterus neonatorum Kramer III, perlu fototerapi di Perinatologi.',
+      catatanKlinis: 'Alih rawat ke Ruang Perinatologi untuk observasi bilirubin & fototerapi.',
+      petugasInput: 'Bidan Jaga Fatmawati',
+      timestampInput: nowIso,
+      updatedAt: nowIso,
+    });
+  }
+  if (dischargedZ01Mother) {
+    const md = dischargedZ01Mother;
+    bayiRawatGabung.push({
+      id: `BRG-${md.tglMasuk.slice(0, 4)}-0005`,
+      episodeIbuId: md.id,
+      noRmIbu: md.noRm,
+      namaIbu: md.namaPasien,
+      kodeZona: md.kodeZona,
+      namaZona: md.namaZona,
+      noKamar: md.noKamar,
+      noBed: md.noBed,
+      noRmBayi: '00-910005',
+      namaBayi: `By. ${md.namaPasien}`,
+      jenisKelamin: 'Perempuan',
+      tglLahir: md.tglMasuk,
+      jamLahir: '10:05',
+      tglGabung: md.tglMasuk,
+      jamGabung: '10:45',
+      beratLahirGram: 3290,
+      caraLahir: 'Normal / Spontan',
+      dpjpAnak: 'dr. Erick Kristianto Adityatama, Sp.A',
+      statusBayi: 'PULANG_BERSAMA_IBU',
+      tglKeluar: md.tglKeluar || todayIso,
+      jamKeluar: md.jamKeluar || '11:30',
+      alasanStatus: 'Pulang bersama Ibu',
+      catatanKlinis: 'Pulang sehat bersama ibu, edukasi imunisasi Hb0 & kontrol poli anak.',
+      petugasInput: 'Bidan Jaga Fatmawati',
+      timestampInput: nowIso,
+      updatedAt: nowIso,
+    });
+  }
+
   return {
     beds,
     episodes,
     qualityLogs,
     census,
+    bayiRawatGabung,
     settings: { ...DEFAULT_RANAP_SETTINGS },
     references: structuredClone(DEFAULT_RANAP_REFERENCES),
   };

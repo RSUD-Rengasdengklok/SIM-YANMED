@@ -1,10 +1,12 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeftRight,
+  Baby,
   BedDouble,
-  CheckCircle2,
   ClipboardCheck,
+  FileText,
   LogOut,
   Pencil,
   Plus,
@@ -19,13 +21,13 @@ import {
 } from 'lucide-react';
 import type {
   MasterDataBundle,
+  RanapBayiRawatGabung,
+  RanapBayiStatus,
   RanapBed,
   RanapBedStatus,
   RanapBootstrapBundle,
   RanapClassCode,
   RanapEpisode,
-  RanapEpisodeStatus,
-  RanapSettings,
   RanapZoneCode,
   UserProfile,
 } from '../shared/types';
@@ -33,10 +35,14 @@ import {
   calculateLosDays,
   canDeleteRanapEpisode,
   canEditRanapTargets,
+  canManageRanapMasters,
   canWriteRanapAny,
   canWriteRanapZone,
   getRanapAssignedZone,
   getTodayWibIso,
+  isObgynMotherEpisode,
+  needsRanapQualityCompletion,
+  RANAP_BAYI_STATUS_LIST,
   RANAP_CLASS_ORDER,
   RANAP_ZONE_MAP,
   RANAP_ZONES,
@@ -45,15 +51,18 @@ import { formatDmy } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
 import {
   RanapAdmissionModal,
+  RanapBayiModal,
   RanapDischargeModal,
   RanapQualityModal,
   RanapTransferModal,
 } from './RanapEpisodeModals';
 import { RanapCensusPanel } from './RanapCensusPanel';
-import { IcdMasterBrowser } from './IcdMasterBrowser';
 import { RanapAnalyticsPanel } from './RanapAnalyticsPanel';
+import { RanapReportPanel } from './RanapReportPanel';
+import { RanapMasterSection } from './RanapMasterSection';
 
-type RanapSubTab = 'board' | 'pasien' | 'sensus' | 'analitik' | 'master';
+type RanapSubTab = 'board' | 'pasien' | 'sensus' | 'analitik' | 'laporan' | 'master';
+type PatientSubTab = 'aktif' | 'mutu' | 'bayi' | 'riwayat';
 
 interface RanapViewProps {
   user: UserProfile;
@@ -69,6 +78,15 @@ const CARD_CLS =
 const INPUT_CLS =
   'w-full px-3 py-2 rounded-xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#DCE5DF] dark:border-[#243B31] text-xs text-[#0F1E17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#15803D]/25 focus:border-[#15803D]';
 const LABEL_CLS = 'block text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5] mb-1';
+
+const BAYI_STATUS_LABELS: Record<RanapBayiStatus, string> = {
+  RAWAT_GABUNG: 'Rawat Gabung',
+  PULANG_BERSAMA_IBU: 'Pulang Bersama Ibu',
+  PINDAH_PERINA: 'Pindah Perinatologi',
+  PINDAH_NICU: 'Pindah NICU',
+  DIRUJUK: 'Dirujuk',
+  MENINGGAL: 'Meninggal',
+};
 
 export function RanapView({
   user,
@@ -86,6 +104,7 @@ export function RanapView({
   const canWriteAny = canWriteRanapAny(user);
   const canDelete = canDeleteRanapEpisode(user);
   const canEditSettings = canEditRanapTargets(user);
+  const canManageMasters = canManageRanapMasters(user);
 
   // Board filters
   const [zoneFilter, setZoneFilter] = useState<RanapZoneCode | 'ALL'>(assignedZone || 'ALL');
@@ -93,10 +112,12 @@ export function RanapView({
   const [statusFilter, setStatusFilter] = useState<RanapBedStatus | 'ALL'>('ALL');
   const [boardSearch, setBoardSearch] = useState('');
 
-  // Patient table filters
+  // Patient table filters & 4 sub-tabs
+  const [patientSubTab, setPatientSubTab] = useState<PatientSubTab>('aktif');
   const [patientSearch, setPatientSearch] = useState('');
-  const [patientStatus, setPatientStatus] = useState<RanapEpisodeStatus | 'ALL'>('DIRAWAT');
   const [patientZone, setPatientZone] = useState<RanapZoneCode | 'ALL'>(assignedZone || 'ALL');
+  const [historyCaraKeluar, setHistoryCaraKeluar] = useState<string>('ALL');
+  const [bayiStatusFilter, setBayiStatusFilter] = useState<RanapBayiStatus | 'ALL'>('ALL');
 
   // Modals & selected items
   const [admissionOpen, setAdmissionOpen] = useState(false);
@@ -106,13 +127,17 @@ export function RanapView({
   const [transferEpisode, setTransferEpisode] = useState<RanapEpisode | null>(null);
   const [dischargeEpisode, setDischargeEpisode] = useState<RanapEpisode | null>(null);
   const [deleteEpisode, setDeleteEpisode] = useState<RanapEpisode | null>(null);
+
+  // Bayi Rawat Gabung modal & delete confirmation
+  const [bayiModalOpen, setBayiModalOpen] = useState(false);
+  const [bayiMother, setBayiMother] = useState<RanapEpisode | null>(null);
+  const [editingBayi, setEditingBayi] = useState<RanapBayiRawatGabung | null>(null);
+  const [deleteBayi, setDeleteBayi] = useState<RanapBayiRawatGabung | null>(null);
+
+  // Bed quick action modal
   const [selectedBed, setSelectedBed] = useState<RanapBed | null>(null);
   const [bedNoteDraft, setBedNoteDraft] = useState('');
   const [bedSaving, setBedSaving] = useState(false);
-
-  // Settings form
-  const [settingsDraft, setSettingsDraft] = useState<RanapSettings | null>(null);
-  const [savingSettings, setSavingSettings] = useState(false);
 
   useEffect(() => {
     setZoneFilter(assignedZone || 'ALL');
@@ -125,7 +150,6 @@ export function RanapView({
       try {
         const res = await apiFetch<{ ranap: RanapBootstrapBundle }>('/api/ranap/bootstrap');
         setRanap(res.ranap);
-        setSettingsDraft(res.ranap.settings);
       } catch (err) {
         onToast(
           err instanceof Error ? err.message : 'Gagal memuat data Instalasi Rawat Inap.',
@@ -151,7 +175,6 @@ export function RanapView({
       const bundle = next as RanapBootstrapBundle;
       if (bundle && Array.isArray(bundle.beds)) {
         setRanap(bundle);
-        setSettingsDraft(bundle.settings);
       } else {
         loadRanap(true);
       }
@@ -176,6 +199,32 @@ export function RanapView({
     return map;
   }, [ranap]);
 
+  const activeBabiesByEpisodeId = useMemo(() => {
+    const map = new Map<string, RanapBayiRawatGabung[]>();
+    for (const b of ranap?.bayiRawatGabung || []) {
+      if (b.statusBayi !== 'RAWAT_GABUNG') continue;
+      const arr = map.get(b.episodeIbuId) || [];
+      arr.push(b);
+      map.set(b.episodeIbuId, arr);
+    }
+    return map;
+  }, [ranap?.bayiRawatGabung]);
+
+  const activeBayiCount = useMemo(
+    () => (ranap?.bayiRawatGabung || []).filter((b) => b.statusBayi === 'RAWAT_GABUNG').length,
+    [ranap?.bayiRawatGabung]
+  );
+
+  const eligibleMothers = useMemo(() => {
+    if (!ranap) return [];
+    return ranap.episodes.filter(
+      (e) =>
+        e.statusRawat === 'DIRAWAT' &&
+        canWriteRanapZone(user, e.kodeZona) &&
+        isObgynMotherEpisode(e, activeBabiesByEpisodeId.get(e.id)?.length || 0)
+    );
+  }, [ranap, user, activeBabiesByEpisodeId]);
+
   const boardStats = useMemo(() => {
     const beds = ranap?.beds || [];
     const total = beds.length;
@@ -193,6 +242,9 @@ export function RanapView({
       const zReady = zBeds.filter((b) => b.statusBed === 'READY').length;
       const zClean = zBeds.filter((b) => b.statusBed === 'CLEANING').length;
       const zMaint = zBeds.filter((b) => b.statusBed === 'MAINTENANCE').length;
+      const zBayi = (ranap?.bayiRawatGabung || []).filter(
+        (b) => b.kodeZona === z.kode && b.statusBayi === 'RAWAT_GABUNG'
+      ).length;
       return {
         ...z,
         count: zBeds.length || z.totalBed,
@@ -200,6 +252,7 @@ export function RanapView({
         ready: zReady,
         cleaning: zClean,
         maintenance: zMaint,
+        bayiAktif: zBayi,
         bor: zBeds.length > 0 ? Math.round((zOcc / zBeds.length) * 1000) / 10 : 0,
       };
     });
@@ -247,12 +300,32 @@ export function RanapView({
       .filter((g) => g.total > 0);
   }, [filteredBeds, zoneFilter]);
 
+  // 4 Patient sub-tab datasets
+  const patientCounts = useMemo(() => {
+    const eps = (ranap?.episodes || []).filter((e) => patientZone === 'ALL' || e.kodeZona === patientZone);
+    const aktif = eps.filter((e) => e.statusRawat === 'DIRAWAT');
+    const mutu = aktif.filter((e) => needsRanapQualityCompletion(e));
+    const riwayat = eps.filter((e) => e.statusRawat !== 'DIRAWAT');
+    const bayi = (ranap?.bayiRawatGabung || []).filter((b) => patientZone === 'ALL' || b.kodeZona === patientZone);
+    return {
+      aktif: aktif.length,
+      mutu: mutu.length,
+      bayi: bayi.length,
+      riwayat: riwayat.length,
+    };
+  }, [ranap?.episodes, ranap?.bayiRawatGabung, patientZone]);
+
   const filteredEpisodes = useMemo(() => {
     if (!ranap) return [];
     const q = patientSearch.trim().toLowerCase();
     return ranap.episodes.filter((ep) => {
-      if (patientStatus !== 'ALL' && ep.statusRawat !== patientStatus) return false;
       if (patientZone !== 'ALL' && ep.kodeZona !== patientZone) return false;
+      if (patientSubTab === 'aktif' && ep.statusRawat !== 'DIRAWAT') return false;
+      if (patientSubTab === 'mutu' && (ep.statusRawat !== 'DIRAWAT' || !needsRanapQualityCompletion(ep))) return false;
+      if (patientSubTab === 'riwayat') {
+        if (ep.statusRawat === 'DIRAWAT') return false;
+        if (historyCaraKeluar !== 'ALL' && ep.caraKeluar !== historyCaraKeluar) return false;
+      }
       if (q) {
         const match =
           ep.noRm.toLowerCase().includes(q) ||
@@ -266,7 +339,27 @@ export function RanapView({
       }
       return true;
     });
-  }, [ranap, patientSearch, patientStatus, patientZone]);
+  }, [ranap, patientSearch, patientZone, patientSubTab, historyCaraKeluar]);
+
+  const filteredBayi = useMemo(() => {
+    const list = ranap?.bayiRawatGabung || [];
+    const q = patientSearch.trim().toLowerCase();
+    return list.filter((b) => {
+      if (patientZone !== 'ALL' && b.kodeZona !== patientZone) return false;
+      if (bayiStatusFilter !== 'ALL' && b.statusBayi !== bayiStatusFilter) return false;
+      if (q) {
+        const match =
+          b.namaBayi.toLowerCase().includes(q) ||
+          b.noRmBayi.toLowerCase().includes(q) ||
+          b.namaIbu.toLowerCase().includes(q) ||
+          b.noRmIbu.toLowerCase().includes(q) ||
+          b.noKamar.toLowerCase().includes(q) ||
+          b.dpjpAnak.toLowerCase().includes(q);
+        if (!match) return false;
+      }
+      return true;
+    });
+  }, [ranap?.bayiRawatGabung, patientZone, bayiStatusFilter, patientSearch]);
 
   const handleOpenBed = (bed: RanapBed) => {
     const canEditThisBed = canWriteRanapZone(user, bed.kodeZona);
@@ -343,23 +436,17 @@ export function RanapView({
     }
   };
 
-  const handleSaveSettings = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!settingsDraft) return;
-    setSavingSettings(true);
+  const handleDeleteBayi = async () => {
+    if (!deleteBayi) return;
     try {
       const res = await apiFetch<{ ranap: RanapBootstrapBundle; message: string }>(
-        '/api/ranap/settings',
-        {
-          method: 'PUT',
-          body: JSON.stringify(settingsDraft),
-        }
+        `/api/ranap/bayi/${encodeURIComponent(deleteBayi.id)}`,
+        { method: 'DELETE' }
       );
       handleUpdatedBundle(res.ranap, res.message);
+      setDeleteBayi(null);
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Gagal menyimpan target indikator.', 'error');
-    } finally {
-      setSavingSettings(false);
+      onToast(err instanceof Error ? err.message : 'Gagal menghapus data Bayi Rawat Gabung.', 'error');
     }
   };
 
@@ -393,8 +480,21 @@ export function RanapView({
     ? (selectedBed.activeEpisodeId ? episodeById.get(selectedBed.activeEpisodeId) : undefined) ||
       activeEpisodeByBedId.get(selectedBed.id)
     : undefined;
-
+  const selectedBedBabies = activeEpisodeOnSelectedBed
+    ? activeBabiesByEpisodeId.get(activeEpisodeOnSelectedBed.id) || []
+    : [];
   const canWriteSelectedBed = selectedBed ? canWriteRanapZone(user, selectedBed.kodeZona) : false;
+
+  const missingQualityItems = (ep: RanapEpisode): string[] => {
+    const items: string[] = [];
+    if (!ep.asesmenKepSelesai) items.push('Asesmen Kep.');
+    if (!ep.asesmenMedisSelesai) items.push('Asesmen Medis');
+    if (ep.statusAsesmen24J === 'Menunggu' && ep.asesmenKepSelesai && ep.asesmenMedisSelesai) {
+      items.push('Status 24J');
+    }
+    if (!ep.kodeIcd10) items.push('Kode ICD-10');
+    return items;
+  };
 
   return (
     <div className="space-y-5">
@@ -408,7 +508,7 @@ export function RanapView({
           <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] mt-0.5">
             {assignedZone
               ? `Akses Edit: ${RANAP_ZONE_MAP[assignedZone].nama} · Lihat semua 5 zona (read-only) · ${boardStats.plannedDischarge} rencana pulang`
-              : `5 Zona · 123 Bed (SK Dir. 000.8.1.1/337/RSUD-Rdk/XI/2026) · ${boardStats.plannedDischarge} rencana pulang`}
+              : `5 Zona · ${boardStats.total} Bed (SK Dir. 000.8.1.1/337/RSUD-Rdk/XI/2026) · ${boardStats.plannedDischarge} rencana pulang`}
           </p>
         </div>
 
@@ -446,8 +546,8 @@ export function RanapView({
         </div>
       </div>
 
-      {/* Summary KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+      {/* Summary KPI Strip (5 Cards incl. Non-BOR Bayi Rawat Gabung) */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
         <div className={`${CARD_CLS} p-4`}>
           <p className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">Kapasitas Resmi</p>
           <p className="text-2xl font-bold font-mono tabular-nums text-[#0F1E17] dark:text-white mt-1">
@@ -477,19 +577,40 @@ export function RanapView({
             {boardStats.cleaning + boardStats.maintenance}
           </p>
           <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] mt-1 font-mono tabular-nums">
-            {boardStats.cleaning} cleaning · {boardStats.maintenance} maintenance
+            {boardStats.cleaning} cleaning · {boardStats.maintenance} maint.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            setSubTab('pasien');
+            setPatientSubTab('bayi');
+          }}
+          className="col-span-2 lg:col-span-1 text-left bg-[#FDF2F8] dark:bg-[#3B1225] border border-[#FBCFE8] dark:border-[#6B2142] hover:border-[#BE185D] rounded-3xl p-4 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center justify-between gap-1">
+            <p className="text-[11px] font-bold text-[#9D174D] dark:text-[#F9A8D4]">Bayi RG (Non-BOR)</p>
+            <Baby className="w-4 h-4 text-[#BE185D] dark:text-[#F472B6]" />
+          </div>
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#831843] dark:text-white mt-1">
+            {activeBayiCount}{' '}
+            <span className="text-xs font-sans font-medium text-[#9D174D] dark:text-[#FBCFE8]">bayi</span>
+          </p>
+          <p className="text-[11px] text-[#9D174D] dark:text-[#FBCFE8] mt-1">
+            Terpisah dari BOR Kemenkes
+          </p>
+        </button>
       </div>
 
-      {/* Sub-Tabs */}
+      {/* 6 Sub-Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {(
           [
             ['board', 'Bed Board', BedDouble],
-            ['pasien', 'Data Pasien', Users],
+            ['pasien', `Data Pasien${patientCounts.mutu > 0 ? ` (${patientCounts.mutu})` : ''}`, Users],
             ['sensus', 'Sensus Shift', ClipboardCheck],
-            ['analitik', 'Analitik & Barber-Johnson', Activity],
+            ['analitik', 'Analitik & 16 Grafik', Activity],
+            ['laporan', 'Laporan PDF & PPTX', FileText],
             ['master', 'Target & Master', Settings2],
           ] as const
         ).map(([key, label, Icon]) => {
@@ -539,15 +660,16 @@ export function RanapView({
                   <p className="text-[10px] text-[#55695E] dark:text-[#9BB2A5] truncate mt-0.5">
                     {z.lantai} · {z.peruntukan}
                   </p>
-                  <div className="h-1.5 w-full rounded-full bg-[#E6EEE9] dark:bg-[#1F342A] overflow-hidden mt-2.5">
-                    <div
-                      className="h-full rounded-full bg-[#15803D] dark:bg-[#34D399]"
-                      style={{ width: `${Math.min(100, z.bor)}%` }}
-                    />
-                  </div>
+                  <progress
+                    max={100}
+                    value={Math.min(100, z.bor)}
+                    className="w-full h-1.5 mt-2.5 rounded-full overflow-hidden accent-[#15803D] bg-[#E6EEE9] dark:bg-[#1F342A]"
+                  />
                   <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5] mt-1.5">
                     <span>{z.occupied}/{z.count} terisi</span>
-                    <span className="text-[#15803D] dark:text-[#34D399] font-semibold">{z.ready} ready</span>
+                    <span className="text-[#15803D] dark:text-[#34D399] font-semibold">
+                      {z.ready} ready{z.bayiAktif > 0 ? ` · +${z.bayiAktif} bayi` : ''}
+                    </span>
                   </div>
                 </button>
               );
@@ -623,11 +745,9 @@ export function RanapView({
             groupedByZone.map(({ zone, total, rooms }) => (
               <div key={zone.kode} className={`${CARD_CLS} p-5 space-y-4`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E6EEE9] dark:border-[#1E3129]">
-                  <div>
-                    <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
-                      {zone.nama} · <span className="font-medium text-[#55695E] dark:text-[#9BB2A5]">{zone.lantai} — {zone.peruntukan}</span>
-                    </h3>
-                  </div>
+                  <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+                    {zone.nama} · <span className="font-medium text-[#55695E] dark:text-[#9BB2A5]">{zone.lantai} — {zone.peruntukan}</span>
+                  </h3>
                   <span className="text-xs font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5]">
                     {total} bed ditampilkan
                   </span>
@@ -652,6 +772,7 @@ export function RanapView({
                         {roomBeds.map((bed) => {
                           const ep = activeEpisodeByBedId.get(bed.id);
                           const los = ep ? calculateLosDays(ep.tglMasuk, todayIso) : null;
+                          const attachedBabies = ep ? activeBabiesByEpisodeId.get(ep.id) || [] : [];
                           const clsMap: Record<RanapBedStatus, string> = {
                             READY:
                               'bg-white dark:bg-[#11241B] border-[#B7DEC4] dark:border-[#23543A] hover:border-[#15803D]',
@@ -673,7 +794,7 @@ export function RanapView({
                               key={bed.id}
                               type="button"
                               onClick={() => handleOpenBed(bed)}
-                              className={`text-left p-2.5 rounded-xl border transition-colors cursor-pointer min-h-[78px] flex flex-col justify-between ${clsMap[bed.statusBed]}`}
+                              className={`text-left p-2.5 rounded-xl border transition-colors cursor-pointer min-h-[84px] flex flex-col justify-between ${clsMap[bed.statusBed]}`}
                             >
                               <div className="flex items-center justify-between gap-1">
                                 <span className="text-[11px] font-bold font-mono text-[#0F1E17] dark:text-white">
@@ -691,6 +812,11 @@ export function RanapView({
                                   <p className="text-[10px] font-mono text-[#55695E] dark:text-[#9BB2A5] truncate">
                                     {ep.noRm} · {los} hr
                                   </p>
+                                  {attachedBabies.length > 0 && (
+                                    <p className="text-[10px] font-bold text-[#BE185D] dark:text-[#F472B6] flex items-center gap-1">
+                                      <Baby className="w-3 h-3 shrink-0" />+{attachedBabies.length} Bayi RG (Non-BOR)
+                                    </p>
+                                  )}
                                   {ep.rencanaPulang && (
                                     <p className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
                                       Rencana Pulang
@@ -720,31 +846,69 @@ export function RanapView({
         </div>
       )}
 
-      {/* TAB 2: DATA PASIEN */}
+      {/* TAB 2: DATA PASIEN (4 SUB-TABS) */}
       {subTab === 'pasien' && (
         <div className="space-y-4">
+          {/* 4 Patient Sub-Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex flex-wrap items-center gap-1.5 bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-2xl p-1">
+              {(
+                [
+                  ['aktif', `Sedang Dirawat (${patientCounts.aktif})`],
+                  ['mutu', `Perlu Lengkapi Mutu (${patientCounts.mutu})`],
+                  ['bayi', `Bayi Rawat Gabung (${patientCounts.bayi})`],
+                  ['riwayat', `Riwayat Pasien Keluar (${patientCounts.riwayat})`],
+                ] as const
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setPatientSubTab(k)}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-colors ${
+                    patientSubTab === k
+                      ? k === 'bayi'
+                        ? 'bg-[#BE185D] text-white'
+                        : 'bg-[#064E3B] dark:bg-[#15803D] text-white'
+                      : 'text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            {patientSubTab === 'bayi' && canWriteAny && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingBayi(null);
+                  setBayiMother(null);
+                  setBayiModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-[#BE185D] hover:bg-[#9D174D] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                <Baby className="w-4 h-4" />
+                + Tambah Bayi RG
+              </button>
+            )}
+          </div>
+
+          {/* Search & Filter Bar */}
           <div className={`${CARD_CLS} p-4 flex flex-wrap items-center gap-3`}>
             <div className="relative flex-1 min-w-[220px]">
               <Search className="w-3.5 h-3.5 text-[#55695E] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 value={patientSearch}
                 onChange={(e) => setPatientSearch(e.target.value)}
-                placeholder="Cari No. RM, nama pasien, DPJP, ICD-10, kamar..."
+                placeholder={
+                  patientSubTab === 'bayi'
+                    ? 'Cari nama bayi, RM bayi, nama ibu, kamar, DPJP Anak...'
+                    : 'Cari No. RM, nama pasien, DPJP, ICD-10, kamar...'
+                }
                 className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#DCE5DF] dark:border-[#243B31] text-xs text-[#0F1E17] dark:text-white focus:outline-none focus:border-[#15803D]"
               />
             </div>
-            <select
-              value={patientStatus}
-              onChange={(e) => setPatientStatus(e.target.value as RanapEpisodeStatus | 'ALL')}
-              className="px-3 py-2 rounded-xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#DCE5DF] dark:border-[#243B31] text-xs font-semibold text-[#0F1E17] dark:text-white"
-            >
-              <option value="DIRAWAT">Sedang Dirawat</option>
-              <option value="PULANG">Pulang</option>
-              <option value="DIRUJUK">Dirujuk</option>
-              <option value="MENINGGAL">Meninggal</option>
-              <option value="PINDAH_ZONA">Pindah Zona</option>
-              <option value="ALL">Semua Status</option>
-            </select>
+
             <select
               value={patientZone}
               onChange={(e) => setPatientZone(e.target.value as RanapZoneCode | 'ALL')}
@@ -755,150 +919,343 @@ export function RanapView({
                 <option key={z.kode} value={z.kode}>{z.nama}</option>
               ))}
             </select>
+
+            {patientSubTab === 'riwayat' && (
+              <select
+                value={historyCaraKeluar}
+                onChange={(e) => setHistoryCaraKeluar(e.target.value)}
+                className="px-3 py-2 rounded-xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#DCE5DF] dark:border-[#243B31] text-xs font-semibold text-[#0F1E17] dark:text-white"
+              >
+                <option value="ALL">Semua Cara Keluar</option>
+                {ranap.references.caraKeluar.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            )}
+
+            {patientSubTab === 'bayi' && (
+              <select
+                value={bayiStatusFilter}
+                onChange={(e) => setBayiStatusFilter(e.target.value as RanapBayiStatus | 'ALL')}
+                className="px-3 py-2 rounded-xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#DCE5DF] dark:border-[#243B31] text-xs font-semibold text-[#0F1E17] dark:text-white"
+              >
+                <option value="ALL">Semua Status Bayi</option>
+                {RANAP_BAYI_STATUS_LIST.map((st) => (
+                  <option key={st.value} value={st.value}>{st.label}</option>
+                ))}
+              </select>
+            )}
+
             <span className="text-xs font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5]">
-              {filteredEpisodes.length} episode
+              {patientSubTab === 'bayi' ? `${filteredBayi.length} bayi` : `${filteredEpisodes.length} episode`}
             </span>
           </div>
 
-          <div className={`${CARD_CLS} overflow-hidden`}>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-[#DCE5DF] dark:border-[#243B31] text-[11px] font-bold uppercase tracking-wider text-[#55695E] dark:text-[#9BB2A5]">
-                    <th className="py-3.5 px-4">Pasien / No. RM</th>
-                    <th className="py-3.5 px-4">Zona / Bed</th>
-                    <th className="py-3.5 px-4">Masuk / LOS</th>
-                    <th className="py-3.5 px-4">DPJP &amp; Diagnosis</th>
-                    <th className="py-3.5 px-4">Status &amp; Mutu</th>
-                    <th className="py-3.5 px-4 text-right">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27]">
-                  {filteredEpisodes.slice(0, 200).map((ep) => {
-                    const los =
-                      ep.lamaDirawatLos ??
-                      calculateLosDays(ep.tglMasuk, ep.tglKeluar || todayIso);
-                    return (
-                      <tr key={ep.id} className="hover:bg-[#F7FAF8] dark:hover:bg-[#15241D]">
-                        <td className="py-3 px-4 align-top">
-                          <div className="font-bold text-[#0F1E17] dark:text-white">{ep.namaPasien}</div>
-                          <div className="font-mono text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-                            {ep.noRm} · <span className="font-sans">{ep.usiaThn}th · {ep.jenisJaminan}</span>
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 align-top whitespace-nowrap">
-                          <div className="font-semibold text-[#15803D] dark:text-[#34D399]">{ep.namaZona}</div>
-                          <div className="font-mono text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-                            {ep.noKamar} {ep.noBed} · {ep.kelasPerawatan}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 align-top whitespace-nowrap">
-                          <div className="font-mono tabular-nums text-[#0F1E17] dark:text-white">
-                            {formatDmy(ep.tglMasuk)}
-                          </div>
-                          <div className="font-mono tabular-nums text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-                            LOS {los} hari{ep.tglKeluar ? ` · Kl. ${formatDmy(ep.tglKeluar)}` : ''}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 align-top max-w-xs">
-                          <div className="font-semibold text-[#0F1E17] dark:text-white truncate">{ep.dpjp}</div>
-                          <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] truncate">
-                            {ep.kodeIcd10 ? `${ep.kodeIcd10} · ` : ''}{ep.diagnosisMasuk}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 align-top whitespace-nowrap">
-                          <div
-                            className={`font-bold ${
-                              ep.statusRawat === 'DIRAWAT'
-                                ? 'text-[#15803D] dark:text-[#34D399]'
-                                : ep.statusRawat === 'MENINGGAL'
-                                  ? 'text-red-600 dark:text-red-400'
-                                  : 'text-[#0F1E17] dark:text-white'
-                            }`}
-                          >
-                            {ep.statusRawat}
-                            {ep.rencanaPulang && ep.statusRawat === 'DIRAWAT' ? ' · Rencana Pulang' : ''}
-                          </div>
-                          <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-                            Asesmen 24J: {ep.statusAsesmen24J} · Jatuh: {ep.skorRisikoJatuh}
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 align-top text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1">
-                            {canWriteRanapZone(user, ep.kodeZona) ? (
-                              <>
-                                <button
-                                  type="button"
-                                  title="Edit Data Pasien"
-                                  onClick={() => {
-                                    setEditingEpisode(ep);
-                                    setAdmissionBed(null);
-                                    setAdmissionOpen(true);
-                                  }}
-                                  className="p-1.5 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-[#55695E] hover:text-[#15803D] cursor-pointer"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  title="Mutu & Log Visite"
-                                  onClick={() => setQualityEpisode(ep)}
-                                  className="p-1.5 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-[#55695E] hover:text-[#15803D] cursor-pointer"
-                                >
-                                  <ClipboardCheck className="w-3.5 h-3.5" />
-                                </button>
-                                {ep.statusRawat === 'DIRAWAT' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      title="Mutasi / Pindah Bed"
-                                      onClick={() => setTransferEpisode(ep)}
-                                      className="p-1.5 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-[#55695E] hover:text-amber-600 cursor-pointer"
-                                    >
-                                      <ArrowLeftRight className="w-3.5 h-3.5" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      title="Pulang / Discharge"
-                                      onClick={() => setDischargeEpisode(ep)}
-                                      className="p-1.5 rounded-xl bg-[#E8F5EC] dark:bg-[#163125] text-[#15803D] dark:text-[#34D399] hover:bg-[#15803D] hover:text-white cursor-pointer"
-                                    >
-                                      <LogOut className="w-3.5 h-3.5" />
-                                    </button>
-                                  </>
-                                )}
-                              </>
-                            ) : !canDelete ? (
-                              <span className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-                                Read-only
-                              </span>
-                            ) : null}
-                            {canDelete && (
-                              <button
-                                type="button"
-                                title="Hapus Episode"
-                                onClick={() => setDeleteEpisode(ep)}
-                                className="p-1.5 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-[#55695E] hover:text-red-600 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+          {/* BAYI RAWAT GABUNG TABLE */}
+          {patientSubTab === 'bayi' ? (
+            <div className={`${CARD_CLS} overflow-hidden`}>
+              <div className="px-5 py-3 bg-[#FDF2F8] dark:bg-[#3B1225] border-b border-[#FBCFE8] dark:border-[#6B2142] flex items-center justify-between gap-2 text-xs text-[#9D174D] dark:text-[#FBCFE8]">
+                <span className="font-semibold flex items-center gap-2">
+                  <Baby className="w-4 h-4 text-[#BE185D] dark:text-[#F472B6]" />
+                  Data Bayi Rawat Gabung (Non-BOR Kemenkes) — menempel pada episode Ibu dan tidak menambah hitungan BOR bed dewasa.
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#DCE5DF] dark:border-[#243B31] text-[11px] font-bold uppercase tracking-wider text-[#55695E] dark:text-[#9BB2A5]">
+                      <th className="py-3.5 px-4">Bayi / RM Bayi</th>
+                      <th className="py-3.5 px-4">Ibu &amp; Lokasi Bed</th>
+                      <th className="py-3.5 px-4">Kelahiran &amp; Berat</th>
+                      <th className="py-3.5 px-4">DPJP Anak</th>
+                      <th className="py-3.5 px-4">Status Bayi</th>
+                      <th className="py-3.5 px-4 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27]">
+                    {filteredBayi.map((b) => {
+                      const canEditThis = canWriteRanapZone(user, b.kodeZona);
+                      return (
+                        <tr key={b.id} className="hover:bg-[#F7FAF8] dark:hover:bg-[#15241D]">
+                          <td className="py-3 px-4 align-top">
+                            <div className="font-bold text-[#0F1E17] dark:text-white">{b.namaBayi}</div>
+                            <div className="font-mono text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                              {b.noRmBayi || 'RM belum diisi'} · <span className="font-sans">{b.jenisKelamin}</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 align-top whitespace-nowrap">
+                            <div className="font-semibold text-[#0F1E17] dark:text-white">{b.namaIbu}</div>
+                            <div className="font-mono text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                              {b.namaZona} · {b.noKamar} {b.noBed}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 align-top whitespace-nowrap">
+                            <div className="font-mono tabular-nums text-[#0F1E17] dark:text-white">
+                              {formatDmy(b.tglLahir)} · {b.jamLahir} WIB
+                            </div>
+                            <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                              <strong className="font-mono">{b.beratLahirGram} gr</strong> · {b.caraLahir}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 align-top max-w-xs truncate text-[#0F1E17] dark:text-slate-200">
+                            {b.dpjpAnak || '—'}
+                          </td>
+                          <td className="py-3 px-4 align-top">
+                            <div
+                              className={`font-bold ${
+                                b.statusBayi === 'RAWAT_GABUNG'
+                                  ? 'text-[#BE185D] dark:text-[#F472B6]'
+                                  : b.statusBayi === 'PULANG_BERSAMA_IBU'
+                                    ? 'text-[#15803D] dark:text-[#34D399]'
+                                    : b.statusBayi === 'MENINGGAL'
+                                      ? 'text-red-600 dark:text-red-400'
+                                      : 'text-amber-700 dark:text-amber-300'
+                              }`}
+                            >
+                              {BAYI_STATUS_LABELS[b.statusBayi]}
+                            </div>
+                            {b.tglKeluar && (
+                              <div className="text-[11px] font-mono text-[#55695E] dark:text-[#9BB2A5]">
+                                {formatDmy(b.tglKeluar)} {b.jamKeluar}
+                              </div>
                             )}
-                          </div>
+                            {b.alasanStatus && (
+                              <div className="text-[10px] text-[#55695E] dark:text-[#9BB2A5] max-w-[200px] truncate">
+                                {b.alasanStatus}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 align-top text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              {canEditThis && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingBayi(b);
+                                    setBayiMother(null);
+                                    setBayiModalOpen(true);
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-xl bg-[#FDF2F8] dark:bg-[#3B1225] border border-[#FBCFE8] dark:border-[#6B2142] text-[#9D174D] dark:text-[#FBCFE8] hover:border-[#BE185D] text-[11px] font-bold cursor-pointer"
+                                >
+                                  Kelola / Eskalasi
+                                </button>
+                              )}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  title="Hapus Data Bayi"
+                                  onClick={() => setDeleteBayi(b)}
+                                  className="p-1.5 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-[#55695E] hover:text-red-600 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredBayi.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-[#55695E] dark:text-[#9BB2A5]">
+                          Belum ada data Bayi Rawat Gabung sesuai filter.
                         </td>
                       </tr>
-                    );
-                  })}
-                  {filteredEpisodes.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-[#55695E] dark:text-[#9BB2A5]">
-                        Tidak ada data episode pasien sesuai filter.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          ) : (
+            /* EPISODES TABLE (Sedang Dirawat / Perlu Lengkapi Mutu / Riwayat Pasien Keluar) */
+            <div className={`${CARD_CLS} overflow-hidden`}>
+              {patientSubTab === 'mutu' && (
+                <div className="px-5 py-3 bg-amber-50 dark:bg-amber-950/25 border-b border-amber-200 dark:border-amber-900/50 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>
+                    Menampilkan pasien aktif dengan kelengkapan mutu belum tuntas (Asesmen Keperawatan, Asesmen Medis ≤ 24 Jam, atau Kode ICD-10).
+                  </span>
+                </div>
+              )}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#DCE5DF] dark:border-[#243B31] text-[11px] font-bold uppercase tracking-wider text-[#55695E] dark:text-[#9BB2A5]">
+                      <th className="py-3.5 px-4">Pasien / No. RM</th>
+                      <th className="py-3.5 px-4">Zona / Bed</th>
+                      <th className="py-3.5 px-4">Masuk / LOS</th>
+                      <th className="py-3.5 px-4">DPJP &amp; Diagnosis</th>
+                      <th className="py-3.5 px-4">Status &amp; Mutu</th>
+                      <th className="py-3.5 px-4 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27]">
+                    {filteredEpisodes.slice(0, 200).map((ep) => {
+                      const los =
+                        ep.lamaDirawatLos ??
+                        calculateLosDays(ep.tglMasuk, ep.tglKeluar || todayIso);
+                      const attachedBabies = activeBabiesByEpisodeId.get(ep.id) || [];
+                      const missing = missingQualityItems(ep);
+                      const canEditZone = canWriteRanapZone(user, ep.kodeZona);
+                      return (
+                        <tr key={ep.id} className="hover:bg-[#F7FAF8] dark:hover:bg-[#15241D]">
+                          <td className="py-3 px-4 align-top">
+                            <div className="font-bold text-[#0F1E17] dark:text-white flex items-center gap-1.5">
+                              <span>{ep.namaPasien}</span>
+                              {attachedBabies.length > 0 && (
+                                <span className="text-[10px] font-bold text-[#BE185D] dark:text-[#F472B6]">
+                                  (+{attachedBabies.length} Bayi RG)
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-mono text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                              {ep.noRm} · <span className="font-sans">{ep.usiaThn}th · {ep.jenisJaminan}</span>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 align-top whitespace-nowrap">
+                            <div className="font-semibold text-[#15803D] dark:text-[#34D399]">{ep.namaZona}</div>
+                            <div className="font-mono text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                              {ep.noKamar} {ep.noBed} · {ep.kelasPerawatan}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 align-top whitespace-nowrap">
+                            <div className="font-mono tabular-nums text-[#0F1E17] dark:text-white">
+                              {formatDmy(ep.tglMasuk)}
+                            </div>
+                            <div className="font-mono tabular-nums text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                              LOS {los} hari{ep.tglKeluar ? ` · Kl. ${formatDmy(ep.tglKeluar)}` : ''}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 align-top max-w-xs">
+                            <div className="font-semibold text-[#0F1E17] dark:text-white truncate">{ep.dpjp}</div>
+                            <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] truncate">
+                              {ep.kodeIcd10 ? `${ep.kodeIcd10} · ` : ''}{ep.diagnosisMasuk}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 align-top whitespace-nowrap">
+                            <div
+                              className={`font-bold ${
+                                ep.statusRawat === 'DIRAWAT'
+                                  ? 'text-[#15803D] dark:text-[#34D399]'
+                                  : ep.statusRawat === 'MENINGGAL'
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : 'text-[#0F1E17] dark:text-white'
+                              }`}
+                            >
+                              {ep.statusRawat === 'DIRAWAT' ? 'DIRAWAT' : ep.caraKeluar || ep.statusRawat}
+                              {ep.rencanaPulang && ep.statusRawat === 'DIRAWAT' ? ' · Rencana Pulang' : ''}
+                            </div>
+                            <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                              Asesmen 24J: {ep.statusAsesmen24J} · Jatuh: {ep.skorRisikoJatuh}
+                            </div>
+                            {patientSubTab === 'mutu' && missing.length > 0 && (
+                              <div className="text-[10px] font-bold text-amber-700 dark:text-amber-300 mt-0.5">
+                                Belum lengkap: {missing.join(', ')}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 align-top text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              {canEditZone ? (
+                                <>
+                                  {patientSubTab === 'mutu' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setQualityEpisode(ep)}
+                                      className="px-2.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer"
+                                    >
+                                      Lengkapi Mutu
+                                    </button>
+                                  )}
+                                  {ep.statusRawat === 'DIRAWAT' && isObgynMotherEpisode(ep, attachedBabies.length) && (
+                                    <button
+                                      type="button"
+                                      title="Tambah Bayi Rawat Gabung (Non-BOR)"
+                                      onClick={() => {
+                                        setEditingBayi(null);
+                                        setBayiMother(ep);
+                                        setBayiModalOpen(true);
+                                      }}
+                                      className="p-1.5 rounded-xl bg-[#FDF2F8] dark:bg-[#3B1225] border border-[#FBCFE8] dark:border-[#6B2142] text-[#BE185D] dark:text-[#F472B6] hover:border-[#BE185D] cursor-pointer"
+                                    >
+                                      <Baby className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    title="Edit Data Pasien"
+                                    onClick={() => {
+                                      setEditingEpisode(ep);
+                                      setAdmissionBed(null);
+                                      setAdmissionOpen(true);
+                                    }}
+                                    className="p-1.5 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-[#55695E] hover:text-[#15803D] cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Mutu & Log Visite"
+                                    onClick={() => setQualityEpisode(ep)}
+                                    className="p-1.5 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-[#55695E] hover:text-[#15803D] cursor-pointer"
+                                  >
+                                    <ClipboardCheck className="w-3.5 h-3.5" />
+                                  </button>
+                                  {ep.statusRawat === 'DIRAWAT' && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        title="Mutasi / Pindah Bed"
+                                        onClick={() => setTransferEpisode(ep)}
+                                        className="p-1.5 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-[#55695E] hover:text-amber-600 cursor-pointer"
+                                      >
+                                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        title="Pulang / Discharge"
+                                        onClick={() => setDischargeEpisode(ep)}
+                                        className="p-1.5 rounded-xl bg-[#E8F5EC] dark:bg-[#163125] text-[#15803D] dark:text-[#34D399] hover:bg-[#15803D] hover:text-white cursor-pointer"
+                                      >
+                                        <LogOut className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                </>
+                              ) : !canDelete ? (
+                                <span className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                                  Read-only
+                                </span>
+                              ) : null}
+                              {canDelete && (
+                                <button
+                                  type="button"
+                                  title="Hapus Episode"
+                                  onClick={() => setDeleteEpisode(ep)}
+                                  className="p-1.5 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-[#55695E] hover:text-red-600 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredEpisodes.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-[#55695E] dark:text-[#9BB2A5]">
+                          {patientSubTab === 'mutu'
+                            ? 'Semua pasien aktif sudah memiliki asesmen awal & kode ICD-10 lengkap.'
+                            : 'Tidak ada data episode pasien sesuai filter.'}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -914,7 +1271,7 @@ export function RanapView({
         />
       )}
 
-      {/* TAB 4: ANALITIK & BARBER-JOHNSON */}
+      {/* TAB 4: ANALITIK & 16 GRAFIK */}
       {subTab === 'analitik' && (
         <RanapAnalyticsPanel
           ranap={ranap}
@@ -924,115 +1281,25 @@ export function RanapView({
         />
       )}
 
-      {/* TAB 5: TARGET & MASTER */}
-      {subTab === 'master' && settingsDraft && (
-        <div className="space-y-5">
-          <form onSubmit={handleSaveSettings} className={`${CARD_CLS} p-5 space-y-4`}>
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E6EEE9] dark:border-[#1E3129]">
-              <div>
-                <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
-                  Target Efisiensi Barber-Johnson &amp; Indikator Mutu
-                </h3>
-                <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">
-                  Standar Kemenkes RI / Depkes untuk evaluasi BOR, ALOS, TOI, BTO, NDR, GDR, dan mutu klinis
-                </p>
-              </div>
-              {canEditSettings && (
-                <button
-                  type="submit"
-                  disabled={savingSettings}
-                  className="px-4 py-2 rounded-xl bg-[#064E3B] dark:bg-[#15803D] hover:bg-[#053D2E] disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
-                >
-                  {savingSettings ? 'Menyimpan...' : 'Simpan Target'}
-                </button>
-              )}
-            </div>
+      {/* TAB 5: LAPORAN PDF & PPTX LIVE PREVIEWER */}
+      {subTab === 'laporan' && (
+        <RanapReportPanel
+          ranap={ranap}
+          user={user}
+          onToast={onToast}
+        />
+      )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-              {(
-                [
-                  ['borMin', 'BOR Min (%)'],
-                  ['borMax', 'BOR Max (%)'],
-                  ['alosMin', 'ALOS Min (hr)'],
-                  ['alosMax', 'ALOS Max (hr)'],
-                  ['toiMin', 'TOI Min (hr)'],
-                  ['toiMax', 'TOI Max (hr)'],
-                  ['btoMinThn', 'BTO Min (/thn)'],
-                  ['btoMaxThn', 'BTO Max (/thn)'],
-                  ['ndrMaxPermil', 'NDR Max (‰)'],
-                  ['gdrMaxPermil', 'GDR Max (‰)'],
-                  ['targetAsesmen24J', 'Asesmen 24J (%)'],
-                  ['targetVisite', 'Visite <=14:00 (%)'],
-                  ['targetJatuh', 'Cegah Jatuh (%)'],
-                  ['targetIdentifikasi', 'Identifikasi (%)'],
-                  ['targetApsMax', 'APS Max (%)'],
-                  ['targetHaisMax', 'HAIs Max (%)'],
-                  ['targetTransferMenit', 'Transfer IGD (mnt)'],
-                  ['targetPulangMenit', 'Dok. Pulang (mnt)'],
-                ] as const
-              ).map(([key, label]) => (
-                <div key={key}>
-                  <label className={LABEL_CLS}>{label}</label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    disabled={!canEditSettings}
-                    value={settingsDraft[key]}
-                    onChange={(e) =>
-                      setSettingsDraft((prev) =>
-                        prev ? { ...prev, [key]: Number(e.target.value) } : prev
-                      )
-                    }
-                    className={`${INPUT_CLS} font-mono tabular-nums disabled:opacity-70`}
-                  />
-                </div>
-              ))}
-            </div>
-          </form>
-
-          {/* Reference Summary */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className={`${CARD_CLS} p-5 space-y-3`}>
-              <h4 className="text-sm font-bold text-[#0F1E17] dark:text-white">
-                Jaminan Pembiayaan ({ranap.references.jaminan.length})
-              </h4>
-              <ul className="space-y-1.5 text-xs text-[#0F1E17] dark:text-slate-200">
-                {ranap.references.jaminan.map((item) => (
-                  <li key={item} className="flex items-center gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-[#15803D] dark:text-[#34D399] shrink-0" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-              <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] pt-2 border-t border-[#E6EEE9] dark:border-[#1E3129]">
-                Daftar DPJP terhubung langsung ke <strong>{master.dokterList.length} dokter resmi</strong> RSUD Rengasdengklok.
-              </p>
-            </div>
-
-            <div className={`${CARD_CLS} p-5 space-y-3`}>
-              <h4 className="text-sm font-bold text-[#0F1E17] dark:text-white">
-                Asal Masuk &amp; Faskes Perujuk
-              </h4>
-              <ul className="space-y-1 text-xs text-[#0F1E17] dark:text-slate-200">
-                {ranap.references.asalMasuk.map((a) => (
-                  <li key={a}>• {a}</li>
-                ))}
-              </ul>
-              <div className="pt-2 border-t border-[#E6EEE9] dark:border-[#1E3129]">
-                <p className="text-[11px] font-bold text-[#55695E] dark:text-[#9BB2A5] mb-1">Cara Keluar</p>
-                <ul className="space-y-1 text-xs text-[#0F1E17] dark:text-slate-200">
-                  {ranap.references.caraKeluar.map((c) => (
-                    <li key={c}>• {c}</li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            <div className={`${CARD_CLS} p-5`}>
-              <IcdMasterBrowser defaultKind="icd10" compact onToast={onToast} />
-            </div>
-          </div>
-        </div>
+      {/* TAB 6: TARGET & MASTER (CRUD BED + REFERENSI + ICD) */}
+      {subTab === 'master' && (
+        <RanapMasterSection
+          ranap={ranap}
+          master={master}
+          canEditSettings={canEditSettings}
+          canManageMasters={canManageMasters}
+          onUpdated={handleUpdatedBundle}
+          onToast={onToast}
+        />
       )}
 
       {/* Bed / Occupied Episode Action Modal */}
@@ -1079,6 +1346,39 @@ export function RanapView({
                   </p>
                 </div>
 
+                {/* Attached Active Bayi Rawat Gabung */}
+                {selectedBedBabies.length > 0 && (
+                  <div className="p-3 rounded-2xl bg-[#FDF2F8] dark:bg-[#3B1225] border border-[#FBCFE8] dark:border-[#6B2142] space-y-2">
+                    <div className="text-[11px] font-bold text-[#9D174D] dark:text-[#FBCFE8] flex items-center gap-1.5">
+                      <Baby className="w-3.5 h-3.5 text-[#BE185D] dark:text-[#F472B6]" />
+                      Bayi Rawat Gabung Aktif ({selectedBedBabies.length} · Non-BOR)
+                    </div>
+                    <div className="space-y-1.5">
+                      {selectedBedBabies.map((baby) => (
+                        <div key={baby.id} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-[#831843] dark:text-white truncate">
+                            {baby.namaBayi} ({baby.beratLahirGram} gr)
+                          </span>
+                          {canWriteSelectedBed && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingBayi(baby);
+                                setBayiMother(activeEpisodeOnSelectedBed);
+                                setSelectedBed(null);
+                                setBayiModalOpen(true);
+                              }}
+                              className="text-[11px] font-bold text-[#BE185D] dark:text-[#F472B6] hover:underline shrink-0 cursor-pointer"
+                            >
+                              Kelola
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {canWriteSelectedBed ? (
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -1123,6 +1423,21 @@ export function RanapView({
                     >
                       Pulang / Discharge
                     </button>
+                    {isObgynMotherEpisode(activeEpisodeOnSelectedBed, selectedBedBabies.length) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingBayi(null);
+                          setBayiMother(activeEpisodeOnSelectedBed);
+                          setSelectedBed(null);
+                          setBayiModalOpen(true);
+                        }}
+                        className="col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#FDF2F8] dark:bg-[#3B1225] border border-[#FBCFE8] dark:border-[#6B2142] text-xs font-bold text-[#BE185D] dark:text-[#F472B6] hover:border-[#BE185D] cursor-pointer"
+                      >
+                        <Baby className="w-3.5 h-3.5" />
+                        + Tambah Bayi Rawat Gabung (Non-BOR)
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={bedSaving}
@@ -1191,7 +1506,7 @@ export function RanapView({
         </div>
       )}
 
-      {/* Episode Lifecycle Modals */}
+      {/* Episode & Bayi Lifecycle Modals */}
       <RanapAdmissionModal
         open={admissionOpen}
         onClose={() => {
@@ -1220,6 +1535,9 @@ export function RanapView({
       <RanapTransferModal
         episode={transferEpisode}
         beds={ranap.beds}
+        activeBabiesCount={
+          transferEpisode ? (activeBabiesByEpisodeId.get(transferEpisode.id)?.length || 0) : 0
+        }
         onClose={() => setTransferEpisode(null)}
         onSaved={handleUpdatedBundle}
         onToast={onToast}
@@ -1228,7 +1546,25 @@ export function RanapView({
       <RanapDischargeModal
         episode={dischargeEpisode}
         references={ranap.references}
+        activeBabies={
+          dischargeEpisode ? activeBabiesByEpisodeId.get(dischargeEpisode.id) || [] : []
+        }
         onClose={() => setDischargeEpisode(null)}
+        onSaved={handleUpdatedBundle}
+        onToast={onToast}
+      />
+
+      <RanapBayiModal
+        open={bayiModalOpen}
+        onClose={() => {
+          setBayiModalOpen(false);
+          setBayiMother(null);
+          setEditingBayi(null);
+        }}
+        motherEpisode={bayiMother}
+        eligibleMothers={eligibleMothers}
+        editBayi={editingBayi}
+        master={master}
         onSaved={handleUpdatedBundle}
         onToast={onToast}
       />
@@ -1254,6 +1590,36 @@ export function RanapView({
               <button
                 type="button"
                 onClick={handleDeleteEpisode}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                Ya, Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Bayi Rawat Gabung Confirmation */}
+      {deleteBayi && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl w-full max-w-sm p-6 space-y-4 shadow-xl">
+            <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">
+              Konfirmasi Hapus Bayi Rawat Gabung
+            </h3>
+            <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] leading-relaxed">
+              Anda yakin ingin menghapus catatan Bayi Rawat Gabung <strong className="text-[#0F1E17] dark:text-white">{deleteBayi.namaBayi}</strong> (Ibu: {deleteBayi.namaIbu})?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteBayi(null)}
+                className="px-4 py-2 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteBayi}
                 className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
               >
                 Ya, Hapus
