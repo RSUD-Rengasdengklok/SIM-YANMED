@@ -4,6 +4,7 @@ import { apiFetch } from '../lib/api';
 import { RoleCode, UnitCode, UserProfile } from '../shared/types';
 import { ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
 import loginBackdrop from '../assets/images/rsud_login_backdrop_1797668618478.jpg';
+import rsudLogo from '../assets/images/logo-rsud-rengasdengklok.png';
 
 const SAVED_USERNAME_KEY = 'rsud_yanmed_saved_username';
 
@@ -28,7 +29,6 @@ interface LoginViewProps {
 }
 
 export function LoginView({ onSuccess, supabaseConfigured }: LoginViewProps) {
-  const logoSrc = `${import.meta.env.BASE_URL}assets/aistudio/RSUD-Rengasdengklok-Karawang_6078be96.jpg`;
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -136,15 +136,13 @@ export function LoginView({ onSuccess, supabaseConfigured }: LoginViewProps) {
       <header className="relative z-10 w-full max-w-[1440px] mx-auto px-6 sm:px-10 pt-6 sm:pt-7 flex items-center justify-between gap-6">
         <div className="flex items-center gap-3 min-w-0">
           {!logoFailed ? (
-            <div className="h-11 w-11 rounded-xl bg-white/88 backdrop-blur-sm border border-white/80 flex items-center justify-center p-1 shadow-sm shrink-0">
-              <img
-                src={logoSrc}
-                alt="Logo RSUD Rengasdengklok"
-                referrerPolicy="no-referrer"
-                onError={() => setLogoFailed(true)}
-                className="w-full h-full object-contain scale-125"
-              />
-            </div>
+            <img
+              src={rsudLogo}
+              alt="Logo RSUD Rengasdengklok"
+              referrerPolicy="no-referrer"
+              onError={() => setLogoFailed(true)}
+              className="h-10 w-auto object-contain shrink-0 drop-shadow-[0_1px_2px_rgba(255,255,255,0.65)]"
+            />
           ) : (
             <div className="h-10 w-10 rounded-xl bg-[#15803D] text-white flex items-center justify-center font-bold text-base shrink-0">
               R
@@ -171,16 +169,16 @@ export function LoginView({ onSuccess, supabaseConfigured }: LoginViewProps) {
       {/* Centered Frosted Glass Login Card */}
       <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-8 sm:py-10">
         <div className="w-full max-w-[440px] rounded-[30px] bg-white/78 dark:bg-[#0D1A14]/78 backdrop-blur-2xl border border-white/85 dark:border-white/15 shadow-[0_28px_72px_-20px_rgba(6,78,59,0.28)] px-7 py-9 sm:px-10 sm:py-10">
-          {/* Centered Official Logo */}
+          {/* Centered Official Transparent Logo */}
           <div className="flex flex-col items-center text-center mb-7">
             {!logoFailed ? (
-              <div className="w-32 h-24 sm:w-36 sm:h-28 flex items-center justify-center mb-2 rounded-2xl dark:bg-white/95 dark:px-2 dark:py-1">
+              <div className="mb-3 flex items-center justify-center dark:bg-white/92 dark:rounded-2xl dark:p-2.5">
                 <img
-                  src={logoSrc}
+                  src={rsudLogo}
                   alt="Logo Resmi RSUD Rengasdengklok Kabupaten Karawang"
                   referrerPolicy="no-referrer"
                   onError={() => setLogoFailed(true)}
-                  className="w-full h-full object-contain scale-125 mix-blend-multiply dark:mix-blend-normal"
+                  className="h-24 sm:h-28 w-auto object-contain"
                 />
               </div>
             ) : (
