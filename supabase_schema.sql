@@ -212,6 +212,21 @@ alter table public.notifications enable row level security;
 alter table public.audit_logs enable row level security;
 alter table public.report_logs enable row level security;
 
+-- Grant akses level tabel (wajib pada project Supabase terbaru agar RLS dievaluasi)
+grant usage on schema public to anon, authenticated;
+grant select on public.units to authenticated;
+grant select, insert, update, delete on public.profiles to authenticated;
+grant select, update on public.role_permissions to authenticated;
+grant select, insert, update, delete on public.service_records to authenticated;
+grant select, insert, update, delete on public.cross_unit_referrals to authenticated;
+grant select, insert, update, delete on public.master_data to authenticated;
+grant select, insert, update on public.notifications to authenticated;
+grant select, insert on public.audit_logs to authenticated;
+grant select, insert on public.report_logs to authenticated;
+grant execute on function public.current_user_role() to authenticated;
+grant execute on function public.current_user_unit() to authenticated;
+grant execute on function public.is_management_or_admin() to authenticated;
+
 -- Units & Master Data: terbaca semua user login, diubah Admin/Manajemen/Kepala Unit
 create policy "units_read" on public.units for select to authenticated using (true);
 create policy "master_read" on public.master_data for select to authenticated using (true);
