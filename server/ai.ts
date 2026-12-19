@@ -1,0 +1,202 @@
+import { GoogleGenAI } from '@google/genai';
+import {
+  AiAnomalyResult,
+  AiExtractedRecord,
+  AnalyticsSummary,
+  ExamMasterItem,
+  UnitCode,
+} from '../src/shared/types.ts';
+import { ASAL_PASIEN_DEFAULT, JAMINAN_DEFAULT, UNIT_MAP } from '../src/shared/unitsData.ts';
+
+function getAiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY belum dikonfigurasi pada Secrets / Environment server.');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+export async function extractRecordFromNote(
+  noteText: string,
+  unitCode: UnitCode,
+  unitExams: ExamMasterItem[],
+  doctors: string[]
+): Promise<AiExtractedRecord> {
+  const ai = getAiClient();
+  const unit = UNIT_MAP[unitCode];
+  const catalogNames = unitExams.map((e) => `${e.nama} [${e.modalitas}]`).slice(0, 160).join('; ');
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    store: false,
+    system_instruction:
+      'Anda adalah asisten ekstraksi data klinis RSUD Rengasdengklok. Ekstrak informasi pasien & permintaan layanan dari teks catatan bebas Bahasa Indonesia ke format JSON sesuai skema. Cocokkan jenisPemeriksaan dan modalitas sedekat mungkin dengan daftar katalog unit yang diberikan. Jangan mengarang angka RM jika tidak ada di teks.',
+    input: `Unit Tujuan: ${unit.name} (${unitCode})
+Daftar Tindakan/Pemeriksaan Valid: ${catalogNames}
+Daftar Dokter DPJP Valid: ${doctors.join('; ')}
+Asal Pasien Valid: ${ASAL_PASIEN_DEFAULT.join(', ')}
+Jaminan Valid: ${JAMINAN_DEFAULT.join(', ')}
+
+Teks Catatan / Rujukan Pasien:
+"""
+${noteText}
+"""`,
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          noRm: { type: 'string', description: 'Nomor Rekam Medis jika disebut' },
+          namaPasien: { type: 'string', description: 'Nama pasien' },
+          tanggalLahir: { type: 'string', description: 'Tanggal lahir format YYYY-MM-DD jika disebut atau diperkirakan dari usia' },
+          jenisKelamin: { type: 'string', enum: ['Laki-laki', 'Perempuan'] },
+          asalPasien: { type: 'string', description: 'Salah satu asal pasien valid' },
+          jenisJaminan: { type: 'string', description: 'Salah satu jaminan valid' },
+          dpjp: { type: 'string', description: 'Nama DPJP paling sesuai dari daftar valid' },
+          jenisPemeriksaan: { type: 'string', description: 'Nama pemeriksaan paling cocok dari katalog' },
+          modalitas: { type: 'string', description: 'Modalitas atau ruangan paling cocok dari katalog' },
+          prioritas: { type: 'string', enum: ['Normal', 'Cito', 'Kritis'] },
+          catatanKlinis: { type: 'string', description: 'Ringkasan indikasi klinis atau instruksi singkat' },
+          confidenceNote: { type: 'string', description: 'Catatan singkat Bahasa Indonesia mengenai field yang diekstrak atau perlu diverifikasi petugas' },
+        },
+        required: ['jenisPemeriksaan', 'prioritas', 'catatanKlinis', 'confidenceNote'],
+      },
+    },
+    generation_config: { thinking_level: 'low' },
+  });
+
+  const raw = interaction.output_text?.trim();
+  if (!raw) throw new Error('Model AI tidak mengembalikan data ekstraksi.');
+  const parsed = JSON.parse(raw) as Partial<AiExtractedRecord>;
+  return {
+    unitCode,
+    ...parsed,
+  };
+}
+
+export async function generateExecutiveSummary(
+  analytics: AnalyticsSummary,
+  periodLabel: string
+): Promise<string[]> {
+  const ai = getAiClient();
+  const scopeLabel =
+    analytics.unitScope === 'ALL'
+      ? 'Seluruh 15 Unit Pelayanan Medis & Penunjang Medis'
+      : UNIT_MAP[analytics.unitScope].name;
+
+  // Send strictly aggregated, anonymized operational metrics (UU PDP compliant)
+  const payload = {
+    scope: scopeLabel,
+    periode: periodLabel,
+    kpi: analytics.kpi,
+    perbandinganUnit: analytics.byUnit.map((u) => ({
+      unit: u.shortName,
+      kategori: u.category,
+      total: u.total,
+      antreanAktif: u.pending,
+      capaianSlaPersen: u.capaianSla,
+      targetPersen: u.targetPercent,
+      rataMenit: u.avgMinutes,
+      kasusKritis: u.kritis,
+      status: u.status,
+    })),
+    topTindakan: analytics.top10Exams,
+    alasanReject: analytics.byAlasanReject,
+    distribusiShift: analytics.byShift,
+  };
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    store: false,
+    system_instruction:
+      'Anda adalah Analis Mutu & Manajemen Rumah Sakit di RSUD Rengasdengklok. Tulis 4 hingga 5 poin narasi analisis eksekutif dan rekomendasi tindak lanjut yang tajam, faktual, dan langsung dapat digunakan pada laporan PDF/PPTX rapat direksi. Gunakan Bahasa Indonesia formal ringkas. Hanya gunakan angka yang tersedia pada data agregat.',
+    input: JSON.stringify(payload),
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          points: {
+            type: 'array',
+            items: { type: 'string' },
+            description: '4 sampai 5 butir analisis mutu & rekomendasi operasional',
+          },
+        },
+        required: ['points'],
+      },
+    },
+    generation_config: { thinking_level: 'low' },
+  });
+
+  const raw = interaction.output_text?.trim();
+  if (!raw) throw new Error('Model AI tidak mengembalikan ringkasan eksekutif.');
+  const parsed = JSON.parse(raw) as { points?: string[] };
+  if (!Array.isArray(parsed.points) || parsed.points.length === 0) {
+    throw new Error('Format narasi AI tidak sesuai.');
+  }
+  return parsed.points;
+}
+
+export async function detectSlaAnomalies(
+  analytics: AnalyticsSummary,
+  pendingReferralsCount: number,
+  criticalReferralsCount: number
+): Promise<AiAnomalyResult> {
+  const ai = getAiClient();
+  const payload = {
+    kpi: analytics.kpi,
+    pendingReferralsCount,
+    criticalReferralsCount,
+    units: analytics.byUnit,
+    rejectReasons: analytics.byAlasanReject,
+    shifts: analytics.byShift,
+  };
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-helium',
+    store: false,
+    system_instruction:
+      'Anda adalah sistem deteksi dini SLA & bottleneck operasional RSUD Rengasdengklok. Identifikasi hingga 4 anomali paling penting dari data agregat 15 unit (misal unit dengan capaian SLA di bawah target, antrean panjang, kasus kritis belum ditangani, atau angka reject film tinggi). Gunakan kode unit valid (RAD, LAB, FAR, GIZ, REH, BDR, RM, CSSD, PJZ, IGD, RJ, RI, ICU, IBS, VK, atau ALL).',
+    input: JSON.stringify(payload),
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          summary: { type: 'string', description: 'Ringkasan 1-2 kalimat kondisi operasional saat ini' },
+          anomalies: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                unitCode: { type: 'string' },
+                severity: { type: 'string', enum: ['critical', 'warning', 'info'] },
+                title: { type: 'string' },
+                detail: { type: 'string' },
+                recommendation: { type: 'string' },
+              },
+              required: ['unitCode', 'severity', 'title', 'detail', 'recommendation'],
+            },
+          },
+        },
+        required: ['summary', 'anomalies'],
+      },
+    },
+    generation_config: { thinking_level: 'low' },
+  });
+
+  const raw = interaction.output_text?.trim();
+  if (!raw) throw new Error('Model AI tidak mengembalikan hasil deteksi anomali.');
+  const parsed = JSON.parse(raw) as Omit<AiAnomalyResult, 'generatedAt'>;
+  return {
+    summary: parsed.summary || 'Analisis SLA selesai.',
+    anomalies: Array.isArray(parsed.anomalies) ? parsed.anomalies : [],
+    generatedAt: new Date().toISOString(),
+  };
+}

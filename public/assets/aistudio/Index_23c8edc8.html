@@ -1,0 +1,2488 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIM-RADIOLOGI | RSUD RENGASDENGKLOK</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'], mono: ['JetBrains Mono', 'monospace'] }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.3/dist/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .login-emerald-bg {
+      background: radial-gradient(circle at 20% 20%, #0d6e4c 0%, #065239 55%, #043d2a 100%);
+    }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    .dark ::-webkit-scrollbar-thumb { background: #334155; }
+  </style>
+</head>
+<body class="bg-[#F4F6FA] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 min-h-screen antialiased">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[90] flex flex-col gap-2 max-w-sm"></div>
+
+  <!-- Global Loading Overlay -->
+  <div id="loading-overlay" class="hidden fixed inset-0 z-[80] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-3xl px-6 py-4 flex items-center gap-3 shadow-xl">
+      <div class="w-5 h-5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
+      <span id="loading-text" class="text-xs font-semibold text-slate-800 dark:text-slate-100">Memproses data...</span>
+    </div>
+  </div>
+
+  <!-- ===================== LOGIN VIEW (RSUD RENGASDENGKLOK EMERALD) ===================== -->
+  <div id="login-view" class="min-h-screen login-emerald-bg flex items-center justify-center p-4">
+    <div class="w-full max-w-[440px] bg-white rounded-2xl shadow-2xl overflow-hidden border border-emerald-900/20">
+      <div class="h-1.5 bg-gradient-to-r from-[#15803D] via-[#10B981] to-[#15803D]"></div>
+      <div class="p-7 sm:p-8">
+        <!-- Dual Emblem Logos -->
+        <div class="flex items-center justify-center gap-4 mb-4">
+          <div class="w-14 h-14 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-center shadow-xs" title="Pemerintah Kabupaten Karawang">
+            <svg viewBox="0 0 64 64" class="w-10 h-10" fill="none">
+              <path d="M32 6L52 13V30C52 44.5 43.2 54.4 32 58C20.8 54.4 12 44.5 12 30V13L32 6Z" fill="#FACC15" stroke="#15803D" stroke-width="2.5"/>
+              <path d="M18 28H46V35C46 42 40 48 32 51C24 48 18 42 18 35V28Z" fill="#15803D"/>
+              <path d="M22 39C27 36 37 36 42 39" stroke="#38BDF8" stroke-width="3" stroke-linecap="round"/>
+              <circle cx="32" cy="20" r="4.5" fill="#DC2626"/>
+            </svg>
+          </div>
+          <div class="h-10 w-px bg-slate-200"></div>
+          <div class="w-14 h-14 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-center shadow-xs" title="RSUD Rengasdengklok">
+            <svg viewBox="0 0 64 64" class="w-10 h-10" fill="none">
+              <circle cx="32" cy="32" r="24" stroke="#0F172A" stroke-width="2.5" fill="#FFFFFF"/>
+              <rect x="27" y="14" width="10" height="36" rx="2" fill="#15803D"/>
+              <rect x="14" y="27" width="36" height="10" rx="2" fill="#15803D"/>
+              <circle cx="32" cy="32" r="4" fill="#FFFFFF"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Institution Title -->
+        <div class="text-center pb-5 border-b border-slate-100">
+          <div class="text-[11px] font-bold tracking-wider text-[#15803D] uppercase">PEMERINTAH KABUPATEN KARAWANG</div>
+          <h1 class="text-xl font-extrabold text-slate-900 tracking-tight mt-0.5">RSUD RENGASDENGKLOK</h1>
+          <p class="text-xs text-slate-500 mt-1">Sistem Manajemen Data, Utilitas &amp; Mutu Unit Radiologi</p>
+        </div>
+
+        <!-- Login Form -->
+        <form id="login-form" class="mt-6 space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">Username Petugas</label>
+            <input id="login-username" type="text" required autocomplete="username" placeholder="Masukkan username petugas..."
+              class="w-full px-4 py-3 text-sm bg-slate-50 text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700" />
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <label class="text-xs font-bold text-slate-700">Password</label>
+              <button type="button" onclick="toggleLoginPassword()" class="text-[11px] font-semibold text-[#15803D] hover:underline">
+                Tampilkan / Sembunyikan
+              </button>
+            </div>
+            <input id="login-pin" type="password" required autocomplete="current-password" placeholder="Masukkan password..."
+              class="w-full px-4 py-3 text-sm bg-slate-50 text-slate-900 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-700" />
+          </div>
+
+          <div id="login-error" class="hidden text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5"></div>
+
+          <button type="submit"
+            class="w-full py-3 px-4 bg-[#15803D] hover:bg-[#166534] text-white text-sm font-bold rounded-xl shadow-md shadow-emerald-900/15 transition-colors flex items-center justify-center gap-2">
+            <span>Masuk ke Sistem Radiologi</span>
+            <span>&rarr;</span>
+          </button>
+        </form>
+
+        <!-- Secondary Action: Ubah Password -->
+        <div class="mt-5 pt-5 border-t border-slate-100 space-y-2">
+          <button type="button" onclick="openChangePasswordModal(true)"
+            class="w-full py-2.5 px-4 bg-emerald-50/70 hover:bg-emerald-100/70 border border-emerald-300 text-[#15803D] text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2">
+            <span>&#128273; Ubah Password Petugas</span>
+          </button>
+          <p class="text-[11px] text-slate-400 text-center leading-relaxed">
+            Lupa password? Hubungi Admin Unit Radiologi atau gunakan fitur Ubah Password di atas.
+          </p>
+        </div>
+
+        <!-- Card Footer -->
+        <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-[11px]">
+          <span class="text-slate-500">Instalasi Radiologi 24 Jam</span>
+          <button type="button" onclick="openSystemGuideModal()" class="font-bold text-[#15803D] underline hover:text-[#166534]">
+            Panduan Sistem
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== MAIN APPLICATION SHELL ===================== -->
+  <div id="app-shell" class="hidden min-h-screen flex flex-col lg:flex-row">
+
+    <!-- Desktop Sidebar -->
+    <aside class="hidden lg:flex lg:flex-col lg:w-64 bg-white dark:bg-slate-900 border-r border-slate-200/70 dark:border-slate-800 shrink-0 sticky top-0 h-screen">
+      <div class="h-20 px-6 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-[#15803D] text-white flex items-center justify-center font-bold text-base shrink-0 relative">
+          <span>+</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-[#E6EEA8] absolute -top-0.5 -right-0.5 border-2 border-white dark:border-slate-900"></span>
+        </div>
+        <div class="min-w-0 leading-tight">
+          <div class="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white truncate">Radiologi</div>
+          <div class="text-[11px] font-medium text-[#15803D] dark:text-emerald-400 truncate mt-0.5">RSUD Rengasdengklok</div>
+        </div>
+      </div>
+
+      <nav class="flex-1 px-4 pb-4 space-y-5 overflow-y-auto">
+        <div>
+          <div class="px-4 mb-2 text-[11px] font-medium text-slate-400">Menu Utama</div>
+          <div id="sidebar-primary" class="space-y-1"></div>
+        </div>
+        <div>
+          <div class="px-4 mb-2 text-[11px] font-medium text-slate-400">Menu Lainnya</div>
+          <div id="sidebar-other" class="space-y-1"></div>
+        </div>
+        <div>
+          <div class="px-4 mb-2 text-[11px] font-medium text-slate-400">Bantuan &amp; Akun</div>
+          <div class="space-y-1">
+            <button onclick="toggleCurrentGuide(true)" class="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left">
+              <span class="w-5 h-5 inline-flex items-center justify-center shrink-0"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span><span class="truncate">Panduan Pengisian</span>
+            </button>
+            <button onclick="openChangePasswordModal(false)" class="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left">
+              <span class="w-5 h-5 inline-flex items-center justify-center shrink-0"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg></span><span class="truncate">Ubah Password</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <div class="p-4 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+        <button onclick="toggleDarkMode()" class="w-full flex items-center justify-between px-3 py-2 rounded-full hover:bg-slate-100/80 dark:hover:bg-slate-800 transition-colors">
+          <span class="text-xs font-medium text-slate-700 dark:text-slate-200">&#9790; Dark Mode</span>
+          <span id="dark-switch-track" class="w-10 h-5 rounded-full p-0.5 bg-slate-900 flex items-center justify-start transition-colors">
+            <span class="w-4 h-4 rounded-full bg-white"></span>
+          </span>
+        </button>
+        <button onclick="handleLogout()" class="w-full py-2 px-3 text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/50 rounded-full transition-colors">
+          Keluar Sistem
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
+      <!-- Top Bar -->
+      <header class="h-20 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200/70 dark:border-slate-800 px-4 lg:px-7 flex items-center justify-between gap-3 sticky top-0 z-30">
+        <div class="flex items-center gap-3 flex-1 min-w-0">
+          <div class="lg:hidden w-9 h-9 rounded-xl bg-[#15803D] text-white flex items-center justify-center font-bold shrink-0">+</div>
+          <form onsubmit="handleGlobalSearch(event)" class="relative flex-1 max-w-md">
+            <input id="global-search-input" type="text" placeholder="Cari No. RM, pasien, pemeriksaan..."
+              class="w-full pl-4 pr-4 py-2.5 text-xs bg-[#F4F6FA] dark:bg-slate-800 text-slate-800 dark:text-slate-100 rounded-full border border-transparent focus:border-emerald-500 focus:outline-none" />
+          </form>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btn-top-input" onclick="openTransactionModal()" class="hidden sm:inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-[#15803D] hover:bg-[#166534] rounded-full transition-colors whitespace-nowrap">
+            <span>+ Input Pemeriksaan</span>
+          </button>
+          <button onclick="toggleCurrentGuide()" title="Panduan Pengisian Menu Ini" class="w-10 h-10 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700">?</button>
+          <button onclick="jumpToEkspertiseQueue()" title="Antrean Ekspertise" class="relative w-10 h-10 rounded-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-700">
+            <span>&#128276;</span>
+            <span id="badge-ekspertise-bell" class="hidden absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">0</span>
+          </button>
+          <div class="hidden md:flex items-center gap-2.5 pl-2 border-l border-slate-200 dark:border-slate-800">
+            <div id="topbar-avatar" class="w-9 h-9 rounded-full bg-[#DCD6F7] dark:bg-indigo-500/30 text-slate-900 dark:text-white font-bold text-xs flex items-center justify-center">AF</div>
+            <div>
+              <div id="topbar-user-name" class="text-xs font-bold text-slate-900 dark:text-white truncate max-w-[140px]">-</div>
+              <div id="topbar-user-role" class="text-[11px] text-slate-500 dark:text-slate-400">-</div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Main Viewport -->
+      <main class="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto space-y-5">
+        <!-- Per-Menu Collapsible Panduan Pengisian -->
+        <div id="menu-guide-banner" class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl overflow-hidden"></div>
+
+        <!-- Dynamic Page Container -->
+        <div id="page-container"></div>
+      </main>
+    </div>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav id="mobile-nav" class="lg:hidden fixed bottom-0 inset-x-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 z-40 grid grid-cols-5 h-14"></nav>
+  </div>
+
+  <!-- ===================== MODAL: FORM TRANSAKSI PEMERIKSAAN ===================== -->
+  <div id="modal-trx" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-3xl my-auto max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 id="modal-trx-title" class="text-base font-bold text-slate-900 dark:text-white">Input Pemeriksaan Radiologi Baru</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Daftar Dokter DPJP, Radiografer, Pemeriksaan &amp; Modalitas otomatis tersinkron dari Master Data.</p>
+        </div>
+        <button onclick="closeModal('modal-trx')" class="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-white">&times;</button>
+      </div>
+      <form id="form-trx" class="flex-1 overflow-y-auto p-6 space-y-5">
+        <input type="hidden" id="trx-edit-id" />
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div>
+            <label class="block text-xs font-medium mb-1">Tanggal Masuk (dd/mm/yyyy) *</label>
+            <div class="relative flex items-center">
+              <input id="f-tanggal" type="text" inputmode="numeric" maxlength="10" required placeholder="dd/mm/yyyy" autocomplete="off" oninput="maskDmyEl(this)" onclick="openIndoCal('f-tanggal',false,event)" class="w-full pl-3 pr-9 py-2 text-sm font-mono bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" />
+              <button type="button" onclick="openIndoCal('f-tanggal',false,event)" title="Buka Kalender (dd/mm/yyyy)" class="absolute right-2 p-1 text-slate-500 hover:text-emerald-700 dark:hover:text-emerald-400"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
+            </div>
+          </div>
+          <div><label class="block text-xs font-medium mb-1">Shift (SIF) *</label><select id="f-sif" class="w-full px-3 py-2 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"><option value="SIF 1">SIF 1 (07:00-14:00)</option><option value="SIF 2">SIF 2 (14:00-21:00)</option><option value="SIF 3">SIF 3 (21:00-07:00)</option></select></div>
+          <div><label class="block text-xs font-medium mb-1">Radiografer *</label><select id="f-radiografer" class="w-full px-3 py-2 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"></select></div>
+          <div><label class="block text-xs font-medium mb-1">No. Rekam Medis *</label><input id="f-norm" type="text" required placeholder="00-24-XX-XX" class="w-full px-3 py-2 text-sm font-mono bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" /></div>
+          <div class="sm:col-span-2"><label class="block text-xs font-medium mb-1">Nama Lengkap Pasien *</label><input id="f-nama" type="text" required placeholder="Nama sesuai berkas RM" class="w-full px-3 py-2 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" /></div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Tanggal Lahir (dd/mm/yyyy) *</label>
+            <div class="relative flex items-center">
+              <input id="f-tgllahir" type="text" inputmode="numeric" maxlength="10" required placeholder="dd/mm/yyyy" autocomplete="off" oninput="maskDmyEl(this)" onclick="openIndoCal('f-tgllahir',false,event)" class="w-full pl-3 pr-9 py-2 text-sm font-mono bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" />
+              <button type="button" onclick="openIndoCal('f-tgllahir',false,event)" title="Buka Kalender (dd/mm/yyyy)" class="absolute right-2 p-1 text-slate-500 hover:text-emerald-700 dark:hover:text-emerald-400"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
+            </div>
+          </div>
+          <div><label class="block text-xs font-medium mb-1">Jenis Kelamin *</label><select id="f-jk" class="w-full px-3 py-2 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"><option value="Laki-laki">Laki-laki</option><option value="Perempuan">Perempuan</option></select></div>
+          <div><label class="block text-xs font-medium mb-1">Asal Pasien *</label><select id="f-asal" class="w-full px-3 py-2 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"></select></div>
+          <div><label class="block text-xs font-medium mb-1">Jenis Jaminan *</label><select id="f-jaminan" class="w-full px-3 py-2 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"></select></div>
+          <div class="sm:col-span-2"><label class="block text-xs font-medium mb-1">Dokter DPJP *</label><select id="f-dpjp" class="w-full px-3 py-2 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"></select></div>
+
+          <div id="wrap-exam-search" class="sm:col-span-2 relative">
+            <label class="block text-xs font-medium mb-1">Jenis Pemeriksaan (Cari dari Master) *</label>
+            <input id="f-pemeriksaan" type="text" required autocomplete="off" placeholder="Ketik misal: thorax, ct-scan, usg..."
+              oninput="filterExamDropdown()" onfocus="filterExamDropdown()" onkeydown="if(event.key==='Escape'||event.key==='Tab'){closeExamDropdown();}"
+              class="w-full px-3 py-2 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" />
+            <div id="exam-dropdown" class="hidden absolute left-0 right-0 top-full mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-xl max-h-52 overflow-y-auto z-50"></div>
+          </div>
+          <div><label class="block text-xs font-medium mb-1">Modalitas *</label><select id="f-modalitas" class="w-full px-3 py-2 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"></select></div>
+
+          <div><label class="block text-xs font-medium mb-1">Jumlah Ekspose</label><input id="f-ekspose" type="number" min="1" value="1" class="w-full px-3 py-2 text-sm font-mono bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" /></div>
+          <div><label class="block text-xs font-medium mb-1">Dosis (mGy)</label><input id="f-dosis" type="number" step="0.01" min="0" value="0.32" class="w-full px-3 py-2 text-sm font-mono bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" /></div>
+          <div><label class="block text-xs font-medium mb-1">Status Film *</label><select id="f-statusfilm" onchange="toggleFilmFields()" class="w-full px-3 py-2 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"><option value="Tanpa Film (Digital)">Tanpa Film (Digital)</option><option value="Baik">Baik (Cetak Film)</option><option value="Reject">Reject</option></select></div>
+
+          <div id="wrap-film-size" class="hidden"><label class="block text-xs font-medium mb-1">Ukuran Film</label><select id="f-ukuranfilm" class="w-full px-3 py-2 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl"></select></div>
+          <div id="wrap-film-used" class="hidden"><label class="block text-xs font-medium mb-1">Jml Film Terpakai</label><input id="f-jmlfilm" type="number" min="1" value="1" class="w-full px-3 py-2 text-sm font-mono bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" /></div>
+          <div id="wrap-reject-qty" class="hidden"><label class="block text-xs font-medium text-rose-600 mb-1">Jml Film Ditolak *</label><input id="f-jmlreject" type="number" min="1" value="1" class="w-full px-3 py-2 text-sm font-mono bg-rose-50/50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-xl" /></div>
+          <div id="wrap-reject-reason" class="hidden sm:col-span-2"><label class="block text-xs font-medium text-rose-600 mb-1">Alasan Reject *</label><select id="f-alasanreject" class="w-full px-3 py-2 text-sm bg-rose-50/50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-xl"></select></div>
+
+          <div>
+            <label class="block text-xs font-medium mb-1">Waktu Daftar (24 Jam WIB) *</label>
+            <div class="flex items-center gap-1 bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1.5">
+              <select id="f-wdaftar-h" class="flex-1 bg-transparent text-sm font-mono font-semibold text-center focus:outline-none"></select>
+              <span class="font-mono font-bold text-slate-400">:</span>
+              <select id="f-wdaftar-m" class="flex-1 bg-transparent text-sm font-mono font-semibold text-center focus:outline-none"></select>
+              <span class="text-[10px] font-bold text-slate-400 pr-1">WIB</span>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Foto Selesai (24 Jam WIB) *</label>
+            <div class="flex items-center gap-1 bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1.5">
+              <select id="f-wfoto-h" class="flex-1 bg-transparent text-sm font-mono font-semibold text-center focus:outline-none"></select>
+              <span class="font-mono font-bold text-slate-400">:</span>
+              <select id="f-wfoto-m" class="flex-1 bg-transparent text-sm font-mono font-semibold text-center focus:outline-none"></select>
+              <span class="text-[10px] font-bold text-slate-400 pr-1">WIB</span>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium mb-1">Waktu Ekspertise (Opsional · 24 Jam)</label>
+            <div class="flex items-center gap-1 bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-2 py-1.5">
+              <select id="f-weksp-h" class="flex-1 bg-transparent text-sm font-mono font-semibold text-center focus:outline-none"></select>
+              <span class="font-mono font-bold text-slate-400">:</span>
+              <select id="f-weksp-m" class="flex-1 bg-transparent text-sm font-mono font-semibold text-center focus:outline-none"></select>
+              <span class="text-[10px] font-bold text-slate-400 pr-1">WIB</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
+          <button type="button" onclick="closeModal('modal-trx')" class="px-4 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-full">Batal</button>
+          <button type="submit" class="px-5 py-2 text-xs font-semibold text-white bg-[#15803D] hover:bg-[#166534] rounded-full">Simpan Pemeriksaan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================== MODAL: INPUT EKSPERTISE ===================== -->
+  <div id="modal-eksp" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-md p-6 space-y-4 shadow-xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold">Input Waktu Ekspertise</h3>
+        <button onclick="closeModal('modal-eksp')" class="text-slate-400">&times;</button>
+      </div>
+      <div id="eksp-info" class="bg-[#F4F6FA] dark:bg-slate-800 rounded-2xl p-3.5 text-xs space-y-1"></div>
+      <input type="hidden" id="eksp-trx-id" />
+      <div>
+        <label class="block text-xs font-semibold mb-1.5">Waktu Hasil Ekspertise (Format 24 Jam · WIB)</label>
+        <div class="flex items-center gap-2 bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-3 py-2">
+          <select id="eksp-time-h" class="flex-1 bg-transparent text-base font-mono font-bold text-center focus:outline-none"></select>
+          <span class="font-mono font-bold text-slate-400">:</span>
+          <select id="eksp-time-m" class="flex-1 bg-transparent text-base font-mono font-bold text-center focus:outline-none"></select>
+          <span class="text-xs font-bold text-slate-500 pr-1">WIB</span>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button onclick="closeModal('modal-eksp')" class="px-4 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-full">Batal</button>
+        <button onclick="submitQuickEkspertise()" class="px-5 py-2 text-xs font-semibold text-white bg-[#15803D] rounded-full">Simpan Ekspertise</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== MODAL: UBAH PASSWORD (MANDIRI / ADMIN RESET) ===================== -->
+  <div id="modal-password" class="hidden fixed inset-0 z-[70] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-md p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 id="pwd-modal-title" class="text-base font-bold text-slate-900 dark:text-white">Ubah Password Petugas</h3>
+          <p id="pwd-modal-sub" class="text-xs text-slate-500 dark:text-slate-400">Password disimpan tanpa hash agar mudah dipantau Admin Unit Radiologi.</p>
+        </div>
+        <button onclick="closeModal('modal-password')" class="text-slate-400 hover:text-slate-700 text-lg">&times;</button>
+      </div>
+      <form id="form-password" class="space-y-3.5">
+        <input type="hidden" id="pwd-mode" value="self" />
+        <div>
+          <label class="block text-xs font-semibold mb-1">Username Petugas *</label>
+          <input id="pwd-username" type="text" required placeholder="Contoh: rad1" class="w-full px-3.5 py-2.5 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" />
+        </div>
+        <div id="pwd-old-wrap">
+          <label class="block text-xs font-semibold mb-1">Password Lama *</label>
+          <input id="pwd-old" type="text" placeholder="Masukkan password lama..." class="w-full px-3.5 py-2.5 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold mb-1">Password Baru (min. 4 karakter) *</label>
+          <input id="pwd-new" type="text" required minlength="4" placeholder="Masukkan password baru..." class="w-full px-3.5 py-2.5 text-sm bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl" />
+        </div>
+        <div id="pwd-error" class="hidden text-xs text-rose-600 bg-rose-50 dark:bg-rose-950/40 rounded-xl px-3 py-2"></div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('modal-password')" class="px-4 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-full">Batal</button>
+          <button type="submit" class="px-5 py-2 text-xs font-semibold text-white bg-[#15803D] hover:bg-[#166534] rounded-full">Simpan Password Baru</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===================== MODAL: PANDUAN SISTEM (DARI HALAMAN LOGIN) ===================== -->
+  <div id="modal-sys-guide" class="hidden fixed inset-0 z-[70] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-lg p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900 dark:text-white">Panduan Sistem Unit Radiologi RSUD Rengasdengklok</h3>
+        <button onclick="closeModal('modal-sys-guide')" class="text-slate-400 text-lg">&times;</button>
+      </div>
+      <ol class="list-decimal list-inside text-xs text-slate-600 dark:text-slate-300 space-y-2 leading-relaxed">
+        <li>Masuk menggunakan <b>Username</b> dan <b>Password</b> yang diberikan Kepala Unit Radiologi.</li>
+        <li>Setiap menu di dalam aplikasi dilengkapi <b>Panduan Pengisian</b> langkah demi langkah yang bisa dibuka kapan saja lewat ikon <b>?</b>.</li>
+        <li>Jika lupa password, hubungi Admin Unit Radiologi (Admin dapat melihat &amp; mereset password langsung di menu Hak Akses &amp; User atau sheet <code>USERS_PETUGAS</code>).</li>
+        <li>Akun bawaan setelah setup awal: <code>admin / 123456</code>, <code>rad1 / 111111</code>, <code>manajemen / 654321</code>.</li>
+      </ol>
+      <div class="flex justify-end">
+        <button onclick="closeModal('modal-sys-guide')" class="px-5 py-2 text-xs font-semibold text-white bg-[#15803D] rounded-full">Mengerti</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* ================= GLOBAL STATE ================= */
+    var APP = {
+      token: localStorage.getItem('RAD_RSUD_TOKEN') || '',
+      user: null,
+      permissions: {},
+      master: { pemeriksaan: [], dokterList: [], radiograferList: [], modalitasList: [], dpjp: [], radiografer: [], asalPasien: [], jaminan: [], modalitas: [], ukuranFilm: [], alasanReject: [] },
+      targets: { thoraxMaxMinutes: 180, thoraxTargetPercent: 80, rejectMaxPercent: 2 },
+      transactions: [],
+      analytics: null,
+      usersData: { users: [], rolePermissions: {} },
+      reportLogs: [],
+      activePage: 'dashboard',
+      trxSubTab: 'log',
+      trxSearch: '',
+      masterTab: 'dokter',
+      masterSearch: '',
+      recapTab: 'sif',
+      showPasswords: false,
+      openGuides: {},
+      charts: {},
+      filter: {
+        periodeTipe: 'Tahunan',
+        tahun: new Date().getFullYear(),
+        periodeBulan: new Date().toISOString().slice(0, 7),
+        triwulan: 'Q' + Math.ceil((new Date().getMonth() + 1) / 3),
+        startDate: new Date().toISOString().slice(0, 8) + '01',
+        endDate: new Date().toISOString().slice(0, 10)
+      }
+    };
+
+    var MENU_GUIDES = {
+      dashboard: {
+        title: 'Panduan Dashboard Analitik & Indikator Mutu',
+        summary: 'Pantau 5 grafik bulanan (SIF, Usia, Gender, Jaminan, Asal), 2 tabel Indikator Mutu (Thorax & Reject), serta Tabel Rekapan lengkap.',
+        steps: [
+          'Pilih periode (Bulanan, Triwulan, Tahunan, atau Rentang Kustom) untuk menyaring KPI utama dan tahun grafik 12 bulan.',
+          'Tinjau 5 grafik batang bulanan Januari-Desember: Pasien per SIF, Kategori Usia, Jenis Kelamin, Jaminan, dan Asal Pasien.',
+          'Cek 2 tabel Laporan Indikator Mutu (Thorax >= 80% dan Reject <= 2%) dengan indikator warna Biru (TERCAPAI) dan Merah (EVALUASI).',
+          'Gunakan tab Tabel Rekapan Bulanan di bagian bawah untuk menyalin seluruh angka mentah bulanan.'
+        ],
+        tips: 'Semua grafik & tabel otomatis dihitung real-time dari sheet TRX_PEMERIKSAAN.'
+      },
+      transaksi: {
+        title: 'Panduan Pengisian Data & Log Pemeriksaan',
+        summary: 'Catat pemeriksaan harian, input waktu ekspertise 2-tahap, dan pantau film reject.',
+        steps: [
+          'Klik "+ Input Pemeriksaan" di pojok kanan atas untuk mencatat pasien baru.',
+          'Dokter DPJP, Radiografer, 146 Pemeriksaan, dan Modalitas otomatis ditarik dari menu Master Data.',
+          'Saat ekspertise dokter terbit, buka sub-tab "Antrean Ekspertise" lalu klik "Input Ekspertise" (mendukung SIF 3 lintas tengah malam).'
+        ],
+        tips: 'Gunakan kotak pencarian atas untuk mencari cepat No. RM atau Nama Pasien.'
+      },
+      laporan: {
+        title: 'Panduan Generator Laporan PDF & PowerPoint',
+        summary: 'Unduh laporan formal berkop RSUD Rengasdengklok (PDF) dan presentasi 8 slide (PPTX).',
+        steps: [
+          'Pilih tipe periode dan rentang waktu laporan.',
+          'Tinjau narasi analisis otomatis lalu klik Unduh PDF atau Unduh PPTX 8 Slide.'
+        ],
+        tips: 'Laporan hanya memuat data agregat statistik tanpa nama/No. RM pasien (patuh UU PDP).'
+      },
+      master: {
+        title: 'Panduan Master Data (Dokter, Radiografer, Pemeriksaan & Modalitas)',
+        summary: 'Kelola langsung daftar Dokter DPJP, Radiografer, 146 Pemeriksaan, Modalitas, Target Mutu, dan Tabel Rekapan Master.',
+        steps: [
+          'Pilih sub-tab: Dokter DPJP, Radiografer, Pemeriksaan, Modalitas, atau Target Mutu & Rekap.',
+          'Gunakan formulir tambah cepat atau tombol Edit / Hapus pada setiap baris tabel.',
+          'Setiap perubahan langsung muncul otomatis di formulir Input Pemeriksaan.'
+        ],
+        tips: 'Tersimpan rapi pada sheet MASTER_DOKTER, MASTER_RADIOGRAFER, MASTER_MODALITAS, dan MASTER_REFERENSI.'
+      },
+      akses: {
+        title: 'Panduan Hak Akses Role, Akun Petugas & Ubah Password',
+        summary: 'Atur izin fitur tiap role lewat centang langsung, lihat password petugas (tanpa hash), dan reset password bila lupa.',
+        steps: [
+          'Centang atau hapus centang fitur untuk role ADMIN, RADIOGRAFER, dan MANAJEMEN lalu klik Simpan Hak Akses.',
+          'Di tabel Akun Petugas, klik "Tampilkan Password" untuk melihat password asli, atau klik "Ubah Password" bila petugas lupa.'
+        ],
+        tips: 'Password disimpan plain-text di kolom Password sheet USERS_PETUGAS.'
+      }
+    };
+
+    /* ================= INIT & THEME ================= */
+    (function initTheme() {
+      if (localStorage.getItem('RAD_RSUD_DARK') === '1') {
+        document.documentElement.classList.add('dark');
+      }
+    })();
+
+    function toggleDarkMode() {
+      var dark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem('RAD_RSUD_DARK', dark ? '1' : '0');
+      syncDarkSwitch();
+    }
+
+    function syncDarkSwitch() {
+      var track = document.getElementById('dark-switch-track');
+      if (!track) return;
+      var dark = document.documentElement.classList.contains('dark');
+      track.className = 'w-10 h-5 rounded-full p-0.5 flex items-center transition-colors ' + (dark ? 'bg-emerald-500 justify-end' : 'bg-slate-900 justify-start');
+    }
+
+    function toast(msg, type) {
+      var wrap = document.getElementById('toast-container');
+      var el = document.createElement('div');
+      var bg = type === 'error' ? 'bg-rose-600' : type === 'info' ? 'bg-indigo-600' : 'bg-slate-900 dark:bg-emerald-600';
+      el.className = 'px-4 py-3 rounded-2xl text-xs font-semibold text-white shadow-lg ' + bg;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(function() { el.remove(); }, 3500);
+    }
+
+    function setLoading(show, text) {
+      document.getElementById('loading-text').textContent = text || 'Memproses data...';
+      document.getElementById('loading-overlay').classList.toggle('hidden', !show);
+    }
+
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); if (typeof closeIndoCal === 'function') closeIndoCal(); }
+    function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function fmtPct(v) { return Number(v || 0).toFixed(2).replace('.', ',') + '%'; }
+
+    function toggleLoginPassword() {
+      var inp = document.getElementById('login-pin');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    }
+
+    function openSystemGuideModal() {
+      document.getElementById('modal-sys-guide').classList.remove('hidden');
+    }
+
+    function openChangePasswordModal(fromLogin, targetUsername) {
+      var mode = targetUsername ? 'admin' : 'self';
+      document.getElementById('pwd-mode').value = mode;
+      document.getElementById('pwd-error').classList.add('hidden');
+      document.getElementById('pwd-old').value = '';
+      document.getElementById('pwd-new').value = '';
+      var uInput = document.getElementById('pwd-username');
+      if (mode === 'admin') {
+        document.getElementById('pwd-modal-title').textContent = 'Reset / Ubah Password: ' + targetUsername;
+        document.getElementById('pwd-modal-sub').textContent = 'Admin dapat langsung menetapkan password baru (tanpa hash) jika petugas lupa.';
+        uInput.value = targetUsername;
+        uInput.readOnly = true;
+        document.getElementById('pwd-old-wrap').classList.add('hidden');
+      } else {
+        document.getElementById('pwd-modal-title').textContent = 'Ubah Password Akun';
+        document.getElementById('pwd-modal-sub').textContent = 'Masukkan username, password lama, dan password baru Anda.';
+        uInput.value = (!fromLogin && APP.user) ? APP.user.username : '';
+        uInput.readOnly = Boolean(!fromLogin && APP.user);
+        document.getElementById('pwd-old-wrap').classList.remove('hidden');
+      }
+      document.getElementById('modal-password').classList.remove('hidden');
+    }
+
+    document.getElementById('form-password').addEventListener('submit', function(e) {
+      e.preventDefault();
+      var mode = document.getElementById('pwd-mode').value;
+      var uname = document.getElementById('pwd-username').value.trim();
+      var oldP = document.getElementById('pwd-old').value.trim();
+      var newP = document.getElementById('pwd-new').value.trim();
+      var errEl = document.getElementById('pwd-error');
+      errEl.classList.add('hidden');
+
+      setLoading(true, 'Menyimpan password baru...');
+      if (mode === 'admin') {
+        google.script.run
+          .withSuccessHandler(function(res) {
+            setLoading(false);
+            APP.usersData = res.data;
+            closeModal('modal-password');
+            toast('Password untuk ' + uname + ' berhasil diperbarui.');
+            if (APP.activePage === 'akses') renderAccessPage();
+          })
+          .withFailureHandler(function(err) {
+            setLoading(false);
+            errEl.textContent = err.message;
+            errEl.classList.remove('hidden');
+          })
+          .adminResetPassword(APP.token, uname, newP);
+      } else {
+        google.script.run
+          .withSuccessHandler(function(res) {
+            setLoading(false);
+            if (!res.success) {
+              errEl.textContent = res.message;
+              errEl.classList.remove('hidden');
+              return;
+            }
+            closeModal('modal-password');
+            toast(res.message);
+          })
+          .withFailureHandler(function(err) {
+            setLoading(false);
+            errEl.textContent = err.message;
+            errEl.classList.remove('hidden');
+          })
+          .changeOwnPassword(uname, oldP, newP);
+      }
+    });
+
+    /* ================= LOGIN & BOOTSTRAP ================= */
+    document.getElementById('login-form').addEventListener('submit', function(e) {
+      e.preventDefault();
+      var uname = document.getElementById('login-username').value.trim();
+      var pass = document.getElementById('login-pin').value.trim();
+      var errBox = document.getElementById('login-error');
+      errBox.classList.add('hidden');
+      setLoading(true, 'Memverifikasi akun petugas...');
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (!res.success) {
+            setLoading(false);
+            errBox.textContent = res.message || 'Login gagal.';
+            errBox.classList.remove('hidden');
+            return;
+          }
+          APP.token = res.token;
+          localStorage.setItem('RAD_RSUD_TOKEN', res.token);
+          bootstrapApp();
+        })
+        .withFailureHandler(function(err) {
+          setLoading(false);
+          errBox.textContent = err.message;
+          errBox.classList.remove('hidden');
+        })
+        .loginUser(uname, pass);
+    });
+
+    function bootstrapApp() {
+      setLoading(true, 'Memuat data Unit Radiologi...');
+      google.script.run
+        .withSuccessHandler(function(data) {
+          APP.user = data.user;
+          APP.permissions = data.permissions || {};
+          APP.master = data.master || APP.master;
+          APP.targets = data.targets || APP.targets;
+          APP.transactions = data.transactions || [];
+          document.getElementById('login-view').classList.add('hidden');
+          document.getElementById('app-shell').classList.remove('hidden');
+          syncDarkSwitch();
+          renderShellChrome();
+          navigateTo(can('dashboard') ? 'dashboard' : 'transaksi');
+          setLoading(false);
+        })
+        .withFailureHandler(function() {
+          setLoading(false);
+          localStorage.removeItem('RAD_RSUD_TOKEN');
+          APP.token = '';
+          document.getElementById('login-view').classList.remove('hidden');
+          document.getElementById('app-shell').classList.add('hidden');
+        })
+        .getInitialAppData(APP.token);
+    }
+
+    if (APP.token) { bootstrapApp(); }
+
+    function handleLogout() {
+      google.script.run.logoutUser(APP.token);
+      localStorage.removeItem('RAD_RSUD_TOKEN');
+      APP.token = '';
+      document.getElementById('app-shell').classList.add('hidden');
+      document.getElementById('login-view').classList.remove('hidden');
+    }
+
+    function can(feat) { return Boolean(APP.permissions && APP.permissions[feat]); }
+
+    /* ================= SHELL CHROME & NAVIGATION ================= */
+    function renderShellChrome() {
+      var name = APP.user ? APP.user.namaLengkap : 'Petugas';
+      var initials = name.split(' ').slice(0, 2).map(function(w) { return w[0] || ''; }).join('').toUpperCase();
+      document.getElementById('topbar-avatar').textContent = initials || 'RS';
+      document.getElementById('topbar-user-name').textContent = name;
+      document.getElementById('topbar-user-role').textContent = APP.user ? APP.user.role : '';
+      document.getElementById('btn-top-input').classList.toggle('hidden', !can('input_pemeriksaan'));
+
+      var waitCount = APP.transactions.filter(function(t) { return t.statusWaktuTunggu === 'Menunggu Ekspertise'; }).length;
+      var badge = document.getElementById('badge-ekspertise-bell');
+      badge.textContent = waitCount;
+      badge.classList.toggle('hidden', waitCount === 0);
+
+      var navIcons = {
+        dashboard: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>',
+        transaksi: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h6"/></svg>',
+        laporan: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+        master: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>',
+        akses: '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>'
+      };
+
+      var primaryItems = [
+        { id: 'dashboard', label: 'Dashboard', icon: navIcons.dashboard, show: can('dashboard') },
+        { id: 'transaksi', label: 'Data & Log', icon: navIcons.transaksi, show: can('input_pemeriksaan') || can('edit_pemeriksaan') || can('update_ekspertise') || can('dashboard') }
+      ];
+      var otherItems = [
+        { id: 'laporan', label: 'Laporan PDF/PPT', icon: navIcons.laporan, show: can('generate_laporan') },
+        { id: 'master', label: 'Master Data', icon: navIcons.master, show: can('master_data') },
+        { id: 'akses', label: 'Hak Akses & User', icon: navIcons.akses, show: can('manajemen_user_role') }
+      ];
+
+      function buildBtn(it) {
+        var active = APP.activePage === it.id;
+        return '<button onclick="navigateTo(\'' + it.id + '\')" class="w-full flex items-center gap-3 px-4 py-2.5 rounded-full text-xs transition-colors text-left ' +
+          (active ? 'bg-[#DCD6F7] dark:bg-indigo-500/25 text-slate-900 dark:text-white font-semibold' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800') +
+          '"><span class="w-5 h-5 inline-flex items-center justify-center shrink-0">' + it.icon + '</span><span class="truncate">' + it.label + '</span></button>';
+      }
+
+      document.getElementById('sidebar-primary').innerHTML = primaryItems.filter(function(x) { return x.show; }).map(buildBtn).join('');
+      document.getElementById('sidebar-other').innerHTML = otherItems.filter(function(x) { return x.show; }).map(buildBtn).join('');
+
+      var allMob = primaryItems.concat(otherItems).filter(function(x) { return x.show; }).slice(0, 5);
+      document.getElementById('mobile-nav').innerHTML = allMob.map(function(it) {
+        var active = APP.activePage === it.id;
+        return '<button onclick="navigateTo(\'' + it.id + '\')" class="flex flex-col items-center justify-center gap-0.5 text-[10px] ' +
+          (active ? 'text-emerald-700 dark:text-emerald-400 font-bold' : 'text-slate-500') +
+          '"><span class="w-5 h-5 inline-flex items-center justify-center">' + it.icon + '</span><span>' + it.label.split(' ')[0] + '</span></button>';
+      }).join('');
+    }
+
+    function renderGuideBanner() {
+      var g = MENU_GUIDES[APP.activePage];
+      var el = document.getElementById('menu-guide-banner');
+      if (!g) { el.innerHTML = ''; return; }
+      var open = Boolean(APP.openGuides[APP.activePage]);
+      el.innerHTML =
+        '<button onclick="toggleCurrentGuide()" class="w-full px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 text-left">' +
+          '<div class="flex items-center gap-3 min-w-0">' +
+            '<div class="w-8 h-8 rounded-full bg-[#DCD6F7] dark:bg-indigo-500/25 flex items-center justify-center text-xs shrink-0">&#128214;</div>' +
+            '<div class="min-w-0"><div class="text-xs font-bold text-slate-900 dark:text-white truncate">' + esc(g.title) + '</div>' +
+            '<div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">' + esc(g.summary) + '</div></div>' +
+          '</div>' +
+          '<span class="text-[11px] font-semibold text-indigo-600 dark:text-indigo-300 whitespace-nowrap">' + (open ? 'Sembunyikan &#9650;' : 'Buka Panduan &#9660;') + '</span>' +
+        '</button>' +
+        (open ? '<div class="px-5 pb-4 pt-2 border-t border-slate-100 dark:border-slate-800"><ol class="list-decimal list-inside space-y-1.5 text-xs text-slate-700 dark:text-slate-300">' +
+          g.steps.map(function(s) { return '<li>' + esc(s) + '</li>'; }).join('') +
+        '</ol><div class="mt-3 px-3.5 py-2 rounded-2xl bg-[#F4F6FA] dark:bg-slate-800 text-[11px] text-slate-600 dark:text-slate-300"><b>Tips:</b> ' + esc(g.tips) + '</div></div>' : '');
+    }
+
+    function toggleCurrentGuide(forceScroll) {
+      APP.openGuides[APP.activePage] = !APP.openGuides[APP.activePage];
+      renderGuideBanner();
+      if (forceScroll) window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function navigateTo(page) {
+      APP.activePage = page;
+      renderShellChrome();
+      renderGuideBanner();
+      if (page === 'dashboard') loadDashboard();
+      else if (page === 'transaksi') renderTransactionsPage();
+      else if (page === 'laporan') loadReportsPage();
+      else if (page === 'master') renderMasterPage();
+      else if (page === 'akses') loadAccessPage();
+    }
+
+    function handleGlobalSearch(e) {
+      e.preventDefault();
+      APP.trxSearch = document.getElementById('global-search-input').value.trim();
+      APP.trxSubTab = 'log';
+      navigateTo('transaksi');
+    }
+
+    function jumpToEkspertiseQueue() {
+      APP.trxSubTab = 'antrean';
+      navigateTo('transaksi');
+    }
+
+    /* ================= 1. DASHBOARD (5 MONTHLY CHARTS + 2 INDIKATOR MUTU TABLES + RECAP TABLES) ================= */
+    function loadDashboard() {
+      setLoading(true, 'Menghitung analitik 12 bulan & indikator mutu...');
+      google.script.run
+        .withSuccessHandler(function(res) {
+          setLoading(false);
+          APP.analytics = res;
+          renderDashboardView();
+        })
+        .withFailureHandler(function(err) {
+          setLoading(false);
+          toast(err.message, 'error');
+        })
+        .getAnalyticsData(APP.token, APP.filter);
+    }
+
+    function updateFilterAndReload() {
+      APP.filter.periodeTipe = document.getElementById('flt-tipe').value;
+      var yr = document.getElementById('flt-tahun'); if (yr) APP.filter.tahun = Number(yr.value);
+      var mo = document.getElementById('flt-bulan'); if (mo) APP.filter.periodeBulan = mo.value;
+      var q = document.getElementById('flt-q'); if (q) APP.filter.triwulan = q.value;
+      var sd = document.getElementById('flt-start'); if (sd) { var isoS = parseDmyToIso(sd.value); if (isoS) APP.filter.startDate = isoS; }
+      var ed = document.getElementById('flt-end'); if (ed) { var isoE = parseDmyToIso(ed.value); if (isoE) APP.filter.endDate = isoE; }
+      if (APP.activePage === 'dashboard') loadDashboard();
+      else if (APP.activePage === 'laporan') loadReportsPage();
+    }
+
+    /* ================= FORMAT TANGGAL dd/mm/yyyy & JAM 24-JAM INDONESIA ================= */
+    function fmtDmy(iso) {
+      if (!iso) return '-';
+      var s = String(iso).trim();
+      if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) return s;
+      var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+      return m ? (m[3] + '/' + m[2] + '/' + m[1]) : s;
+    }
+
+    function parseDmyToIso(dmy) {
+      var s = String(dmy || '').trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      var m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if (!m) return '';
+      var dd = Number(m[1]), mm = Number(m[2]), yy = Number(m[3]);
+      if (mm < 1 || mm > 12 || dd < 1 || dd > 31 || yy < 1900 || yy > 2100) return '';
+      return yy + '-' + ('0' + mm).slice(-2) + '-' + ('0' + dd).slice(-2);
+    }
+
+    function fmtIndoDateTime(raw) {
+      if (!raw) return '-';
+      var s = String(raw).trim();
+      if (/^\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}/.test(s)) return s.indexOf('WIB') !== -1 ? s : s.slice(0, 16) + ' WIB';
+      var m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/);
+      if (m) return m[3] + '/' + m[2] + '/' + m[1] + ' ' + m[4] + ':' + m[5] + ' WIB';
+      var dt = new Date(s);
+      if (!isNaN(dt.getTime())) {
+        return ('0' + dt.getDate()).slice(-2) + '/' + ('0' + (dt.getMonth() + 1)).slice(-2) + '/' + dt.getFullYear() + ' ' +
+               ('0' + dt.getHours()).slice(-2) + ':' + ('0' + dt.getMinutes()).slice(-2) + ' WIB';
+      }
+      return s;
+    }
+
+    function maskDmyEl(el) {
+      var d = el.value.replace(/\D/g, '').slice(0, 8);
+      if (d.length <= 2) el.value = d;
+      else if (d.length <= 4) el.value = d.slice(0, 2) + '/' + d.slice(2);
+      else el.value = d.slice(0, 2) + '/' + d.slice(2, 4) + '/' + d.slice(4);
+    }
+
+    /* ================= KALENDER POPOVER INDONESIA (BERFUNGSI DI SEMUA IFRAME) ================= */
+    var INDO_CAL_MONTHS = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+    var INDO_CAL_DAYS = ['Sen','Sel','Rab','Kam','Jum','Sab','Min'];
+    var INDO_CAL_STATE = { targetId: null, triggerFilter: false, year: new Date().getFullYear(), month: new Date().getMonth() };
+
+    function ensureIndoCalEl() {
+      var el = document.getElementById('indo-cal-popover');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'indo-cal-popover';
+        el.className = 'hidden fixed z-[95] w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-3 select-none';
+        el.addEventListener('mousedown', function(ev) { ev.stopPropagation(); });
+        el.addEventListener('click', function(ev) { ev.stopPropagation(); });
+        document.body.appendChild(el);
+        document.addEventListener('mousedown', function(ev) {
+          var pop = document.getElementById('indo-cal-popover');
+          if (!pop || pop.classList.contains('hidden')) return;
+          var tgt = INDO_CAL_STATE.targetId ? document.getElementById(INDO_CAL_STATE.targetId) : null;
+          if (pop.contains(ev.target) || (tgt && tgt.parentNode && tgt.parentNode.contains(ev.target))) return;
+          closeIndoCal();
+        });
+        document.addEventListener('keydown', function(ev) {
+          if (ev.key === 'Escape') closeIndoCal();
+        });
+      }
+      return el;
+    }
+
+    function closeIndoCal() {
+      var el = document.getElementById('indo-cal-popover');
+      if (el) el.classList.add('hidden');
+      INDO_CAL_STATE.targetId = null;
+    }
+
+    function openIndoCal(textId, triggerFilter, ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      var txt = document.getElementById(textId);
+      if (!txt) return;
+      var iso = parseDmyToIso(txt.value);
+      var dt = iso ? new Date(iso + 'T00:00:00') : new Date();
+      if (isNaN(dt.getTime())) dt = new Date();
+      INDO_CAL_STATE.targetId = textId;
+      INDO_CAL_STATE.triggerFilter = Boolean(triggerFilter);
+      INDO_CAL_STATE.year = dt.getFullYear();
+      INDO_CAL_STATE.month = dt.getMonth();
+
+      var pop = ensureIndoCalEl();
+      renderIndoCalPopover();
+      pop.classList.remove('hidden');
+
+      var rect = txt.getBoundingClientRect();
+      var popW = 288, popH = 320;
+      var left = Math.min(window.innerWidth - popW - 12, Math.max(12, rect.left));
+      var top = rect.bottom + 6;
+      if (top + popH > window.innerHeight - 10) {
+        top = Math.max(10, rect.top - popH - 6);
+      }
+      pop.style.left = left + 'px';
+      pop.style.top = top + 'px';
+    }
+
+    function shiftIndoCalMonth(delta) {
+      var m = INDO_CAL_STATE.month + delta;
+      var y = INDO_CAL_STATE.year;
+      if (m < 0) { m = 11; y -= 1; }
+      else if (m > 11) { m = 0; y += 1; }
+      INDO_CAL_STATE.month = m;
+      INDO_CAL_STATE.year = y;
+      renderIndoCalPopover();
+    }
+
+    function setIndoCalMonthYear() {
+      var mEl = document.getElementById('indo-cal-m');
+      var yEl = document.getElementById('indo-cal-y');
+      if (mEl) INDO_CAL_STATE.month = parseInt(mEl.value, 10) || 0;
+      if (yEl) INDO_CAL_STATE.year = parseInt(yEl.value, 10) || new Date().getFullYear();
+      renderIndoCalPopover();
+    }
+
+    function pickIndoCalDate(y, m, d) {
+      var iso = y + '-' + ('0' + (m + 1)).slice(-2) + '-' + ('0' + d).slice(-2);
+      var txt = INDO_CAL_STATE.targetId ? document.getElementById(INDO_CAL_STATE.targetId) : null;
+      var shouldReload = INDO_CAL_STATE.triggerFilter;
+      if (txt) {
+        txt.value = fmtDmy(iso);
+      }
+      closeIndoCal();
+      if (shouldReload) updateFilterAndReload();
+    }
+
+    function pickIndoCalToday() {
+      var n = new Date();
+      pickIndoCalDate(n.getFullYear(), n.getMonth(), n.getDate());
+    }
+
+    function renderIndoCalPopover() {
+      var pop = ensureIndoCalEl();
+      var y = INDO_CAL_STATE.year, m = INDO_CAL_STATE.month;
+      var txt = INDO_CAL_STATE.targetId ? document.getElementById(INDO_CAL_STATE.targetId) : null;
+      var selectedIso = txt ? parseDmyToIso(txt.value) : '';
+      var now = new Date();
+      var todayIso = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2);
+
+      var firstDay = (new Date(y, m, 1).getDay() + 6) % 7; // 0=Sen..6=Min
+      var daysInMonth = new Date(y, m + 1, 0).getDate();
+
+      var mOpts = INDO_CAL_MONTHS.map(function(nm, idx) {
+        return '<option value="' + idx + '"' + (idx === m ? ' selected' : '') + '>' + nm + '</option>';
+      }).join('');
+      var yOpts = '';
+      for (var yr = 2035; yr >= 1920; yr--) {
+        yOpts += '<option value="' + yr + '"' + (yr === y ? ' selected' : '') + '>' + yr + '</option>';
+      }
+
+      var cells = '';
+      for (var e = 0; e < firstDay; e++) cells += '<div></div>';
+      for (var d = 1; d <= daysInMonth; d++) {
+        var iso = y + '-' + ('0' + (m + 1)).slice(-2) + '-' + ('0' + d).slice(-2);
+        var isSel = iso === selectedIso;
+        var isTod = iso === todayIso;
+        var cls = isSel
+          ? 'bg-[#15803D] text-white font-bold shadow-sm'
+          : (isTod ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold border border-emerald-400'
+                   : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800');
+        cells += '<button type="button" onclick="pickIndoCalDate(' + y + ',' + m + ',' + d + ')" class="h-8 rounded-lg text-xs font-mono transition-colors ' + cls + '">' + d + '</button>';
+      }
+
+      pop.innerHTML =
+        '<div class="flex items-center justify-between gap-1.5 mb-2.5">' +
+          '<button type="button" onclick="shiftIndoCalMonth(-1)" title="Bulan Sebelumnya" class="w-7 h-7 rounded-lg bg-[#F4F6FA] dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold flex items-center justify-center shrink-0">&lsaquo;</button>' +
+          '<div class="flex items-center gap-1 flex-1 min-w-0">' +
+            '<select id="indo-cal-m" onchange="setIndoCalMonthYear()" class="flex-1 min-w-0 px-2 py-1 text-xs font-semibold bg-[#F4F6FA] dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg">' + mOpts + '</select>' +
+            '<select id="indo-cal-y" onchange="setIndoCalMonthYear()" class="w-[70px] px-1.5 py-1 text-xs font-mono font-semibold bg-[#F4F6FA] dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg">' + yOpts + '</select>' +
+          '</div>' +
+          '<button type="button" onclick="shiftIndoCalMonth(1)" title="Bulan Berikutnya" class="w-7 h-7 rounded-lg bg-[#F4F6FA] dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold flex items-center justify-center shrink-0">&rsaquo;</button>' +
+        '</div>' +
+        '<div class="grid grid-cols-7 gap-1 text-center mb-1">' +
+          INDO_CAL_DAYS.map(function(dl) { return '<div class="text-[10px] font-bold text-slate-400 py-0.5">' + dl + '</div>'; }).join('') +
+        '</div>' +
+        '<div class="grid grid-cols-7 gap-1 text-center">' + cells + '</div>' +
+        '<div class="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">' +
+          '<button type="button" onclick="pickIndoCalToday()" class="px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 rounded-lg hover:bg-emerald-100">Hari Ini</button>' +
+          '<button type="button" onclick="closeIndoCal()" class="px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 rounded-lg hover:bg-slate-200">Tutup</button>' +
+        '</div>';
+    }
+
+    function initTime24Selects(prefix, allowEmpty) {
+      var hEl = document.getElementById(prefix + '-h');
+      var mEl = document.getElementById(prefix + '-m');
+      if (!hEl || !mEl || hEl.options.length > 0) return;
+      var hOpts = allowEmpty ? '<option value="">--</option>' : '';
+      var mOpts = allowEmpty ? '<option value="">--</option>' : '';
+      for (var h = 0; h < 24; h++) {
+        var hs = ('0' + h).slice(-2);
+        hOpts += '<option value="' + hs + '">' + hs + '</option>';
+      }
+      for (var m = 0; m < 60; m++) {
+        var ms = ('0' + m).slice(-2);
+        mOpts += '<option value="' + ms + '">' + ms + '</option>';
+      }
+      hEl.innerHTML = hOpts;
+      mEl.innerHTML = mOpts;
+    }
+
+    function setTime24(prefix, hhmm) {
+      var hEl = document.getElementById(prefix + '-h');
+      var mEl = document.getElementById(prefix + '-m');
+      if (!hEl || !mEl) return;
+      if (!hhmm || hhmm.indexOf(':') === -1) {
+        hEl.value = '';
+        mEl.value = '';
+        return;
+      }
+      var p = String(hhmm).split(':');
+      hEl.value = ('0' + (parseInt(p[0], 10) || 0)).slice(-2);
+      mEl.value = ('0' + (parseInt(p[1], 10) || 0)).slice(-2);
+    }
+
+    function getTime24(prefix) {
+      var hEl = document.getElementById(prefix + '-h');
+      var mEl = document.getElementById(prefix + '-m');
+      if (!hEl || !mEl || !hEl.value || !mEl.value) return '';
+      return hEl.value + ':' + mEl.value;
+    }
+
+    function buildPeriodControlsHtml() {
+      var f = APP.filter;
+      var cls = 'px-3 py-1.5 text-xs font-semibold bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full';
+      var html = '<select id="flt-tipe" onchange="updateFilterAndReload()" class="' + cls + '">' +
+        ['Bulanan', 'Triwulan', 'Tahunan', 'Kustom'].map(function(v) {
+          return '<option value="' + v + '"' + (f.periodeTipe === v ? ' selected' : '') + '>' + v + '</option>';
+        }).join('') + '</select>';
+      if (f.periodeTipe === 'Bulanan') {
+        html += '<input id="flt-bulan" type="month" value="' + f.periodeBulan + '" onchange="updateFilterAndReload()" class="' + cls + ' font-mono" />';
+      } else if (f.periodeTipe === 'Triwulan') {
+        html += '<select id="flt-q" onchange="updateFilterAndReload()" class="' + cls + '">' +
+          ['Q1', 'Q2', 'Q3', 'Q4'].map(function(q) { return '<option value="' + q + '"' + (f.triwulan === q ? ' selected' : '') + '>' + q + '</option>'; }).join('') +
+          '</select><input id="flt-tahun" type="number" value="' + f.tahun + '" onchange="updateFilterAndReload()" class="w-20 ' + cls + ' font-mono" />';
+      } else if (f.periodeTipe === 'Tahunan') {
+        html += '<input id="flt-tahun" type="number" value="' + f.tahun + '" onchange="updateFilterAndReload()" class="w-24 ' + cls + ' font-mono" />';
+      } else {
+        html += '<span class="relative inline-flex items-center"><input id="flt-start" type="text" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" value="' + fmtDmy(f.startDate) + '" oninput="maskDmyEl(this)" onclick="openIndoCal(\'flt-start\',true,event)" onchange="updateFilterAndReload()" class="w-32 pl-3 pr-7 py-1.5 text-xs font-mono bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full" /><button type="button" onclick="openIndoCal(\'flt-start\',true,event)" title="Buka Kalender" class="absolute right-2 text-slate-500 hover:text-emerald-700"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button></span>' +
+                '<span class="relative inline-flex items-center"><input id="flt-end" type="text" maxlength="10" placeholder="dd/mm/yyyy" autocomplete="off" value="' + fmtDmy(f.endDate) + '" oninput="maskDmyEl(this)" onclick="openIndoCal(\'flt-end\',true,event)" onchange="updateFilterAndReload()" class="w-32 pl-3 pr-7 py-1.5 text-xs font-mono bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full" /><button type="button" onclick="openIndoCal(\'flt-end\',true,event)" title="Buka Kalender" class="absolute right-2 text-slate-500 hover:text-emerald-700"><svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button></span>';
+      }
+      return html;
+    }
+
+    function destroyCharts() {
+      Object.keys(APP.charts).forEach(function(k) {
+        if (APP.charts[k]) { APP.charts[k].destroy(); delete APP.charts[k]; }
+      });
+    }
+
+    function setDailyChartMode(mode) {
+      APP.dailyChartMode = mode;
+      renderDashboardView();
+    }
+
+    function renderDashboardView() {
+      destroyCharts();
+      var a = APP.analytics;
+      if (!a) return;
+      var kpi = a.kpi;
+      var t = a.targets;
+      var mb = a.monthlyBreakdown || [];
+      var dt = a.dailyTrend || [];
+      var ann = a.annualQualitySummary || {};
+      var dMode = APP.dailyChartMode || 'total';
+
+      var dailySum = dt.reduce(function(acc, x) { return acc + (x.total || 0); }, 0);
+      var dailyAvg = dt.length ? Math.round((dailySum / dt.length) * 10) / 10 : 0;
+      var dailyPeak = null;
+      dt.forEach(function(x) { if (x.total > 0 && (!dailyPeak || x.total > dailyPeak.total)) dailyPeak = x; });
+
+      var html = '<div class="space-y-5">';
+
+      // Filter Header
+      html += '<div class="flex flex-wrap items-center justify-between gap-3">' +
+        '<div><h2 class="text-lg font-bold text-slate-900 dark:text-white">Dashboard Analitik &amp; Indikator Mutu (' + a.annualYear + ')</h2>' +
+        '<p class="text-xs text-slate-500 dark:text-slate-400">Menampilkan tren kunjungan harian, grafik &amp; tabel Indikator Mutu bulanan, 5 grafik pasien bulanan, dan tabel rekapan.</p></div>' +
+        '<div class="flex flex-wrap items-center gap-2">' + buildPeriodControlsHtml() + '</div>' +
+      '</div>';
+
+      // 4 Soft-Pastel KPI Cards
+      html += '<div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">' +
+        '<div class="bg-[#DCD6F7] dark:bg-indigo-950/60 rounded-3xl p-5"><div class="text-xs font-medium text-slate-600 dark:text-indigo-200">Total Pemeriksaan</div><div class="text-3xl font-extrabold text-slate-900 dark:text-white mt-2 tabular-nums">' + kpi.totalKunjungan + '</div><div class="text-[11px] text-slate-600 dark:text-indigo-200/80 mt-1">' + APP.master.pemeriksaan.length + ' Master Tindakan Aktif</div></div>' +
+        '<div class="bg-[#D8E6E7] dark:bg-teal-950/60 rounded-3xl p-5"><div class="text-xs font-medium text-slate-600 dark:text-teal-200">Waktu Tunggu Thorax (&le;' + t.thoraxMaxMinutes + ' mnt)</div><div class="text-3xl font-extrabold text-slate-900 dark:text-white mt-2 tabular-nums">' + fmtPct(kpi.capaianThorax) + '</div><div class="text-[11px] font-bold mt-1 ' + (kpi.thoraxStatus === 'TERCAPAI' ? 'text-blue-700 dark:text-sky-300' : 'text-rose-700 dark:text-rose-300') + '">Status: ' + kpi.thoraxStatus + ' (Target &ge;' + t.thoraxTargetPercent + '%)</div></div>' +
+        '<div class="bg-[#E6EEA8] dark:bg-lime-950/60 rounded-3xl p-5"><div class="text-xs font-medium text-slate-700 dark:text-lime-200">Angka Reject Film</div><div class="text-3xl font-extrabold text-slate-900 dark:text-white mt-2 tabular-nums">' + fmtPct(kpi.angkaReject) + '</div><div class="text-[11px] font-bold mt-1 ' + (kpi.rejectStatus === 'TERCAPAI' ? 'text-blue-700 dark:text-sky-300' : 'text-rose-700 dark:text-rose-300') + '">Status: ' + kpi.rejectStatus + ' (Target &le;' + t.rejectMaxPercent + '%)</div></div>' +
+        '<div class="bg-[#D9EDF7] dark:bg-sky-950/60 rounded-3xl p-5"><div class="text-xs font-medium text-slate-600 dark:text-sky-200">Antrean Ekspertise</div><div class="text-3xl font-extrabold text-slate-900 dark:text-white mt-2 tabular-nums">' + kpi.menungguEkspertise + '</div><button onclick="jumpToEkspertiseQueue()" class="text-[11px] font-bold text-indigo-700 dark:text-sky-300 underline mt-1">Buka Antrean &rarr;</button></div>' +
+      '</div>';
+
+      // GRAFIK TREN KUNJUNGAN HARIAN INTERAKTIF (DETEKSI LONJAKAN)
+      html += '<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 space-y-4">' +
+        '<div class="flex flex-wrap items-start justify-between gap-3">' +
+          '<div><h3 class="text-sm font-extrabold text-slate-900 dark:text-white">Tren Kunjungan Pasien Harian (Deteksi Lonjakan)</h3>' +
+          '<p class="text-[11px] text-slate-500 dark:text-slate-400">Visualisasi volume pasien per hari pada periode terpilih (arahkan kursor ke titik/batang untuk detail per SIF).</p></div>' +
+          '<div class="flex flex-wrap items-center gap-2">' +
+            '<div class="flex items-center gap-3 px-3 py-1.5 rounded-2xl bg-[#F4F6FA] dark:bg-slate-800 text-[11px] tabular-nums">' +
+              '<span>Rata-rata: <strong class="text-slate-900 dark:text-white">' + dailyAvg + ' pasien/hari</strong></span>' +
+              (dailyPeak ? '<span class="pl-3 border-l border-slate-300 dark:border-slate-700">Puncak: <strong class="text-emerald-700 dark:text-emerald-400">' + esc(dailyPeak.fullDate) + ' (' + dailyPeak.total + ' pasien)</strong></span>' : '') +
+            '</div>' +
+            '<div class="inline-flex items-center bg-[#F4F6FA] dark:bg-slate-800 p-1 rounded-full border border-slate-200 dark:border-slate-700">' +
+              '<button type="button" onclick="setDailyChartMode(\'total\')" class="px-3 py-1 text-[11px] rounded-full ' + (dMode === 'total' ? 'bg-[#15803D] text-white font-semibold' : 'text-slate-600 dark:text-slate-300') + '">Total Harian</button>' +
+              '<button type="button" onclick="setDailyChartMode(\'shift\')" class="px-3 py-1 text-[11px] rounded-full ' + (dMode === 'shift' ? 'bg-indigo-600 text-white font-semibold' : 'text-slate-600 dark:text-slate-300') + '">Rincian SIF 1–3</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        (dt.length ? '<div class="h-72"><canvas id="chart-daily-trend"></canvas></div>'
+                   : '<div class="h-56 flex items-center justify-center text-xs text-slate-400 bg-[#F8FAFC] dark:bg-slate-800/40 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700">Belum ada kunjungan pemeriksaan pada periode yang dipilih.</div>') +
+      '</div>';
+
+      // 2 LAPORAN INDIKATOR MUTU TABLES + 2 GRAFIK TREN MUTU BULANAN
+      html += '<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 space-y-5">' +
+        '<div>' +
+          '<h3 class="text-sm font-extrabold text-center text-slate-900 dark:text-white mb-2.5 tracking-wide">&sum; LAPORAN INDIKATOR MUTU WAKTU TUNGGU HASIL FOTO THORAX (' + a.annualYear + ')</h3>' +
+          '<div class="overflow-x-auto"><table class="w-full text-[11px] border-collapse border border-slate-300 dark:border-slate-700 tabular-nums">' +
+            '<thead><tr class="bg-slate-100 dark:bg-slate-800 font-bold text-center">' +
+              '<th class="border border-slate-300 dark:border-slate-700 px-2 py-2">NO</th>' +
+              '<th class="border border-slate-300 dark:border-slate-700 px-3 py-2 text-left min-w-[165px]">WAKTU TUNGGU PASIEN THORAX</th>' +
+              mb.map(function(m) { return '<th class="border border-slate-300 dark:border-slate-700 px-2 py-2">' + m.label + '</th>'; }).join('') +
+              '<th class="border border-slate-300 dark:border-slate-700 px-2 py-2 bg-slate-200/70 dark:bg-slate-700">TOTAL</th>' +
+            '</tr></thead><tbody>' +
+              '<tr><td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center">1</td><td class="border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-semibold">Capaian Mutu (%)</td>' +
+                mb.map(function(m) { return '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-mono">' + fmtPct(m.capaianThorax) + '</td>'; }).join('') +
+                '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-mono font-bold">' + fmtPct(ann.capaianThorax) + '</td></tr>' +
+              '<tr><td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center">2</td><td class="border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-semibold">Target Standar Indikator</td>' +
+                mb.map(function() { return '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-mono">' + fmtPct(t.thoraxTargetPercent) + '</td>'; }).join('') +
+                '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-mono font-bold">' + fmtPct(t.thoraxTargetPercent) + '</td></tr>' +
+              '<tr><td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center">3</td><td class="border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-semibold">Status</td>' +
+                mb.map(function(m) {
+                  var ok = m.thoraxStatus === 'TERCAPAI';
+                  return '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-bold text-white ' + (ok ? 'bg-[#1D4ED8]' : 'bg-[#DC2626]') + '">' + m.thoraxStatus + '</td>';
+                }).join('') +
+                '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-bold text-white ' + (ann.thoraxStatus === 'TERCAPAI' ? 'bg-[#1D4ED8]' : 'bg-[#DC2626]') + '">' + ann.thoraxStatus + '</td></tr>' +
+            '</tbody></table></div>' +
+        '</div>' +
+
+        '<div>' +
+          '<h3 class="text-sm font-extrabold text-center text-slate-900 dark:text-white mb-2.5 tracking-wide">&sum; LAPORAN INDIKATOR MUTU ANGKA REJECT (PENGULANGAN) FOTO (' + a.annualYear + ')</h3>' +
+          '<div class="overflow-x-auto"><table class="w-full text-[11px] border-collapse border border-slate-300 dark:border-slate-700 tabular-nums">' +
+            '<thead><tr class="bg-slate-100 dark:bg-slate-800 font-bold text-center">' +
+              '<th class="border border-slate-300 dark:border-slate-700 px-2 py-2">NO</th>' +
+              '<th class="border border-slate-300 dark:border-slate-700 px-3 py-2 text-left min-w-[165px]">PENGULANGAN FOTO</th>' +
+              mb.map(function(m) { return '<th class="border border-slate-300 dark:border-slate-700 px-2 py-2">' + m.label + '</th>'; }).join('') +
+              '<th class="border border-slate-300 dark:border-slate-700 px-2 py-2 bg-slate-200/70 dark:bg-slate-700">TOTAL</th>' +
+            '</tr></thead><tbody>' +
+              '<tr><td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center">1</td><td class="border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-semibold">Angka Reject (%)</td>' +
+                mb.map(function(m) { return '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-mono">' + fmtPct(m.angkaReject) + '</td>'; }).join('') +
+                '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-mono font-bold">' + fmtPct(ann.angkaReject) + '</td></tr>' +
+              '<tr><td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center">2</td><td class="border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-semibold">Target Standar Indikator</td>' +
+                mb.map(function() { return '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-mono">' + fmtPct(t.rejectMaxPercent) + '</td>'; }).join('') +
+                '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-mono font-bold">' + fmtPct(t.rejectMaxPercent) + '</td></tr>' +
+              '<tr><td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center">3</td><td class="border border-slate-300 dark:border-slate-700 px-3 py-1.5 font-semibold">Status</td>' +
+                mb.map(function(m) {
+                  var ok = m.rejectStatus === 'TERCAPAI';
+                  return '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-bold text-white ' + (ok ? 'bg-[#1D4ED8]' : 'bg-[#DC2626]') + '">' + m.rejectStatus + '</td>';
+                }).join('') +
+                '<td class="border border-slate-300 dark:border-slate-700 px-2 py-1.5 text-center font-bold text-white ' + (ann.rejectStatus === 'TERCAPAI' ? 'bg-[#1D4ED8]' : 'bg-[#DC2626]') + '">' + ann.rejectStatus + '</td></tr>' +
+            '</tbody></table></div>' +
+        '</div>' +
+
+        // 2 GRAFIK TREN CAPAIAN MUTU BULANAN
+        '<div class="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 xl:grid-cols-2 gap-5">' +
+          '<div class="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/50 p-4 space-y-2.5">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div><h4 class="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wide">Grafik Tren Capaian Mutu Thorax (' + a.annualYear + ')</h4>' +
+              '<p class="text-[11px] text-slate-500 dark:text-slate-400">Capaian bulanan waktu tunggu foto thorax &le;' + t.thoraxMaxMinutes + ' mnt (Target &ge;' + t.thoraxTargetPercent + '%)</p></div>' +
+              '<span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full text-white ' + (ann.thoraxStatus === 'TERCAPAI' ? 'bg-[#1D4ED8]' : 'bg-[#DC2626]') + '">Tahunan: ' + fmtPct(ann.capaianThorax) + '</span>' +
+            '</div>' +
+            '<div class="h-60"><canvas id="chart-mutu-thorax"></canvas></div>' +
+          '</div>' +
+          '<div class="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-[#F8FAFC] dark:bg-slate-950/50 p-4 space-y-2.5">' +
+            '<div class="flex flex-wrap items-center justify-between gap-2">' +
+              '<div><h4 class="text-xs font-extrabold text-slate-900 dark:text-white uppercase tracking-wide">Grafik Tren Angka Reject Film (' + a.annualYear + ')</h4>' +
+              '<p class="text-[11px] text-slate-500 dark:text-slate-400">Persentase pengulangan / reject film per bulan (Batas Maks &le;' + t.rejectMaxPercent + '%)</p></div>' +
+              '<span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full text-white ' + (ann.rejectStatus === 'TERCAPAI' ? 'bg-[#1D4ED8]' : 'bg-[#DC2626]') + '">Tahunan: ' + fmtPct(ann.angkaReject) + '</span>' +
+            '</div>' +
+            '<div class="h-60"><canvas id="chart-mutu-reject"></canvas></div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+      // 5 MONTHLY GROUPED BAR CHARTS
+      var chartDefs = [
+        { id: 'chart-sif', title: '&sum; PASIEN BERDASARKAN SIF (' + a.annualYear + ')' },
+        { id: 'chart-usia', title: '&sum; PASIEN BERDASARKAN KATEGORI USIA (' + a.annualYear + ')' },
+        { id: 'chart-gender', title: '&sum; PASIEN BERDASARKAN JENIS KELAMIN (' + a.annualYear + ')' },
+        { id: 'chart-jaminan', title: '&sum; PASIEN BERDASARKAN JAMINAN (' + a.annualYear + ')' },
+        { id: 'chart-asal', title: '&sum; PASIEN BERDASARKAN ASAL PASIEN (' + a.annualYear + ')' }
+      ];
+      html += '<div class="grid grid-cols-1 gap-5">';
+      chartDefs.forEach(function(c) {
+        html += '<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5">' +
+          '<h3 class="text-sm font-extrabold text-center text-slate-700 dark:text-slate-100 mb-3">' + c.title + '</h3>' +
+          '<div class="h-72"><canvas id="' + c.id + '"></canvas></div>' +
+        '</div>';
+      });
+      html += '</div>';
+
+      // TABEL REKAPAN BULANAN LENGKAP
+      html += '<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl overflow-hidden">' +
+        '<div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">' +
+          '<div><h3 class="text-sm font-bold text-slate-900 dark:text-white">Tabel Rekapan Bulanan Lengkap (' + a.annualYear + ')</h3>' +
+          '<p class="text-xs text-slate-500 dark:text-slate-400">Angka rekap Januari–Desember beserta total kumulatif tiap kategori.</p></div>' +
+          '<div class="flex flex-wrap gap-1.5">' +
+            [['sif','SIF'],['usia','Kategori Usia'],['gender','Jenis Kelamin'],['jaminan','Jaminan'],['asal','Asal Pasien'],['pemeriksaan','Pemeriksaan Aktif']].map(function(tb) {
+              var act = APP.recapTab === tb[0];
+              return '<button onclick="APP.recapTab=\'' + tb[0] + '\'; renderRecapTable();" class="px-3 py-1.5 text-xs rounded-full ' +
+                (act ? 'bg-[#DCD6F7] dark:bg-indigo-500/25 text-slate-900 dark:text-white font-semibold' : 'bg-[#F4F6FA] dark:bg-slate-800 text-slate-600 dark:text-slate-300') + '">' + tb[1] + '</button>';
+            }).join('') +
+          '</div>' +
+        '</div>' +
+        '<div id="recap-table-wrap" class="overflow-x-auto p-4"></div>' +
+      '</div>';
+
+      html += '</div>';
+      document.getElementById('page-container').innerHTML = html;
+
+      // Render 5 Charts with crisp inline data value plugin
+      var barValuePlugin = {
+        id: 'barValueLabels',
+        afterDatasetsDraw: function(chart) {
+          var ctx = chart.ctx;
+          ctx.save();
+          ctx.font = 'bold 9px Inter, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          chart.data.datasets.forEach(function(ds, di) {
+            var meta = chart.getDatasetMeta(di);
+            if (meta.hidden) return;
+            meta.data.forEach(function(bar, idx) {
+              var val = ds.data[idx];
+              if (val > 0) {
+                ctx.fillStyle = ds.backgroundColor || '#334155';
+                ctx.fillText(String(val), bar.x, bar.y - 2);
+              }
+            });
+          });
+          ctx.restore();
+        }
+      };
+
+      var labels = mb.map(function(m) { return m.label; });
+      function makeGroupedChart(canvasId, datasets) {
+        var el = document.getElementById(canvasId);
+        if (!el) return;
+        APP.charts[canvasId] = new Chart(el, {
+          type: 'bar',
+          data: { labels: labels, datasets: datasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom', labels: { boxWidth: 11, font: { size: 11 } } } },
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { grid: { display: false }, ticks: { font: { size: 10, weight: 'bold' } } } }
+          },
+          plugins: [barValuePlugin]
+        });
+      }
+
+      makeGroupedChart('chart-sif', [
+        { label: 'SIF 1', data: mb.map(function(m) { return m.byShift['SIF 1'] || 0; }), backgroundColor: '#4285F4', borderRadius: 4 },
+        { label: 'SIF 2', data: mb.map(function(m) { return m.byShift['SIF 2'] || 0; }), backgroundColor: '#EA4335', borderRadius: 4 },
+        { label: 'SIF 3', data: mb.map(function(m) { return m.byShift['SIF 3'] || 0; }), backgroundColor: '#FBBC04', borderRadius: 4 }
+      ]);
+
+      makeGroupedChart('chart-usia', [
+        { label: 'Balita', data: mb.map(function(m) { return m.byUsia.Balita || 0; }), backgroundColor: '#4285F4', borderRadius: 4 },
+        { label: 'Anak', data: mb.map(function(m) { return m.byUsia.Anak || 0; }), backgroundColor: '#EA4335', borderRadius: 4 },
+        { label: 'Dewasa', data: mb.map(function(m) { return m.byUsia.Dewasa || 0; }), backgroundColor: '#FBBC04', borderRadius: 4 },
+        { label: 'Lansia', data: mb.map(function(m) { return m.byUsia.Lansia || 0; }), backgroundColor: '#34A853', borderRadius: 4 }
+      ]);
+
+      makeGroupedChart('chart-gender', [
+        { label: 'Laki-laki', data: mb.map(function(m) { return m.byGender['Laki-laki'] || 0; }), backgroundColor: '#4285F4', borderRadius: 4 },
+        { label: 'Perempuan', data: mb.map(function(m) { return m.byGender['Perempuan'] || 0; }), backgroundColor: '#EA4335', borderRadius: 4 }
+      ]);
+
+      var jamKeys = ['BPJS Kesehatan', 'UHC', 'Umum', 'Global Fund', 'Asuransi', 'Perusahaan', 'Kemenkes RI'];
+      var jamColors = ['#4285F4', '#EA4335', '#FBBC04', '#34A853', '#FF6D01', '#46BDC6', '#6366F1'];
+      makeGroupedChart('chart-jaminan', jamKeys.map(function(k, i) {
+        return { label: k, data: mb.map(function(m) { return m.byJaminan[k] || 0; }), backgroundColor: jamColors[i], borderRadius: 3 };
+      }));
+
+      var asalKeys = ['IGD', 'Rawat Inap', 'Rawat Jalan', 'ICU', 'MCU', 'Luar', 'PICU', 'NICU', 'Perina'];
+      var asalColors = ['#4285F4', '#EA4335', '#FBBC04', '#34A853', '#FF6D01', '#46BDC6', '#6366F1', '#E11D48', '#F59E0B'];
+      makeGroupedChart('chart-asal', asalKeys.map(function(k, i) {
+        return { label: k, data: mb.map(function(m) { return m.byAsal[k] || 0; }), backgroundColor: asalColors[i], borderRadius: 3 };
+      }));
+
+      // Render Daily Visits Trend Chart
+      var dailyCanvas = document.getElementById('chart-daily-trend');
+      if (dailyCanvas && dt.length) {
+        if (dMode === 'total') {
+          APP.charts['chart-daily-trend'] = new Chart(dailyCanvas, {
+            type: 'line',
+            data: {
+              labels: dt.map(function(x) { return x.label; }),
+              datasets: [
+                {
+                  label: 'Total Kunjungan Harian',
+                  data: dt.map(function(x) { return x.total; }),
+                  borderColor: '#15803D',
+                  backgroundColor: 'rgba(21, 128, 61, 0.16)',
+                  borderWidth: 2.5,
+                  fill: true,
+                  tension: 0.3,
+                  pointRadius: 3.5,
+                  pointHoverRadius: 6,
+                  pointBackgroundColor: '#15803D'
+                },
+                {
+                  label: 'Rata-rata (' + dailyAvg + '/hari)',
+                  data: dt.map(function() { return dailyAvg; }),
+                  borderColor: '#6366F1',
+                  borderDash: [5, 5],
+                  borderWidth: 1.5,
+                  pointRadius: 0,
+                  fill: false
+                }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: { mode: 'index', intersect: false },
+              plugins: {
+                legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+                tooltip: {
+                  callbacks: {
+                    title: function(items) { var pt = dt[items[0].dataIndex]; return pt ? pt.fullDate : ''; },
+                    afterBody: function(items) {
+                      var pt = dt[items[0].dataIndex];
+                      if (!pt) return '';
+                      return 'SIF 1: ' + pt.sif1 + ' · SIF 2: ' + pt.sif2 + ' · SIF 3: ' + pt.sif3 + '\nThorax: ' + pt.thorax + ' · Reject: ' + pt.reject;
+                    }
+                  }
+                }
+              },
+              scales: {
+                y: { beginAtZero: true, ticks: { precision: 0 } },
+                x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, font: { size: 10 } } }
+              }
+            }
+          });
+        } else {
+          APP.charts['chart-daily-trend'] = new Chart(dailyCanvas, {
+            type: 'bar',
+            data: {
+              labels: dt.map(function(x) { return x.label; }),
+              datasets: [
+                { label: 'SIF 1 (Pagi)', data: dt.map(function(x) { return x.sif1; }), backgroundColor: '#4285F4', stack: 's', maxBarThickness: 24 },
+                { label: 'SIF 2 (Siang)', data: dt.map(function(x) { return x.sif2; }), backgroundColor: '#EA4335', stack: 's', maxBarThickness: 24 },
+                { label: 'SIF 3 (Malam)', data: dt.map(function(x) { return x.sif3; }), backgroundColor: '#FBBC04', stack: 's', borderRadius: 4, maxBarThickness: 24 }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              interaction: { mode: 'index', intersect: false },
+              plugins: {
+                legend: { position: 'bottom', labels: { boxWidth: 11, font: { size: 11 } } },
+                tooltip: {
+                  callbacks: {
+                    title: function(items) { var pt = dt[items[0].dataIndex]; return pt ? pt.fullDate + ' (Total: ' + pt.total + ' pasien)' : ''; }
+                  }
+                }
+              },
+              scales: {
+                y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } },
+                x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, font: { size: 10 } } }
+              }
+            }
+          });
+        }
+      }
+
+      // Render 2 Monthly Quality Trend Charts (Thorax & Reject)
+      var shortLabels = mb.map(function(m) { return m.shortLabel; });
+      var thoraxCanvas = document.getElementById('chart-mutu-thorax');
+      if (thoraxCanvas) {
+        APP.charts['chart-mutu-thorax'] = new Chart(thoraxCanvas, {
+          type: 'line',
+          data: {
+            labels: shortLabels,
+            datasets: [
+              {
+                label: 'Capaian Thorax (%)',
+                data: mb.map(function(m) { return m.capaianThorax; }),
+                borderColor: '#1D4ED8',
+                backgroundColor: 'rgba(29, 78, 216, 0.14)',
+                borderWidth: 2.5,
+                fill: true,
+                tension: 0.3,
+                pointRadius: 4.5,
+                pointHoverRadius: 6.5,
+                pointBackgroundColor: mb.map(function(m) { return m.thoraxStatus === 'TERCAPAI' ? '#1D4ED8' : '#DC2626'; }),
+                pointBorderColor: '#ffffff',
+                pointBorderWidth: 1.5
+              },
+              {
+                label: 'Target Standar (>= ' + t.thoraxTargetPercent + '%)',
+                data: mb.map(function() { return t.thoraxTargetPercent; }),
+                borderColor: '#DC2626',
+                borderDash: [6, 4],
+                borderWidth: 1.8,
+                pointRadius: 0,
+                fill: false
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 10 } } },
+              tooltip: {
+                callbacks: {
+                  title: function(items) { var m = mb[items[0].dataIndex]; return m ? m.label + ' ' + a.annualYear : ''; },
+                  afterBody: function(items) {
+                    var m = mb[items[0].dataIndex];
+                    return m ? 'Sesuai: ' + m.thoraxSesuai + '/' + m.thoraxTotal + ' foto · Status: ' + m.thoraxStatus : '';
+                  }
+                }
+              }
+            },
+            scales: {
+              y: { min: 0, max: 100, ticks: { callback: function(v) { return v + '%'; }, font: { size: 10 } } },
+              x: { grid: { display: false }, ticks: { font: { size: 10, weight: 'bold' } } }
+            }
+          }
+        });
+      }
+
+      var rejectCanvas = document.getElementById('chart-mutu-reject');
+      if (rejectCanvas) {
+        var maxRej = Math.ceil(Math.max(5, t.rejectMaxPercent * 2 + 1, Math.max.apply(null, mb.map(function(m) { return m.angkaReject || 0; })) + 1));
+        APP.charts['chart-mutu-reject'] = new Chart(rejectCanvas, {
+          type: 'bar',
+          data: {
+            labels: shortLabels,
+            datasets: [
+              {
+                type: 'bar',
+                label: 'Angka Reject (%)',
+                data: mb.map(function(m) { return m.angkaReject; }),
+                backgroundColor: mb.map(function(m) { return m.rejectStatus === 'TERCAPAI' ? 'rgba(29, 78, 216, 0.85)' : 'rgba(220, 38, 38, 0.88)'; }),
+                borderRadius: 6,
+                maxBarThickness: 24
+              },
+              {
+                type: 'line',
+                label: 'Batas Maks (<= ' + t.rejectMaxPercent + '%)',
+                data: mb.map(function() { return t.rejectMaxPercent; }),
+                borderColor: '#DC2626',
+                borderDash: [6, 4],
+                borderWidth: 1.8,
+                pointRadius: 0,
+                fill: false
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 10 } } },
+              tooltip: {
+                callbacks: {
+                  title: function(items) { var m = mb[items[0].dataIndex]; return m ? m.label + ' ' + a.annualYear : ''; },
+                  afterBody: function(items) {
+                    var m = mb[items[0].dataIndex];
+                    return m ? 'Reject: ' + m.filmReject + '/' + m.filmTotal + ' lbr · Status: ' + m.rejectStatus : '';
+                  }
+                }
+              }
+            },
+            scales: {
+              y: { min: 0, max: maxRej, ticks: { callback: function(v) { return v + '%'; }, font: { size: 10 } } },
+              x: { grid: { display: false }, ticks: { font: { size: 10, weight: 'bold' } } }
+            }
+          }
+        });
+      }
+
+      renderRecapTable();
+    }
+
+    function renderRecapTable() {
+      var wrap = document.getElementById('recap-table-wrap');
+      if (!wrap || !APP.analytics) return;
+      var mb = APP.analytics.monthlyBreakdown || [];
+      if (APP.recapTab === 'pemeriksaan') {
+        var exams = APP.analytics.allActiveExams || [];
+        wrap.innerHTML = '<table class="w-full text-xs text-left border-collapse"><thead><tr class="bg-[#F4F6FA] dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700"><th class="py-2.5 px-3">No</th><th class="py-2.5 px-3">Jenis Pemeriksaan</th><th class="py-2.5 px-3 text-right">Jumlah</th></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
+          (exams.length ? exams.map(function(e, i) { return '<tr><td class="py-2 px-3 font-mono">' + (i + 1) + '</td><td class="py-2 px-3 font-medium">' + esc(e.nama) + '</td><td class="py-2 px-3 text-right font-mono font-bold">' + e.jumlah + '</td></tr>'; }).join('') : '<tr><td colspan="3" class="py-6 text-center text-slate-400">Belum ada data pada periode ini.</td></tr>') +
+          '</tbody></table>';
+        return;
+      }
+
+      var seriesMap = {
+        sif: { label: 'Shift', keys: ['SIF 1', 'SIF 2', 'SIF 3'], get: function(m, k) { return m.byShift[k] || 0; } },
+        usia: { label: 'Kategori Usia', keys: ['Balita', 'Anak', 'Dewasa', 'Lansia'], get: function(m, k) { return m.byUsia[k] || 0; } },
+        gender: { label: 'Jenis Kelamin', keys: ['Laki-laki', 'Perempuan'], get: function(m, k) { return m.byGender[k] || 0; } },
+        jaminan: { label: 'Jaminan', keys: ['BPJS Kesehatan', 'UHC', 'Umum', 'Global Fund', 'Asuransi', 'Perusahaan', 'Kemenkes RI'], get: function(m, k) { return m.byJaminan[k] || 0; } },
+        asal: { label: 'Asal Pasien', keys: ['IGD', 'Rawat Inap', 'Rawat Jalan', 'ICU', 'MCU', 'Luar', 'PICU', 'NICU', 'Perina'], get: function(m, k) { return m.byAsal[k] || 0; } }
+      };
+      var cfg = seriesMap[APP.recapTab] || seriesMap.sif;
+      var colTotals = mb.map(function() { return 0; });
+      var grandTotal = 0;
+
+      var bodyHtml = cfg.keys.map(function(k) {
+        var rowTot = 0;
+        var cells = mb.map(function(m, idx) {
+          var v = cfg.get(m, k);
+          rowTot += v; colTotals[idx] += v; grandTotal += v;
+          return '<td class="py-2 px-2 text-center font-mono border border-slate-200 dark:border-slate-700">' + v + '</td>';
+        }).join('');
+        return '<tr><td class="py-2 px-3 font-semibold border border-slate-200 dark:border-slate-700 whitespace-nowrap">' + esc(k) + '</td>' + cells +
+          '<td class="py-2 px-2 text-center font-mono font-bold bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700">' + rowTot + '</td></tr>';
+      }).join('');
+
+      bodyHtml += '<tr class="bg-slate-100 dark:bg-slate-800 font-bold"><td class="py-2 px-3 border border-slate-200 dark:border-slate-700">TOTAL</td>' +
+        colTotals.map(function(c) { return '<td class="py-2 px-2 text-center font-mono border border-slate-200 dark:border-slate-700">' + c + '</td>'; }).join('') +
+        '<td class="py-2 px-2 text-center font-mono border border-slate-200 dark:border-slate-700">' + grandTotal + '</td></tr>';
+
+      wrap.innerHTML = '<table class="w-full text-[11px] border-collapse tabular-nums"><thead><tr class="bg-[#F4F6FA] dark:bg-slate-800 font-bold">' +
+        '<th class="py-2 px-3 text-left border border-slate-200 dark:border-slate-700">' + cfg.label + '</th>' +
+        mb.map(function(m) { return '<th class="py-2 px-2 text-center border border-slate-200 dark:border-slate-700">' + m.shortLabel + '</th>'; }).join('') +
+        '<th class="py-2 px-2 text-center border border-slate-200 dark:border-slate-700">TOTAL</th></tr></thead><tbody>' + bodyHtml + '</tbody></table>';
+    }
+
+    /* ================= 2. DATA & LOG PEMERIKSAAN ================= */
+    function renderTransactionsPage() {
+      var waitCnt = APP.transactions.filter(function(t) { return t.statusWaktuTunggu === 'Menunggu Ekspertise'; }).length;
+      var q = APP.trxSearch.toLowerCase();
+      var list = APP.transactions.filter(function(t) {
+        if (APP.trxSubTab === 'antrean' && t.statusWaktuTunggu !== 'Menunggu Ekspertise') return false;
+        if (APP.trxSubTab === 'mutu' && !t.isThorax) return false;
+        if (APP.trxSubTab === 'film' && t.statusFilm === 'Tanpa Film (Digital)') return false;
+        if (q) {
+          var hay = (t.noRm + ' ' + t.namaPasien + ' ' + t.jenisPemeriksaan + ' ' + t.idTransaksi + ' ' + t.dpjp).toLowerCase();
+          if (hay.indexOf(q) === -1) return false;
+        }
+        return true;
+      });
+
+      var tabs = [
+        ['log', 'Log Pemeriksaan (' + APP.transactions.length + ')'],
+        ['antrean', 'Antrean Ekspertise (' + waitCnt + ')'],
+        ['mutu', 'Monitoring Mutu Thorax'],
+        ['film', 'Rekap & Reject Film']
+      ];
+
+      var html = '<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl overflow-hidden">' +
+        '<div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">' +
+          '<div class="flex flex-wrap gap-1.5">' + tabs.map(function(tb) {
+            return '<button onclick="APP.trxSubTab=\'' + tb[0] + '\'; renderTransactionsPage();" class="px-3.5 py-2 text-xs rounded-full ' +
+              (APP.trxSubTab === tb[0] ? 'bg-[#DCD6F7] dark:bg-indigo-500/25 font-semibold text-slate-900 dark:text-white' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800') + '">' + tb[1] + '</button>';
+          }).join('') + '</div>' +
+          (can('input_pemeriksaan') ? '<button onclick="openTransactionModal()" class="px-4 py-2 text-xs font-semibold text-white bg-[#15803D] rounded-full">+ Input Pemeriksaan</button>' : '') +
+        '</div>' +
+        '<div class="p-4 border-b border-slate-100 dark:border-slate-800">' +
+          '<input type="text" value="' + esc(APP.trxSearch) + '" oninput="APP.trxSearch=this.value; renderTransactionsPage();" placeholder="Cari No. RM, Nama Pasien, Dokter DPJP, Pemeriksaan..." class="w-full max-w-md px-4 py-2 text-xs bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+        '</div>' +
+        '<div class="overflow-x-auto"><table class="w-full text-left text-xs border-collapse">' +
+          '<thead><tr class="bg-[#F4F6FA] dark:bg-slate-800 text-[11px] text-slate-500"><th class="py-3 px-4">Tanggal / SIF</th><th class="py-3 px-4">Pasien &amp; Asal</th><th class="py-3 px-4">Pemeriksaan &amp; DPJP</th><th class="py-3 px-4">Film</th><th class="py-3 px-4">Waktu &amp; Mutu</th><th class="py-3 px-4 text-right">Aksi</th></tr></thead>' +
+          '<tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
+            (list.length === 0 ? '<tr><td colspan="6" class="py-10 text-center text-slate-400">Tidak ada data pemeriksaan.</td></tr>' :
+            list.map(function(t) {
+              var stCls = t.statusWaktuTunggu === 'Sesuai Standar' ? 'text-emerald-600 font-semibold' : t.statusWaktuTunggu === 'Melebihi Standar' ? 'text-rose-600 font-semibold' : 'text-amber-600 font-semibold';
+              return '<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">' +
+                '<td class="py-3 px-4 tabular-nums"><div class="font-semibold font-mono">' + esc(fmtDmy(t.tanggalMasuk)) + '</div><div class="text-[11px] font-mono text-slate-400">' + esc(t.sif) + ' &middot; ' + esc(t.idTransaksi) + '</div></td>' +
+                '<td class="py-3 px-4"><div class="font-semibold">' + esc(t.namaPasien) + '</div><div class="text-[11px] text-slate-500">' + esc(t.noRm) + ' &middot; ' + esc(t.asalPasien) + ' &middot; ' + t.usiaThn + 'th (' + esc(t.kategoriUsia) + ')</div></td>' +
+                '<td class="py-3 px-4"><div class="font-medium">' + esc(t.jenisPemeriksaan) + '</div><div class="text-[11px] text-slate-500">' + esc(t.modalitas) + ' &middot; ' + esc(t.dpjp) + '</div></td>' +
+                '<td class="py-3 px-4"><div class="' + (t.statusFilm === 'Reject' ? 'text-rose-600 font-semibold' : '') + '">' + esc(t.statusFilm) + '</div><div class="text-[11px] text-slate-500">' + esc(t.ukuranFilm) + '</div></td>' +
+                '<td class="py-3 px-4 tabular-nums"><div class="' + stCls + '">' + esc(t.statusWaktuTunggu) + '</div><div class="text-[11px] font-mono text-slate-500">' + esc(t.waktuDaftar) + ' &rarr; ' + esc(t.waktuEkspertise || '--:--') + ' WIB' + (t.durasiMenit !== null ? ' (' + t.durasiMenit + ' mnt)' : '') + '</div></td>' +
+                '<td class="py-3 px-4 text-right whitespace-nowrap space-x-1">' +
+                  (t.statusWaktuTunggu === 'Menunggu Ekspertise' && can('update_ekspertise') ? '<button onclick="openEkspModal(\'' + esc(t.idTransaksi) + '\')" class="px-2.5 py-1 text-[11px] font-semibold bg-[#E6EEA8] text-slate-900 rounded-full">Ekspertise</button>' : '') +
+                  (can('edit_pemeriksaan') ? '<button onclick="openTransactionModal(\'' + esc(t.idTransaksi) + '\')" class="px-2.5 py-1 text-[11px] border border-slate-200 dark:border-slate-700 rounded-full">Edit</button>' : '') +
+                  (can('hapus_pemeriksaan') ? '<button onclick="deleteTrx(\'' + esc(t.idTransaksi) + '\')" class="px-2.5 py-1 text-[11px] text-rose-600 border border-rose-200 rounded-full">Hapus</button>' : '') +
+                '</td></tr>';
+            }).join('')) +
+          '</tbody></table></div></div>';
+
+      document.getElementById('page-container').innerHTML = html;
+    }
+
+    function populateTrxSelects() {
+      function fill(id, arr) {
+        var el = document.getElementById(id);
+        el.innerHTML = (arr || []).map(function(v) { return '<option value="' + esc(v) + '">' + esc(v) + '</option>'; }).join('');
+      }
+      fill('f-radiografer', APP.master.radiografer);
+      fill('f-dpjp', APP.master.dpjp);
+      fill('f-asal', APP.master.asalPasien);
+      fill('f-jaminan', APP.master.jaminan);
+      fill('f-modalitas', APP.master.modalitas);
+      fill('f-ukuranfilm', (APP.master.ukuranFilm || []).filter(function(u) { return u !== 'Tidak Cetak'; }));
+      fill('f-alasanreject', APP.master.alasanReject);
+      initTime24Selects('f-wdaftar', false);
+      initTime24Selects('f-wfoto', false);
+      initTime24Selects('f-weksp', true);
+      initTime24Selects('eksp-time', false);
+    }
+
+    function openTransactionModal(editId) {
+      populateTrxSelects();
+      var now = new Date();
+      var todayIso = now.getFullYear() + '-' + ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2);
+      var hhmm = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
+      var t = editId ? APP.transactions.find(function(x) { return x.idTransaksi === editId; }) : null;
+      document.getElementById('trx-edit-id').value = t ? t.idTransaksi : '';
+      document.getElementById('modal-trx-title').textContent = t ? 'Edit Pemeriksaan · ' + t.idTransaksi : 'Input Pemeriksaan Radiologi Baru';
+      document.getElementById('f-tanggal').value = fmtDmy(t ? t.tanggalMasuk : todayIso);
+      document.getElementById('f-sif').value = t ? t.sif : (now.getHours() >= 7 && now.getHours() < 14 ? 'SIF 1' : now.getHours() >= 14 && now.getHours() < 21 ? 'SIF 2' : 'SIF 3');
+      if (t) {
+        document.getElementById('f-radiografer').value = t.petugasRadiografer;
+        document.getElementById('f-dpjp').value = t.dpjp;
+        document.getElementById('f-norm').value = t.noRm;
+        document.getElementById('f-nama').value = t.namaPasien;
+        document.getElementById('f-tgllahir').value = fmtDmy(t.tanggalLahir);
+        document.getElementById('f-jk').value = t.jenisKelamin;
+        document.getElementById('f-asal').value = t.asalPasien;
+        document.getElementById('f-jaminan').value = t.jenisJaminan;
+        document.getElementById('f-pemeriksaan').value = t.jenisPemeriksaan;
+        document.getElementById('f-modalitas').value = t.modalitas;
+        document.getElementById('f-ekspose').value = t.jumlahEkspose;
+        document.getElementById('f-dosis').value = t.dosisMgy;
+        document.getElementById('f-statusfilm').value = t.statusFilm;
+        setTime24('f-wdaftar', t.waktuDaftar);
+        setTime24('f-wfoto', t.waktuFotoSelesai);
+        setTime24('f-weksp', t.waktuEkspertise || '');
+      } else {
+        document.getElementById('f-norm').value = '';
+        document.getElementById('f-nama').value = '';
+        document.getElementById('f-tgllahir').value = '15/01/1985';
+        document.getElementById('f-pemeriksaan').value = '';
+        document.getElementById('f-statusfilm').value = 'Tanpa Film (Digital)';
+        setTime24('f-wdaftar', hhmm);
+        setTime24('f-wfoto', hhmm);
+        setTime24('f-weksp', '');
+      }
+      toggleFilmFields();
+      closeExamDropdown();
+      document.getElementById('modal-trx').classList.remove('hidden');
+    }
+
+    function toggleFilmFields() {
+      var st = document.getElementById('f-statusfilm').value;
+      var showFilm = st !== 'Tanpa Film (Digital)';
+      var showRej = st === 'Reject';
+      document.getElementById('wrap-film-size').classList.toggle('hidden', !showFilm);
+      document.getElementById('wrap-film-used').classList.toggle('hidden', !showFilm);
+      document.getElementById('wrap-reject-qty').classList.toggle('hidden', !showRej);
+      document.getElementById('wrap-reject-reason').classList.toggle('hidden', !showRej);
+    }
+
+    function closeExamDropdown() {
+      var dd = document.getElementById('exam-dropdown');
+      if (dd) dd.classList.add('hidden');
+    }
+
+    function filterExamDropdown() {
+      var q = document.getElementById('f-pemeriksaan').value.trim().toLowerCase();
+      var dd = document.getElementById('exam-dropdown');
+      var matches = (APP.master.pemeriksaan || []).filter(function(e) {
+        return !q || e.nama.toLowerCase().indexOf(q) !== -1 || e.modalitas.toLowerCase().indexOf(q) !== -1;
+      }).slice(0, 30);
+      dd.innerHTML = matches.map(function(e) {
+        return '<button type="button" onclick="selectMasterExam(\'' + esc(e.nama).replace(/'/g, "\\'") + '\',\'' + esc(e.modalitas).replace(/'/g, "\\'") + '\')" class="w-full text-left px-3.5 py-2 hover:bg-emerald-50 dark:hover:bg-slate-800 border-b border-slate-100 dark:border-slate-800 text-xs"><div class="font-semibold">' + esc(e.nama) + '</div><div class="text-[10px] text-slate-400">' + esc(e.modalitas) + (e.isThorax ? ' · Indikator Thorax' : '') + '</div></button>';
+      }).join('') || '<div class="p-3 text-xs text-slate-400">Tidak ditemukan.</div>';
+      dd.classList.remove('hidden');
+    }
+
+    function selectMasterExam(nama, mod) {
+      document.getElementById('f-pemeriksaan').value = nama;
+      document.getElementById('f-modalitas').value = mod;
+      closeExamDropdown();
+    }
+
+    (function bindExamDropdownClose() {
+      function handleOutside(e) {
+        var wrap = document.getElementById('wrap-exam-search');
+        var dd = document.getElementById('exam-dropdown');
+        if (!wrap || !dd || dd.classList.contains('hidden')) return;
+        if (!wrap.contains(e.target)) closeExamDropdown();
+      }
+      document.addEventListener('mousedown', handleOutside, true);
+      document.addEventListener('touchstart', handleOutside, true);
+      document.addEventListener('focusin', handleOutside, true);
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') closeExamDropdown();
+      });
+    })();
+
+    document.getElementById('form-trx').addEventListener('submit', function(e) {
+      e.preventDefault();
+      var editId = document.getElementById('trx-edit-id').value;
+      var examName = document.getElementById('f-pemeriksaan').value.trim();
+      var foundExam = (APP.master.pemeriksaan || []).find(function(x) { return x.nama === examName; });
+      var tglIso = parseDmyToIso(document.getElementById('f-tanggal').value);
+      var tlIso = parseDmyToIso(document.getElementById('f-tgllahir').value);
+      if (!tglIso || !tlIso) {
+        toast('Format tanggal harus dd/mm/yyyy (contoh: 13/12/2026).', 'error');
+        return;
+      }
+      var payload = {
+        tanggalMasuk: tglIso,
+        sif: document.getElementById('f-sif').value,
+        petugasRadiografer: document.getElementById('f-radiografer').value,
+        dpjp: document.getElementById('f-dpjp').value,
+        noRm: document.getElementById('f-norm').value.trim(),
+        namaPasien: document.getElementById('f-nama').value.trim(),
+        tanggalLahir: tlIso,
+        jenisKelamin: document.getElementById('f-jk').value,
+        asalPasien: document.getElementById('f-asal').value,
+        jenisJaminan: document.getElementById('f-jaminan').value,
+        jenisPemeriksaan: examName,
+        modalitas: document.getElementById('f-modalitas').value,
+        isThorax: foundExam ? foundExam.isThorax : examName.toLowerCase().indexOf('thorax') !== -1,
+        jumlahEkspose: Number(document.getElementById('f-ekspose').value || 1),
+        dosisMgy: Number(document.getElementById('f-dosis').value || 0),
+        statusFilm: document.getElementById('f-statusfilm').value,
+        ukuranFilm: document.getElementById('f-ukuranfilm').value,
+        jmlFilmTerpakai: Number(document.getElementById('f-jmlfilm').value || 1),
+        jmlFilmDitolak: Number(document.getElementById('f-jmlreject').value || 0),
+        alasanReject: document.getElementById('f-alasanreject').value,
+        waktuDaftar: getTime24('f-wdaftar'),
+        waktuFotoSelesai: getTime24('f-wfoto'),
+        waktuEkspertise: getTime24('f-weksp')
+      };
+      setLoading(true, 'Menyimpan transaksi...');
+      var runner = google.script.run.withSuccessHandler(function(res) {
+        setLoading(false);
+        closeModal('modal-trx');
+        if (editId) {
+          APP.transactions = APP.transactions.map(function(x) { return x.idTransaksi === editId ? res.data : x; });
+          toast('Transaksi berhasil diperbarui.');
+        } else {
+          APP.transactions.unshift(res.data);
+          toast('Pemeriksaan baru berhasil disimpan.');
+        }
+        renderShellChrome();
+        if (APP.activePage === 'dashboard') loadDashboard(); else renderTransactionsPage();
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); });
+
+      if (editId) runner.updateTransaction(APP.token, editId, payload);
+      else runner.createTransaction(APP.token, payload);
+    });
+
+    function openEkspModal(id) {
+      var t = APP.transactions.find(function(x) { return x.idTransaksi === id; });
+      if (!t) return;
+      initTime24Selects('eksp-time', false);
+      var now = new Date();
+      document.getElementById('eksp-trx-id').value = id;
+      document.getElementById('eksp-info').innerHTML = '<div class="font-bold">' + esc(t.namaPasien) + ' (' + esc(t.noRm) + ')</div><div>' + esc(t.jenisPemeriksaan) + '</div><div class="font-mono text-slate-500">Daftar: ' + esc(t.waktuDaftar) + ' WIB · Foto: ' + esc(t.waktuFotoSelesai) + ' WIB</div>';
+      setTime24('eksp-time', ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2));
+      document.getElementById('modal-eksp').classList.remove('hidden');
+    }
+
+    function submitQuickEkspertise() {
+      var id = document.getElementById('eksp-trx-id').value;
+      var tm = getTime24('eksp-time');
+      if (!tm) return;
+      setLoading(true, 'Menyimpan waktu ekspertise...');
+      google.script.run.withSuccessHandler(function(res) {
+        setLoading(false);
+        closeModal('modal-eksp');
+        APP.transactions = APP.transactions.map(function(x) { return x.idTransaksi === id ? res.data : x; });
+        toast('Waktu ekspertise tercatat.');
+        renderShellChrome();
+        renderTransactionsPage();
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); }).updateEkspertise(APP.token, id, tm);
+    }
+
+    function deleteTrx(id) {
+      if (!confirm('Hapus transaksi ' + id + ' secara permanen?')) return;
+      setLoading(true, 'Menghapus transaksi...');
+      google.script.run.withSuccessHandler(function() {
+        setLoading(false);
+        APP.transactions = APP.transactions.filter(function(x) { return x.idTransaksi !== id; });
+        toast('Transaksi dihapus.', 'info');
+        renderShellChrome();
+        renderTransactionsPage();
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); }).deleteTransaction(APP.token, id);
+    }
+
+    /* ================= 3. LAPORAN PDF & PPTX ================= */
+    function loadReportsPage() {
+      setLoading(true, 'Menyiapkan data laporan...');
+      google.script.run.withSuccessHandler(function(res) {
+        APP.analytics = res;
+        google.script.run.withSuccessHandler(function(logs) {
+          setLoading(false);
+          APP.reportLogs = logs || [];
+          renderReportsView();
+        }).withFailureHandler(function() { setLoading(false); renderReportsView(); }).getReportLogs(APP.token);
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); }).getAnalyticsData(APP.token, APP.filter);
+    }
+
+    function getFilterPeriodLabel() {
+      var f = APP.filter;
+      if (f.periodeTipe === 'Bulanan') return 'Bulan ' + f.periodeBulan;
+      if (f.periodeTipe === 'Triwulan') return 'Triwulan ' + f.triwulan + ' Tahun ' + f.tahun;
+      if (f.periodeTipe === 'Tahunan') return 'Tahun ' + f.tahun;
+      return fmtDmy(f.startDate) + ' s.d. ' + fmtDmy(f.endDate);
+    }
+
+    function setReportPreviewMode(mode) {
+      APP.reportPreviewMode = mode;
+      renderReportsView();
+    }
+
+    function setReportSlideIdx(idx) {
+      APP.reportSlideIdx = Math.max(0, Math.min(7, idx));
+      renderReportsView();
+    }
+
+    function buildPdfPreviewHtml(a, lbl, printedAt) {
+      var kpi = a.kpi, t = a.targets;
+      var tot = Math.max(1, kpi.totalKunjungan);
+      var author = (APP.user && APP.user.namaLengkap) ? APP.user.namaLengkap : 'Kepala Unit Radiologi';
+      var asalRows = Object.keys(a.byAsal || {}).map(function(k) {
+        var v = a.byAsal[k] || 0;
+        return '<tr><td class="py-1 px-2.5">' + esc(k) + '</td><td class="py-1 px-2.5 text-right font-mono">' + v + '</td><td class="py-1 px-2.5 text-right font-mono">' + ((v / tot) * 100).toFixed(1) + '%</td></tr>';
+      }).join('');
+      var jamRows = Object.keys(a.byJaminan || {}).map(function(k) {
+        var v = a.byJaminan[k] || 0;
+        return '<tr><td class="py-1 px-2.5">' + esc(k) + '</td><td class="py-1 px-2.5 text-right font-mono">' + v + '</td><td class="py-1 px-2.5 text-right font-mono">' + ((v / tot) * 100).toFixed(1) + '%</td></tr>';
+      }).join('');
+      var examRows = (a.allActiveExams || []).slice(0, 15).map(function(ex, i) {
+        return '<tr><td class="py-1 px-2.5 font-mono text-slate-500">' + (i + 1) + '</td><td class="py-1 px-2.5">' + esc(ex.nama) + '</td><td class="py-1 px-2.5 text-right font-mono font-bold">' + ex.jumlah + '</td></tr>';
+      }).join('') || '<tr><td colspan="3" class="py-4 text-center text-slate-400">Belum ada pemeriksaan pada periode ini.</td></tr>';
+
+      return '<div class="p-4 sm:p-6 bg-slate-100/80 dark:bg-slate-950/60 overflow-x-auto">' +
+        '<div class="max-w-[820px] mx-auto bg-white text-slate-900 rounded-2xl shadow-lg border border-slate-200 p-6 sm:p-10 space-y-6">' +
+          '<div class="border-b-[3px] border-emerald-800 pb-4 text-center space-y-1">' +
+            '<div class="text-[11px] font-bold tracking-[0.14em] text-emerald-800 uppercase">PEMERINTAH KABUPATEN KARAWANG</div>' +
+            '<div class="text-lg sm:text-xl font-extrabold text-slate-900">RSUD RENGASDENGKLOK — INSTALASI RADIOLOGI</div>' +
+            '<div class="text-xs text-slate-600">Laporan Utilisasi Pelayanan &amp; Evaluasi Indikator Mutu Unit Radiologi (Data Agregat Tanpa Identitas Pasien)</div>' +
+            '<div class="pt-1 text-[11px] font-mono text-slate-500">Periode: <strong class="text-slate-800">' + esc(lbl) + '</strong> &middot; Dicetak: ' + esc(printedAt) + '</div>' +
+          '</div>' +
+          '<div class="space-y-2">' +
+            '<h4 class="text-xs font-bold uppercase tracking-wider text-emerald-800">1. Ringkasan Eksekutif &amp; Indikator Utama</h4>' +
+            '<div class="grid grid-cols-2 sm:grid-cols-4 gap-3">' +
+              '<div class="border border-slate-200 rounded-xl p-3 bg-slate-50"><div class="text-[10px] font-semibold text-slate-500 uppercase">Total Kunjungan</div><div class="text-xl font-extrabold tabular-nums mt-0.5">' + kpi.totalKunjungan + '</div><div class="text-[10px] text-slate-500">Pemeriksaan radiologi</div></div>' +
+              '<div class="border border-slate-200 rounded-xl p-3 bg-slate-50"><div class="text-[10px] font-semibold text-slate-500 uppercase">Waktu Tunggu Thorax</div><div class="text-xl font-extrabold tabular-nums mt-0.5">' + fmtPct(kpi.capaianThorax) + '</div><div class="text-[10px] font-bold ' + (kpi.thoraxStatus === 'TERCAPAI' ? 'text-emerald-700' : 'text-rose-600') + '">' + kpi.thoraxStatus + ' (&ge;' + t.thoraxTargetPercent + '%)</div></div>' +
+              '<div class="border border-slate-200 rounded-xl p-3 bg-slate-50"><div class="text-[10px] font-semibold text-slate-500 uppercase">Angka Reject Film</div><div class="text-xl font-extrabold tabular-nums mt-0.5">' + fmtPct(kpi.angkaReject) + '</div><div class="text-[10px] font-bold ' + (kpi.rejectStatus === 'TERCAPAI' ? 'text-emerald-700' : 'text-rose-600') + '">' + kpi.rejectStatus + ' (&le;' + t.rejectMaxPercent + '%)</div></div>' +
+              '<div class="border border-slate-200 rounded-xl p-3 bg-slate-50"><div class="text-[10px] font-semibold text-slate-500 uppercase">Antrean Ekspertise</div><div class="text-xl font-extrabold tabular-nums mt-0.5">' + kpi.menungguEkspertise + '</div><div class="text-[10px] text-slate-500">Menunggu bacaan Sp.Rad</div></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="space-y-2">' +
+            '<h4 class="text-xs font-bold uppercase tracking-wider text-emerald-800">2. Profil Demografi, Jaminan &amp; Distribusi Layanan</h4>' +
+            '<div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[11px]">' +
+              '<table class="w-full border border-slate-200 border-collapse"><thead><tr class="bg-emerald-800 text-white"><th class="py-1.5 px-2.5 text-left">Asal Pasien</th><th class="py-1.5 px-2.5 text-right">Jumlah</th><th class="py-1.5 px-2.5 text-right">%</th></tr></thead><tbody class="divide-y divide-slate-200">' + asalRows + '</tbody></table>' +
+              '<table class="w-full border border-slate-200 border-collapse"><thead><tr class="bg-slate-800 text-white"><th class="py-1.5 px-2.5 text-left">Jenis Jaminan</th><th class="py-1.5 px-2.5 text-right">Jumlah</th><th class="py-1.5 px-2.5 text-right">%</th></tr></thead><tbody class="divide-y divide-slate-200">' + jamRows + '</tbody></table>' +
+            '</div>' +
+          '</div>' +
+          '<div class="space-y-2">' +
+            '<h4 class="text-xs font-bold uppercase tracking-wider text-emerald-800">3. Rekapitulasi Jenis Pemeriksaan Aktif (' + (a.allActiveExams || []).length + ' Jenis)</h4>' +
+            '<table class="w-full text-[11px] border border-slate-200 border-collapse"><thead><tr class="bg-slate-100 text-slate-700 border-b"><th class="py-1.5 px-2.5 text-left w-10">No</th><th class="py-1.5 px-2.5 text-left">Nama Pemeriksaan</th><th class="py-1.5 px-2.5 text-right w-20">Jumlah</th></tr></thead><tbody class="divide-y divide-slate-200">' + examRows + '</tbody></table>' +
+          '</div>' +
+          '<div class="space-y-2">' +
+            '<h4 class="text-xs font-bold uppercase tracking-wider text-emerald-800">4. Narasi Analisis Mutu &amp; Rekomendasi</h4>' +
+            '<div class="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] space-y-1 text-slate-700">' +
+              (a.narasi || []).map(function(n) { return '<p>&bull; ' + esc(n) + '</p>'; }).join('') +
+            '</div>' +
+          '</div>' +
+          '<div class="pt-4 grid grid-cols-2 gap-8 text-xs text-center">' +
+            '<div><div class="text-slate-500">Mengetahui,</div><div class="font-semibold">Kepala Bidang Pelayanan Medis</div><div class="h-12"></div><div class="font-bold underline">dr. Hendra Wijaya, Sp.Rad</div></div>' +
+            '<div><div class="text-slate-500">Karawang, ' + esc(printedAt.split(' ')[0]) + '</div><div class="font-semibold">Kepala Unit Instalasi Radiologi</div><div class="h-12"></div><div class="font-bold underline">' + esc(author) + '</div></div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    }
+
+    function buildPptxPreviewHtml(a, lbl, printedAt) {
+      var idx = APP.reportSlideIdx || 0;
+      var titles = [
+        '1. Cover Laporan', '2. Ringkasan 4 KPI Utama', '3. Profil Pasien (Asal & Jaminan)',
+        '4. Demografi & Beban Shift', '5. Top 10 Jenis Pemeriksaan', '6. Mutu 1: Waktu Tunggu Thorax',
+        '7. Mutu 2: Angka Reject Film', '8. Analisis & Rekomendasi'
+      ];
+      var kpi = a.kpi, t = a.targets, mb = a.monthlyBreakdown || [], ann = a.annualQualitySummary || {};
+      var tot = Math.max(1, kpi.totalKunjungan);
+      var author = (APP.user && APP.user.namaLengkap) ? APP.user.namaLengkap : 'Kepala Unit Radiologi';
+
+      var pills = titles.map(function(ti, i) {
+        return '<button type="button" onclick="setReportSlideIdx(' + i + ')" class="px-3 py-1 text-[11px] font-semibold rounded-full whitespace-nowrap ' +
+          (idx === i ? 'bg-indigo-600 text-white' : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300') + '">Slide ' + (i + 1) + '</button>';
+      }).join('');
+
+      var slideInner = '';
+      if (idx === 0) {
+        slideInner = '<div class="flex-1 bg-gradient-to-br from-[#064E3B] via-[#0B5D3B] to-[#022C22] text-white p-8 sm:p-12 flex flex-col justify-between">' +
+          '<div class="flex justify-between text-xs text-emerald-200"><span class="font-bold uppercase tracking-widest">PEMERINTAH KABUPATEN KARAWANG</span><span class="font-mono">' + esc(printedAt) + '</span></div>' +
+          '<div class="space-y-3"><div class="inline-block px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-semibold">RAPAT EVALUASI MUTU &amp; UTILISASI RADIOLOGI</div>' +
+          '<h2 class="text-2xl sm:text-3xl font-extrabold">Laporan Kinerja &amp; Indikator Mutu Unit Radiologi</h2><p class="text-sm text-emerald-100">RSUD Rengasdengklok &middot; Periode <strong>' + esc(lbl) + '</strong></p></div>' +
+          '<div class="flex justify-between text-xs text-emerald-200 border-t border-emerald-500/30 pt-3"><span>Disusun oleh: ' + esc(author) + '</span><span>Slide 1 / 8</span></div></div>';
+      } else {
+        var body = '';
+        if (idx === 1) {
+          body = '<div class="grid grid-cols-2 gap-4">' +
+            '<div class="bg-white border-l-4 border-indigo-600 rounded-xl p-4"><div class="text-xs text-slate-500">Total Kunjungan</div><div class="text-3xl font-extrabold mt-1">' + kpi.totalKunjungan + '</div></div>' +
+            '<div class="bg-white border-l-4 border-emerald-600 rounded-xl p-4"><div class="text-xs text-slate-500">Waktu Tunggu Thorax</div><div class="text-3xl font-extrabold mt-1">' + fmtPct(kpi.capaianThorax) + '</div><div class="text-xs font-bold ' + (kpi.thoraxStatus === 'TERCAPAI' ? 'text-emerald-700' : 'text-rose-600') + '">' + kpi.thoraxStatus + '</div></div>' +
+            '<div class="bg-white border-l-4 border-amber-500 rounded-xl p-4"><div class="text-xs text-slate-500">Angka Reject Foto</div><div class="text-3xl font-extrabold mt-1">' + fmtPct(kpi.angkaReject) + '</div><div class="text-xs font-bold ' + (kpi.rejectStatus === 'TERCAPAI' ? 'text-emerald-700' : 'text-rose-600') + '">' + kpi.rejectStatus + '</div></div>' +
+            '<div class="bg-white border-l-4 border-sky-500 rounded-xl p-4"><div class="text-xs text-slate-500">Antrean Ekspertise</div><div class="text-3xl font-extrabold mt-1">' + kpi.menungguEkspertise + '</div></div></div>';
+        } else if (idx === 2) {
+          body = '<div class="grid grid-cols-2 gap-4 text-[11px]">' +
+            '<div class="bg-white rounded-xl p-4 border border-slate-200 space-y-1.5"><div class="font-bold border-b pb-1">Asal Pasien</div>' +
+            Object.keys(a.byAsal || {}).map(function(k) { var v = a.byAsal[k] || 0; return '<div class="flex justify-between"><span>' + esc(k) + '</span><span class="font-mono font-bold">' + v + '</span></div>'; }).join('') + '</div>' +
+            '<div class="bg-white rounded-xl p-4 border border-slate-200 space-y-1.5"><div class="font-bold border-b pb-1">Jenis Jaminan</div>' +
+            Object.keys(a.byJaminan || {}).map(function(k) { var v = a.byJaminan[k] || 0; return '<div class="flex justify-between"><span>' + esc(k) + '</span><span class="font-mono font-bold">' + v + '</span></div>'; }).join('') + '</div></div>';
+        } else if (idx === 3) {
+          var boxes = [['Beban SIF', a.byShift], ['Kategori Usia', a.byUsia], ['Jenis Kelamin', a.byGender]];
+          body = '<div class="grid grid-cols-3 gap-4 text-xs">' + boxes.map(function(b) {
+            return '<div class="bg-white rounded-xl p-4 border border-slate-200 space-y-2"><div class="font-bold border-b pb-1">' + b[0] + '</div>' +
+              Object.keys(b[1] || {}).map(function(k) { var v = b[1][k] || 0; return '<div class="flex justify-between"><span>' + esc(k) + '</span><span class="font-mono font-bold">' + v + ' (' + ((v / tot) * 100).toFixed(0) + '%)</span></div>'; }).join('') + '</div>';
+          }).join('') + '</div>';
+        } else if (idx === 4) {
+          body = '<div class="bg-white rounded-xl p-4 border border-slate-200"><table class="w-full text-xs"><thead><tr class="bg-slate-100"><th class="py-1.5 px-2 text-left">#</th><th class="py-1.5 px-2 text-left">Pemeriksaan</th><th class="py-1.5 px-2 text-right">Jumlah</th></tr></thead><tbody class="divide-y">' +
+            ((a.top10Exams || []).map(function(ex, i) { return '<tr><td class="py-1 px-2 font-mono">' + (i + 1) + '</td><td class="py-1 px-2 font-semibold">' + esc(ex.nama) + '</td><td class="py-1 px-2 text-right font-mono font-bold text-emerald-700">' + ex.jumlah + '</td></tr>'; }).join('') || '<tr><td colspan="3" class="py-6 text-center text-slate-400">Belum ada data.</td></tr>') + '</tbody></table></div>';
+        } else if (idx === 5) {
+          body = '<div class="bg-white rounded-xl p-4 border border-slate-200 space-y-3"><div class="flex justify-between text-xs font-bold"><span>Tren Mutu Thorax ' + a.annualYear + ' (Target &ge;' + t.thoraxTargetPercent + '%)</span><span class="px-2 py-0.5 rounded-full text-white ' + (ann.thoraxStatus === 'TERCAPAI' ? 'bg-blue-600' : 'bg-rose-600') + '">Total: ' + fmtPct(ann.capaianThorax || 0) + '</span></div>' +
+            '<div class="grid grid-cols-6 gap-2 text-center text-[11px]">' + mb.map(function(m) {
+              return '<div class="border rounded-lg p-2"><div class="text-[10px] font-bold text-slate-500">' + m.shortLabel + '</div><div class="font-mono font-extrabold">' + fmtPct(m.capaianThorax) + '</div><div class="text-[9px] font-bold ' + (m.thoraxStatus === 'TERCAPAI' ? 'text-blue-600' : 'text-rose-600') + '">' + m.thoraxStatus + '</div></div>';
+            }).join('') + '</div></div>';
+        } else if (idx === 6) {
+          body = '<div class="bg-white rounded-xl p-4 border border-slate-200 space-y-3"><div class="flex justify-between text-xs font-bold"><span>Tren Angka Reject ' + a.annualYear + ' (Target &le;' + t.rejectMaxPercent + '%)</span><span class="px-2 py-0.5 rounded-full text-white ' + (ann.rejectStatus === 'TERCAPAI' ? 'bg-blue-600' : 'bg-rose-600') + '">Total: ' + fmtPct(ann.angkaReject || 0) + '</span></div>' +
+            '<div class="grid grid-cols-6 gap-2 text-center text-[11px]">' + mb.map(function(m) {
+              return '<div class="border rounded-lg p-2"><div class="text-[10px] font-bold text-slate-500">' + m.shortLabel + '</div><div class="font-mono font-extrabold">' + fmtPct(m.angkaReject) + '</div><div class="text-[9px] font-bold ' + (m.rejectStatus === 'TERCAPAI' ? 'text-blue-600' : 'text-rose-600') + '">' + m.rejectStatus + '</div></div>';
+            }).join('') + '</div></div>';
+        } else {
+          body = '<div class="bg-white rounded-xl p-5 border border-slate-200 space-y-2.5"><div class="text-xs font-bold uppercase text-emerald-800">Kesimpulan &amp; Rekomendasi Tindak Lanjut</div>' +
+            (a.narasi || []).map(function(n, i) { return '<div class="p-3 bg-slate-50 rounded-xl text-xs text-slate-700">' + (i + 1) + '. ' + esc(n) + '</div>'; }).join('') + '</div>';
+        }
+        slideInner = '<div class="flex-1 flex flex-col"><div class="bg-[#065F46] text-white px-6 py-3 flex items-center justify-between"><div><div class="text-[10px] uppercase tracking-wider text-emerald-200">Instalasi Radiologi RSUD Rengasdengklok &middot; ' + esc(lbl) + '</div><div class="text-sm font-bold">' + titles[idx] + '</div></div><div class="text-xs font-mono text-emerald-100">Slide ' + (idx + 1) + ' / 8</div></div><div class="flex-1 p-5 bg-slate-50/70 overflow-y-auto">' + body + '</div></div>';
+      }
+
+      return '<div class="p-4 sm:p-6 bg-slate-100/80 dark:bg-slate-950/60 space-y-4">' +
+        '<div class="max-w-[900px] mx-auto flex flex-wrap items-center justify-between gap-2">' +
+          '<div class="flex flex-wrap gap-1.5">' + pills + '</div>' +
+          '<div class="flex items-center gap-1.5">' +
+            '<button type="button" onclick="setReportSlideIdx(' + (idx - 1) + ')" class="px-2.5 py-1 text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full">&larr; Prev</button>' +
+            '<span class="text-xs font-mono font-bold px-1">' + (idx + 1) + ' / 8</span>' +
+            '<button type="button" onclick="setReportSlideIdx(' + (idx + 1) + ')" class="px-2.5 py-1 text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full">Next &rarr;</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="max-w-[900px] mx-auto aspect-video rounded-2xl overflow-hidden shadow-xl border border-slate-300/80 bg-white text-slate-900 flex flex-col">' + slideInner + '</div>' +
+      '</div>';
+    }
+
+    function renderReportsView() {
+      var a = APP.analytics;
+      if (!a || !a.kpi) {
+        document.getElementById('page-container').innerHTML =
+          '<div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center text-sm text-slate-500">Data laporan belum dimuat. Klik menu Laporan PDF/PPT lagi atau muat ulang halaman.</div>';
+        return;
+      }
+      var lbl = getFilterPeriodLabel();
+      var mode = APP.reportPreviewMode || 'pdf';
+      var printedAt = fmtIndoDateTime(new Date().toISOString());
+
+      var html = '<div class="space-y-5">' +
+        '<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 space-y-5">' +
+          '<div class="flex flex-wrap items-center justify-between gap-3">' +
+            '<div><h3 class="text-base font-bold">Kompilasi Laporan Formal (PDF &amp; PowerPoint)</h3><p class="text-xs text-slate-500">Lihat pratinjau dokumen PDF (A4) dan 8 slide PPTX langsung di bawah sebelum mengunduh.</p></div>' +
+            '<div class="flex flex-wrap gap-2">' + buildPeriodControlsHtml() + '</div>' +
+          '</div>' +
+          '<div class="grid grid-cols-1 md:grid-cols-2 gap-4">' +
+            '<div class="bg-[#D8E6E7]/75 dark:bg-teal-950/35 rounded-3xl p-5 flex flex-col justify-between gap-4"><div><div class="text-sm font-bold">Laporan Formal PDF (Berkop RSUD Rengasdengklok)</div><p class="text-xs text-slate-600 dark:text-slate-300 mt-1">KPI Mutu, Demografi, Rekap Jenis Pemeriksaan Aktif, Narasi Analisis, &amp; Blok TTD Kepala Unit.</p></div>' +
+              '<div class="grid grid-cols-2 gap-2"><button type="button" onclick="setReportPreviewMode(\'pdf\')" class="py-2.5 px-3 text-xs font-bold rounded-full border ' + (mode === 'pdf' ? 'bg-[#127A3E] text-white border-[#127A3E]' : 'bg-white text-slate-800 border-slate-300') + '">Pratinjau PDF</button><button type="button" onclick="downloadPdf()" class="py-2.5 px-3 bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold rounded-full">Unduh PDF</button></div></div>' +
+            '<div class="bg-[#DCD6F7]/75 dark:bg-indigo-950/40 rounded-3xl p-5 flex flex-col justify-between gap-4"><div><div class="text-sm font-bold">Presentasi PowerPoint (.pptx — 8 Slide Rapat Mutu)</div><p class="text-xs text-slate-600 dark:text-slate-300 mt-1">Cover, 4 KPI, Profil Pasien, Demografi &amp; Shift, Top 10 Pemeriksaan, Evaluasi Thorax &amp; Reject, Rekomendasi.</p></div>' +
+              '<div class="grid grid-cols-2 gap-2"><button type="button" onclick="setReportPreviewMode(\'pptx\')" class="py-2.5 px-3 text-xs font-bold rounded-full border ' + (mode === 'pptx' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-800 border-slate-300') + '">Pratinjau 8 Slide</button><button type="button" onclick="downloadPptx()" class="py-2.5 px-3 bg-indigo-600 text-white text-xs font-bold rounded-full">Unduh PPTX</button></div></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl overflow-hidden">' +
+          '<div class="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-[#F8FAFC] dark:bg-slate-800/50">' +
+            '<div class="flex items-center gap-1.5 bg-white dark:bg-slate-900 p-1 rounded-full border border-slate-200 dark:border-slate-700">' +
+              '<button type="button" onclick="setReportPreviewMode(\'pdf\')" class="px-4 py-1.5 text-xs font-semibold rounded-full ' + (mode === 'pdf' ? 'bg-[#127A3E] text-white' : 'text-slate-600 dark:text-slate-300') + '">Pratinjau PDF (A4)</button>' +
+              '<button type="button" onclick="setReportPreviewMode(\'pptx\')" class="px-4 py-1.5 text-xs font-semibold rounded-full ' + (mode === 'pptx' ? 'bg-indigo-600 text-white' : 'text-slate-600 dark:text-slate-300') + '">Pratinjau PPTX (8 Slide)</button>' +
+            '</div>' +
+            (mode === 'pdf'
+              ? '<button type="button" onclick="downloadPdf()" class="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-full">Unduh PDF Sekarang</button>'
+              : '<button type="button" onclick="downloadPptx()" class="px-4 py-2 text-xs font-semibold bg-indigo-600 text-white rounded-full">Unduh PPTX 8 Slide</button>') +
+          '</div>' +
+          (mode === 'pdf' ? buildPdfPreviewHtml(a, lbl, printedAt) : buildPptxPreviewHtml(a, lbl, printedAt)) +
+        '</div>' +
+        '<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl overflow-hidden">' +
+          '<div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800 text-sm font-bold">Riwayat Generate Laporan (LOG_LAPORAN)</div>' +
+          '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead><tr class="bg-[#F4F6FA] dark:bg-slate-800 text-slate-500"><th class="py-2.5 px-4">Waktu (dd/mm/yyyy · 24 Jam WIB)</th><th class="py-2.5 px-4">Format</th><th class="py-2.5 px-4">Periode</th><th class="py-2.5 px-4">Pasien</th><th class="py-2.5 px-4">Thorax %</th><th class="py-2.5 px-4">Reject %</th><th class="py-2.5 px-4">Pembuat</th></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
+            (APP.reportLogs.length ? APP.reportLogs.map(function(r) {
+              return '<tr><td class="py-2.5 px-4 font-mono">' + esc(fmtIndoDateTime(r.timestamp)) + '</td><td class="py-2.5 px-4 font-bold">' + esc(r.format) + '</td><td class="py-2.5 px-4">' + esc(r.periodeLabel) + '</td><td class="py-2.5 px-4 font-mono">' + r.totalPasien + '</td><td class="py-2.5 px-4 font-mono">' + r.capaianThorax + '%</td><td class="py-2.5 px-4 font-mono">' + r.angkaReject + '%</td><td class="py-2.5 px-4">' + esc(r.pembuat) + '</td></tr>';
+            }).join('') : '<tr><td colspan="7" class="py-8 text-center text-slate-400">Belum ada riwayat unduhan laporan.</td></tr>') +
+          '</tbody></table></div></div></div>';
+      document.getElementById('page-container').innerHTML = html;
+    }
+
+    function downloadPdf() {
+      var a = APP.analytics, kpi = a.kpi, t = a.targets, lbl = getFilterPeriodLabel();
+      var todayDmy = fmtDmy(new Date().toISOString().slice(0, 10));
+      var doc = new window.jspdf.jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
+      doc.text('PEMERINTAH KABUPATEN KARAWANG', 105, 14, { align: 'center' });
+      doc.setFontSize(14); doc.text('RSUD RENGASDENGKLOK — INSTALASI RADIOLOGI', 105, 20, { align: 'center' });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+      doc.text('Jl. Raya Rengasdengklok, Kabupaten Karawang, Jawa Barat', 105, 25, { align: 'center' });
+      doc.line(14, 28, 196, 28);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(12);
+      doc.text('LAPORAN UTILITAS & EVALUASI INDIKATOR MUTU UNIT RADIOLOGI', 105, 36, { align: 'center' });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+      doc.text('Periode: ' + lbl + '  |  Dicetak: ' + fmtIndoDateTime(new Date().toISOString()), 105, 42, { align: 'center' });
+      doc.autoTable({
+        startY: 48,
+        head: [['Indikator Utama', 'Capaian', 'Target Standar', 'Status']],
+        body: [
+          ['Total Kunjungan Pemeriksaan', kpi.totalKunjungan + ' Pasien', 'Terdata 100%', 'AKTIF'],
+          ['Waktu Tunggu Foto Thorax (<=' + t.thoraxMaxMinutes + ' mnt)', kpi.capaianThorax.toFixed(2) + '% (' + kpi.thoraxSesuai + '/' + kpi.thoraxTotal + ')', '>=' + t.thoraxTargetPercent + '%', kpi.thoraxStatus],
+          ['Angka Reject / Pengulangan Film', kpi.angkaReject.toFixed(2) + '% (' + kpi.totalFilmReject + ' lbr)', '<=' + t.rejectMaxPercent + '%', kpi.rejectStatus]
+        ],
+        headStyles: { fillColor: [21, 128, 61] }
+      });
+      var y = (doc.lastAutoTable ? doc.lastAutoTable.finalY : 95) + 10;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+      doc.text('Narasi Analisis & Rekomendasi:', 14, y);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+      y += 6;
+      (a.narasi || []).forEach(function(n) {
+        var lines = doc.splitTextToSize('- ' + n, 180);
+        doc.text(lines, 14, y);
+        y += lines.length * 4.8 + 2;
+      });
+      y = Math.max(y + 12, 235);
+      doc.text('Karawang, ' + todayDmy, 132, y);
+      doc.text('Kepala Unit Radiologi RSUD Rengasdengklok', 132, y + 6);
+      doc.text('( ' + ((APP.user && APP.user.namaLengkap) || '................................') + ' )', 132, y + 24);
+      doc.save('Laporan_Radiologi_RSUD_' + lbl.replace(/[^a-zA-Z0-9]/g, '_') + '.pdf');
+      google.script.run.withSuccessHandler(function(r) { APP.reportLogs = r.logs; renderReportsView(); })
+        .logReportGeneration(APP.token, { format: 'PDF', periodeTipe: APP.filter.periodeTipe, periodeLabel: lbl, totalPasien: kpi.totalKunjungan, capaianThorax: kpi.capaianThorax, angkaReject: kpi.angkaReject });
+      toast('Laporan PDF berhasil diunduh.');
+    }
+
+    function downloadPptx() {
+      var a = APP.analytics, kpi = a.kpi, t = a.targets, lbl = getFilterPeriodLabel();
+      var pptx = new PptxGenJS(); pptx.layout = 'LAYOUT_16x9';
+      var s1 = pptx.addSlide(); s1.background = { color: '065239' };
+      s1.addText('LAPORAN UTILITAS & EVALUASI MUTU', { x: 0.7, y: 1.5, w: 8.6, fontSize: 28, bold: true, color: 'FFFFFF' });
+      s1.addText('UNIT RADIOLOGI RSUD RENGASDENGKLOK', { x: 0.7, y: 2.3, w: 8.6, fontSize: 20, bold: true, color: 'A7F3D0' });
+      s1.addText('Periode: ' + lbl + ' · Dicetak: ' + fmtIndoDateTime(new Date().toISOString()), { x: 0.7, y: 3.3, w: 8.6, fontSize: 13, color: 'E2E8F0' });
+
+      var s2 = pptx.addSlide();
+      s2.addText('Ringkasan 4 KPI Utama — ' + lbl, { x: 0.5, y: 0.4, w: 9, fontSize: 20, bold: true, color: '065239' });
+      s2.addText('Total Kunjungan: ' + kpi.totalKunjungan + ' Pasien\nCapaian Waktu Tunggu Thorax: ' + kpi.capaianThorax.toFixed(2) + '% (' + kpi.thoraxStatus + ')\nAngka Reject Film: ' + kpi.angkaReject.toFixed(2) + '% (' + kpi.rejectStatus + ')\nAntrean Ekspertise: ' + kpi.menungguEkspertise + ' Pasien', { x: 0.6, y: 1.3, w: 8.5, h: 3.2, fontSize: 16, lineSpacing: 32 });
+
+      var s3 = pptx.addSlide();
+      s3.addText('Profil Pasien (Asal & Jaminan)', { x: 0.5, y: 0.4, w: 9, fontSize: 20, bold: true, color: '065239' });
+      var asalTxt = Object.keys(a.byAsal || {}).map(function(k) { return k + ': ' + a.byAsal[k]; }).join('\n');
+      var jamTxt = Object.keys(a.byJaminan || {}).map(function(k) { return k + ': ' + a.byJaminan[k]; }).join('\n');
+      s3.addText('Asal Pasien:\n' + asalTxt, { x: 0.5, y: 1.1, w: 4.2, h: 4, fontSize: 12 });
+      s3.addText('Jenis Jaminan:\n' + jamTxt, { x: 5.1, y: 1.1, w: 4.2, h: 4, fontSize: 12 });
+
+      var s4 = pptx.addSlide();
+      s4.addText('Demografi & Beban Kerja Shift', { x: 0.5, y: 0.4, w: 9, fontSize: 20, bold: true, color: '065239' });
+      s4.addText('SIF:\n' + Object.keys(a.byShift || {}).map(function(k) { return k + ': ' + a.byShift[k]; }).join('\n'), { x: 0.5, y: 1.2, w: 2.8, h: 3.5, fontSize: 13 });
+      s4.addText('Kategori Usia:\n' + Object.keys(a.byUsia || {}).map(function(k) { return k + ': ' + a.byUsia[k]; }).join('\n'), { x: 3.6, y: 1.2, w: 2.8, h: 3.5, fontSize: 13 });
+      s4.addText('Jenis Kelamin:\n' + Object.keys(a.byGender || {}).map(function(k) { return k + ': ' + a.byGender[k]; }).join('\n'), { x: 6.7, y: 1.2, w: 2.8, h: 3.5, fontSize: 13 });
+
+      var s5 = pptx.addSlide();
+      s5.addText('Top 10 Jenis Pemeriksaan Radiologi', { x: 0.5, y: 0.4, w: 9, fontSize: 20, bold: true, color: '065239' });
+      s5.addText((a.top10Exams || []).map(function(ex, i) { return (i + 1) + '. ' + ex.nama + ' (' + ex.jumlah + ')'; }).join('\n') || 'Belum ada data.', { x: 0.6, y: 1.1, w: 8.8, h: 4.2, fontSize: 13 });
+
+      var s6 = pptx.addSlide();
+      s6.addText('Evaluasi Mutu 1: Waktu Tunggu Thorax (Target >=' + t.thoraxTargetPercent + '%)', { x: 0.5, y: 0.4, w: 9, fontSize: 18, bold: true, color: '065239' });
+      s6.addText((a.monthlyBreakdown || []).map(function(m) { return m.label + ': ' + fmtPct(m.capaianThorax) + ' (' + m.thoraxStatus + ')'; }).join('\n'), { x: 0.6, y: 1.1, w: 8.8, h: 4.2, fontSize: 11 });
+
+      var s7 = pptx.addSlide();
+      s7.addText('Evaluasi Mutu 2: Angka Reject Film (Target <=' + t.rejectMaxPercent + '%)', { x: 0.5, y: 0.4, w: 9, fontSize: 18, bold: true, color: '065239' });
+      s7.addText((a.monthlyBreakdown || []).map(function(m) { return m.label + ': ' + fmtPct(m.angkaReject) + ' (' + m.rejectStatus + ')'; }).join('\n'), { x: 0.6, y: 1.1, w: 8.8, h: 4.2, fontSize: 11 });
+
+      var s8 = pptx.addSlide();
+      s8.addText('Narasi Analisis & Rekomendasi Tindak Lanjut', { x: 0.5, y: 0.4, w: 9, fontSize: 20, bold: true, color: '065239' });
+      s8.addText((a.narasi || []).map(function(n, i) { return (i + 1) + '. ' + n; }).join('\n\n'), { x: 0.6, y: 1.2, w: 8.8, h: 4, fontSize: 13 });
+
+      pptx.writeFile({ fileName: 'Presentasi_Mutu_Radiologi_' + lbl.replace(/[^a-zA-Z0-9]/g, '_') + '.pptx' });
+      google.script.run.withSuccessHandler(function(r) { APP.reportLogs = r.logs; renderReportsView(); })
+        .logReportGeneration(APP.token, { format: 'PPTX', periodeTipe: APP.filter.periodeTipe, periodeLabel: lbl, totalPasien: kpi.totalKunjungan, capaianThorax: kpi.capaianThorax, angkaReject: kpi.angkaReject });
+      toast('Presentasi PPTX (8 Slide) berhasil diunduh.');
+    }
+
+    /* ================= 4. MASTER DATA (DOKTER, RADIOGRAFER, PEMERIKSAAN, MODALITAS & REKAP) ================= */
+    function cancelMasterEdit() {
+      APP.masterEdit = null;
+      renderMasterPage();
+    }
+
+    function editDoc(id) {
+      var found = (APP.master.dokterList || []).find(function(d) { return d.id === id; });
+      if (!found) return;
+      APP.masterEdit = { tab: 'dokter', item: found };
+      renderMasterPage();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function editRad(id) {
+      var found = (APP.master.radiograferList || []).find(function(r) { return r.id === id; });
+      if (!found) return;
+      APP.masterEdit = { tab: 'radiografer', item: found };
+      renderMasterPage();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function editExam(kode) {
+      var found = (APP.master.pemeriksaan || []).find(function(e) { return e.kode === kode; });
+      if (!found) return;
+      APP.masterEdit = { tab: 'pemeriksaan', item: found };
+      renderMasterPage();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function editMod(kode) {
+      var found = (APP.master.modalitasList || []).find(function(md) { return md.kode === kode; });
+      if (!found) return;
+      APP.masterEdit = { tab: 'modalitas', item: found };
+      renderMasterPage();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function renderMasterPage() {
+      var m = APP.master;
+      var q = APP.masterSearch.toLowerCase();
+      var ed = (APP.masterEdit && APP.masterEdit.tab === APP.masterTab) ? APP.masterEdit.item : null;
+      var tabs = [
+        ['dokter', 'Master Dokter DPJP (' + (m.dokterList || []).length + ')'],
+        ['radiografer', 'Master Radiografer (' + (m.radiograferList || []).length + ')'],
+        ['pemeriksaan', 'Master Pemeriksaan (' + (m.pemeriksaan || []).length + ')'],
+        ['modalitas', 'Master Modalitas (' + (m.modalitasList || []).length + ')'],
+        ['rekap', 'Target Mutu & Rekap Master']
+      ];
+
+      var html = '<div class="space-y-5">' +
+        '<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl overflow-hidden">' +
+          '<div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">' +
+            '<div><h3 class="text-base font-bold text-slate-900 dark:text-white">Data Master Radiologi (Dokter, Radiografer, Pemeriksaan &amp; Modalitas)</h3>' +
+            '<p class="text-xs text-slate-500">Tambah, edit, atau hapus langsung data master. Otomatis tersinkron ke formulir Input Pemeriksaan &amp; Spreadsheet.</p></div>' +
+            '<div class="flex flex-wrap gap-1.5">' + tabs.map(function(tb) {
+              var act = APP.masterTab === tb[0];
+              return '<button onclick="APP.masterTab=\'' + tb[0] + '\'; APP.masterSearch=\'\'; APP.masterEdit=null; renderMasterPage();" class="px-3.5 py-2 text-xs rounded-full ' +
+                (act ? 'bg-[#15803D] text-white font-semibold' : 'bg-[#F4F6FA] dark:bg-slate-800 text-slate-600 dark:text-slate-300') + '">' + tb[1] + '</button>';
+            }).join('') + '</div>' +
+          '</div>';
+
+      if (APP.masterTab === 'dokter') {
+        var docs = (m.dokterList || []).filter(function(d) {
+          return !q || (d.nama + ' ' + d.spesialisasi + ' ' + d.nipSip + ' ' + d.id).toLowerCase().indexOf(q) !== -1;
+        });
+        html += '<div class="p-5 space-y-4">' +
+          (ed ? '<div class="px-4 py-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 flex items-center justify-between text-xs"><span class="font-semibold text-indigo-800 dark:text-indigo-200">Mode Edit Dokter: <span class="font-mono">' + esc(ed.id) + '</span> &mdash; ' + esc(ed.nama) + '</span><button type="button" onclick="cancelMasterEdit()" class="text-indigo-700 dark:text-indigo-300 font-bold hover:underline">Batal Edit</button></div>' : '') +
+          '<form onsubmit="submitDoctor(event)" class="grid grid-cols-1 sm:grid-cols-6 gap-2.5 p-4 rounded-2xl ' + (ed ? 'bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-200 dark:border-indigo-800' : 'bg-[#F4F6FA] dark:bg-slate-800/70') + '">' +
+            '<input id="md-id" type="hidden" value="' + esc(ed ? ed.id : '') + '" />' +
+            '<input id="md-nama" required value="' + esc(ed ? ed.nama : '') + '" placeholder="Nama Lengkap Dokter & Gelar *" class="sm:col-span-2 px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<input id="md-sip" value="' + esc(ed ? (ed.nipSip || '') : '') + '" placeholder="NIP / Nomor SIP" class="px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<input id="md-smf" value="' + esc(ed ? (ed.spesialisasi || '') : '') + '" placeholder="Spesialisasi / SMF" class="px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<input id="md-kontak" value="' + esc(ed ? (ed.kontak || '') : '') + '" placeholder="Kontak On-Call" class="px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<input id="md-jadwal" value="' + esc(ed ? (ed.jadwal || '') : 'On-Call Konsulen 24 Jam') + '" placeholder="Jadwal / Shift" class="px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<div class="sm:col-span-6 flex flex-wrap items-center justify-between gap-2">' +
+              '<input type="text" value="' + esc(APP.masterSearch) + '" oninput="APP.masterSearch=this.value; renderMasterPage();" placeholder="Cari Nama Dokter / SMF / SIP..." class="w-64 px-3.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+              '<div class="flex items-center gap-2">' +
+                (ed ? '<button type="button" onclick="cancelMasterEdit()" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-full">Batal</button>' : '') +
+                '<button type="submit" class="px-5 py-2 text-xs font-semibold text-white ' + (ed ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-[#15803D] hover:bg-[#166534]') + ' rounded-full">' + (ed ? 'Simpan Perubahan Dokter' : '+ Simpan Dokter DPJP') + '</button>' +
+              '</div>' +
+            '</div>' +
+          '</form>' +
+          '<div class="overflow-x-auto"><table class="w-full text-xs text-left border-collapse"><thead><tr class="bg-[#F4F6FA] dark:bg-slate-800 text-slate-500 text-[11px]"><th class="py-3 px-4">ID &amp; NAMA DOKTER</th><th class="py-3 px-4">NIP / NOMOR SIP</th><th class="py-3 px-4">SPESIALISASI / SMF</th><th class="py-3 px-4">KONTAK</th><th class="py-3 px-4">JADWAL</th><th class="py-3 px-4">STATUS</th><th class="py-3 px-4 text-right">AKSI KELOLA</th></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
+            docs.map(function(d) {
+              return '<tr><td class="py-3 px-4"><div class="font-bold">' + esc(d.nama) + '</div><div class="text-[10px] font-mono text-slate-400">ID: ' + esc(d.id) + '</div></td><td class="py-3 px-4 font-mono text-[11px]">' + esc(d.nipSip || '-') + '</td><td class="py-3 px-4">' + esc(d.spesialisasi || '-') + '</td><td class="py-3 px-4 font-mono">' + esc(d.kontak || '-') + '</td><td class="py-3 px-4">' + esc(d.jadwal || '-') + '</td><td class="py-3 px-4"><span class="text-emerald-700 font-bold">AKTIF</span></td><td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">' +
+                '<button type="button" onclick="editDoc(\'' + esc(d.id) + '\')" class="px-3 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full">Edit</button>' +
+                '<button type="button" onclick="deleteDoc(\'' + esc(d.id) + '\')" class="px-3 py-1 text-[11px] font-medium text-rose-600 border border-rose-200 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-full">Hapus</button>' +
+              '</td></tr>';
+            }).join('') +
+          '</tbody></table></div></div>';
+      } else if (APP.masterTab === 'radiografer') {
+        var rads = (m.radiograferList || []).filter(function(r) {
+          return !q || (r.nama + ' ' + r.jabatan + ' ' + r.nipStr + ' ' + r.id).toLowerCase().indexOf(q) !== -1;
+        });
+        html += '<div class="p-5 space-y-4">' +
+          (ed ? '<div class="px-4 py-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 flex items-center justify-between text-xs"><span class="font-semibold text-indigo-800 dark:text-indigo-200">Mode Edit Radiografer: <span class="font-mono">' + esc(ed.id) + '</span> &mdash; ' + esc(ed.nama) + '</span><button type="button" onclick="cancelMasterEdit()" class="text-indigo-700 dark:text-indigo-300 font-bold hover:underline">Batal Edit</button></div>' : '') +
+          '<form onsubmit="submitRadiografer(event)" class="grid grid-cols-1 sm:grid-cols-6 gap-2.5 p-4 rounded-2xl ' + (ed ? 'bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-200 dark:border-indigo-800' : 'bg-[#F4F6FA] dark:bg-slate-800/70') + '">' +
+            '<input id="mr-id" type="hidden" value="' + esc(ed ? ed.id : '') + '" />' +
+            '<input id="mr-nama" required value="' + esc(ed ? ed.nama : '') + '" placeholder="Nama Lengkap Radiografer *" class="sm:col-span-2 px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<input id="mr-nip" value="' + esc(ed ? (ed.nipStr || '') : '') + '" placeholder="NIP / Nomor STR" class="px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<input id="mr-jabatan" value="' + esc(ed ? (ed.jabatan || '') : 'Radiografer Pelaksana') + '" placeholder="Jabatan" class="px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<input id="mr-kontak" value="' + esc(ed ? (ed.kontak || '') : '') + '" placeholder="Kontak HP" class="px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<input id="mr-jadwal" value="' + esc(ed ? (ed.jadwal || '') : 'Rotasi SIF 1-3') + '" placeholder="Jadwal / Shift" class="px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<div class="sm:col-span-6 flex flex-wrap items-center justify-between gap-2">' +
+              '<input type="text" value="' + esc(APP.masterSearch) + '" oninput="APP.masterSearch=this.value; renderMasterPage();" placeholder="Cari Nama Radiografer / NIP / Jabatan..." class="w-64 px-3.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+              '<div class="flex items-center gap-2">' +
+                (ed ? '<button type="button" onclick="cancelMasterEdit()" class="px-4 py-2 text-xs font-semibold text-slate-600 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-full">Batal</button>' : '') +
+                '<button type="submit" class="px-5 py-2 text-xs font-semibold text-white ' + (ed ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-[#15803D] hover:bg-[#166534]') + ' rounded-full">' + (ed ? 'Simpan Perubahan Radiografer' : '+ Simpan Radiografer') + '</button>' +
+              '</div>' +
+            '</div>' +
+          '</form>' +
+          '<div class="overflow-x-auto"><table class="w-full text-xs text-left border-collapse"><thead><tr class="bg-[#F4F6FA] dark:bg-slate-800 text-slate-500 text-[11px]"><th class="py-3 px-4">ID &amp; NAMA RADIOGRAFER</th><th class="py-3 px-4">NIP / STR</th><th class="py-3 px-4">JABATAN</th><th class="py-3 px-4">KONTAK</th><th class="py-3 px-4">JADWAL</th><th class="py-3 px-4 text-right">AKSI KELOLA</th></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
+            rads.map(function(r) {
+              return '<tr><td class="py-3 px-4"><div class="font-bold">' + esc(r.nama) + '</div><div class="text-[10px] font-mono text-slate-400">ID: ' + esc(r.id) + '</div></td><td class="py-3 px-4 font-mono text-[11px]">' + esc(r.nipStr || '-') + '</td><td class="py-3 px-4">' + esc(r.jabatan || '-') + '</td><td class="py-3 px-4 font-mono">' + esc(r.kontak || '-') + '</td><td class="py-3 px-4">' + esc(r.jadwal || '-') + '</td><td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">' +
+                '<button type="button" onclick="editRad(\'' + esc(r.id) + '\')" class="px-3 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full">Edit</button>' +
+                '<button type="button" onclick="deleteRad(\'' + esc(r.id) + '\')" class="px-3 py-1 text-[11px] font-medium text-rose-600 border border-rose-200 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-full">Hapus</button>' +
+              '</td></tr>';
+            }).join('') +
+          '</tbody></table></div></div>';
+      } else if (APP.masterTab === 'pemeriksaan') {
+        var exs = (m.pemeriksaan || []).filter(function(e) {
+          return !q || (e.nama + ' ' + e.modalitas + ' ' + e.kode).toLowerCase().indexOf(q) !== -1;
+        });
+        html += '<div class="p-5 space-y-4">' +
+          (ed ? '<div class="px-4 py-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 flex items-center justify-between text-xs"><span class="font-semibold text-indigo-800 dark:text-indigo-200">Mode Edit Pemeriksaan: <span class="font-mono">' + esc(ed.kode) + '</span> &mdash; ' + esc(ed.nama) + '</span><button type="button" onclick="cancelMasterEdit()" class="text-indigo-700 dark:text-indigo-300 font-bold hover:underline">Batal Edit</button></div>' : '') +
+          '<form onsubmit="submitExam(event)" class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 p-4 rounded-2xl ' + (ed ? 'bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-200 dark:border-indigo-800' : 'bg-[#F4F6FA] dark:bg-slate-800/70') + '">' +
+            '<input id="me-kode" type="hidden" value="' + esc(ed ? ed.kode : '') + '" />' +
+            '<input id="me-nama" required value="' + esc(ed ? ed.nama : '') + '" placeholder="Nama Pemeriksaan Baru *" class="sm:col-span-2 px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<select id="me-mod" class="px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full">' +
+              (m.modalitas || []).map(function(md) { return '<option value="' + esc(md) + '"' + (ed && ed.modalitas === md ? ' selected' : '') + '>' + esc(md) + '</option>'; }).join('') +
+            '</select>' +
+            '<div class="flex items-center gap-1.5">' +
+              (ed ? '<button type="button" onclick="cancelMasterEdit()" class="px-3 py-2 text-xs font-semibold text-slate-600 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-full">Batal</button>' : '') +
+              '<button type="submit" class="flex-1 px-4 py-2 text-xs font-semibold text-white ' + (ed ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-[#15803D] hover:bg-[#166534]') + ' rounded-full">' + (ed ? 'Simpan Perubahan' : '+ Tambah Pemeriksaan') + '</button>' +
+            '</div>' +
+            '<label class="sm:col-span-2 inline-flex items-center gap-2 text-xs"><input id="me-thorax" type="checkbox"' + (ed && ed.isThorax ? ' checked' : '') + ' class="w-4 h-4 accent-emerald-600" /><span>Masuk Indikator Mutu Foto Thorax</span></label>' +
+            '<input type="text" value="' + esc(APP.masterSearch) + '" oninput="APP.masterSearch=this.value; renderMasterPage();" placeholder="Filter 146 pemeriksaan..." class="sm:col-span-2 px-3.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+          '</form>' +
+          '<div class="max-h-96 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800">' +
+            exs.map(function(e) {
+              return '<div class="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"><div><span class="font-mono text-slate-400 mr-2">' + esc(e.kode) + '</span><span class="font-semibold">' + esc(e.nama) + '</span> <span class="text-slate-500">&middot; ' + esc(e.modalitas) + '</span>' + (e.isThorax ? ' <span class="text-emerald-700 font-bold">&middot; Thorax</span>' : '') + '</div><div class="whitespace-nowrap space-x-1.5 shrink-0">' +
+                '<button type="button" onclick="editExam(\'' + esc(e.kode) + '\')" class="px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full">Edit</button>' +
+                '<button type="button" onclick="deleteExam(\'' + esc(e.kode) + '\')" class="px-2.5 py-1 text-[11px] font-medium text-rose-600 border border-rose-200 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-full">Hapus</button>' +
+              '</div></div>';
+            }).join('') +
+          '</div></div>';
+      } else if (APP.masterTab === 'modalitas') {
+        var mods = (m.modalitasList || []).filter(function(md) {
+          return !q || (md.kode + ' ' + md.nama + ' ' + (md.ruangan || '')).toLowerCase().indexOf(q) !== -1;
+        });
+        html += '<div class="p-5 space-y-4">' +
+          (ed ? '<div class="px-4 py-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 flex items-center justify-between text-xs"><span class="font-semibold text-indigo-800 dark:text-indigo-200">Mode Edit Modalitas: <span class="font-mono">' + esc(ed.kode) + '</span> &mdash; ' + esc(ed.nama) + '</span><button type="button" onclick="cancelMasterEdit()" class="text-indigo-700 dark:text-indigo-300 font-bold hover:underline">Batal Edit</button></div>' : '') +
+          '<form onsubmit="submitModality(event)" class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 p-4 rounded-2xl ' + (ed ? 'bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-200 dark:border-indigo-800' : 'bg-[#F4F6FA] dark:bg-slate-800/70') + '">' +
+            '<input id="mm-kode" type="hidden" value="' + esc(ed ? ed.kode : '') + '" />' +
+            '<input id="mm-nama" required value="' + esc(ed ? ed.nama : '') + '" placeholder="Nama Modalitas / Alat Radiologi *" class="sm:col-span-2 px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<input id="mm-ruang" value="' + esc(ed ? (ed.ruangan || '') : '') + '" placeholder="Lokasi / Ruangan Alat" class="px-3.5 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<div class="flex items-center gap-1.5">' +
+              (ed ? '<button type="button" onclick="cancelMasterEdit()" class="px-3 py-2 text-xs font-semibold text-slate-600 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-full">Batal</button>' : '') +
+              '<button type="submit" class="flex-1 px-4 py-2 text-xs font-semibold text-white ' + (ed ? 'bg-indigo-600 hover:bg-indigo-700' : 'bg-[#15803D] hover:bg-[#166534]') + ' rounded-full">' + (ed ? 'Simpan Perubahan' : '+ Tambah Modalitas') + '</button>' +
+            '</div>' +
+            '<input type="text" value="' + esc(APP.masterSearch) + '" oninput="APP.masterSearch=this.value; renderMasterPage();" placeholder="Cari Modalitas / Ruangan..." class="sm:col-span-2 px-3.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+          '</form>' +
+          '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead><tr class="bg-[#F4F6FA] dark:bg-slate-800 text-slate-500"><th class="py-3 px-4">KODE</th><th class="py-3 px-4">NAMA MODALITAS</th><th class="py-3 px-4">RUANGAN / LOKASI</th><th class="py-3 px-4 text-center">JML PEMERIKSAAN</th><th class="py-3 px-4 text-right">AKSI KELOLA</th></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
+            mods.map(function(md) {
+              var cnt = (m.pemeriksaan || []).filter(function(ex) { return ex.modalitas === md.nama; }).length;
+              return '<tr><td class="py-3 px-4 font-mono font-bold">' + esc(md.kode) + '</td><td class="py-3 px-4 font-semibold">' + esc(md.nama) + '</td><td class="py-3 px-4">' + esc(md.ruangan || '-') + '</td><td class="py-3 px-4 text-center font-mono font-bold">' + cnt + '</td><td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5">' +
+                '<button type="button" onclick="editMod(\'' + esc(md.kode) + '\')" class="px-3 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full">Edit</button>' +
+                '<button type="button" onclick="deleteMod(\'' + esc(md.kode) + '\')" class="px-3 py-1 text-[11px] font-medium text-rose-600 border border-rose-200 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-full">Hapus</button>' +
+              '</td></tr>';
+            }).join('') +
+          '</tbody></table></div></div>';
+      } else {
+        var t = APP.targets;
+        html += '<div class="p-5 grid grid-cols-1 lg:grid-cols-2 gap-5">' +
+          '<div class="p-5 rounded-2xl bg-[#F4F6FA] dark:bg-slate-800/70 space-y-3">' +
+            '<h4 class="text-sm font-bold">Parameter Target Mutu Unit</h4>' +
+            '<div><label class="block text-xs mb-1">Batas Waktu Tunggu Thorax (Menit)</label><input id="tm-min" type="number" value="' + t.thoraxMaxMinutes + '" class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl" /></div>' +
+            '<div><label class="block text-xs mb-1">Target Capaian Thorax (%)</label><input id="tm-pct" type="number" value="' + t.thoraxTargetPercent + '" class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl" /></div>' +
+            '<div><label class="block text-xs mb-1">Batas Maksimal Reject Film (%)</label><input id="tm-rej" type="number" step="0.1" value="' + t.rejectMaxPercent + '" class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl" /></div>' +
+            '<button onclick="saveTargets()" class="w-full py-2.5 bg-[#15803D] text-white text-xs font-bold rounded-full">Simpan Target Mutu</button>' +
+          '</div>' +
+          '<div class="p-5 rounded-2xl border border-slate-200 dark:border-slate-700 space-y-3">' +
+            '<h4 class="text-sm font-bold">Tabel Rekapan Master Data Unit Radiologi</h4>' +
+            '<table class="w-full text-xs text-left"><tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
+              '<tr><td class="py-2 font-medium">Total Dokter DPJP Terdaftar</td><td class="py-2 text-right font-mono font-bold">' + (m.dokterList || []).length + ' Dokter</td></tr>' +
+              '<tr><td class="py-2 font-medium">Total Radiografer Terdaftar</td><td class="py-2 text-right font-mono font-bold">' + (m.radiograferList || []).length + ' Petugas</td></tr>' +
+              '<tr><td class="py-2 font-medium">Total Modalitas Alat Aktif</td><td class="py-2 text-right font-mono font-bold">' + (m.modalitasList || []).length + ' Modalitas</td></tr>' +
+              '<tr><td class="py-2 font-medium">Total Master Jenis Pemeriksaan</td><td class="py-2 text-right font-mono font-bold">' + (m.pemeriksaan || []).length + ' Tindakan</td></tr>' +
+              '<tr><td class="py-2 font-medium">Pemeriksaan Indikator Thorax</td><td class="py-2 text-right font-mono font-bold">' + (m.pemeriksaan || []).filter(function(x) { return x.isThorax; }).length + ' Tindakan</td></tr>' +
+            '</tbody></table>' +
+          '</div>' +
+        '</div>';
+      }
+
+      html += '</div></div>';
+      document.getElementById('page-container').innerHTML = html;
+    }
+
+    function submitDoctor(e) {
+      e.preventDefault();
+      var editId = document.getElementById('md-id').value.trim();
+      setLoading(true, editId ? 'Memperbarui Dokter DPJP...' : 'Menyimpan Dokter DPJP...');
+      google.script.run.withSuccessHandler(function(r) {
+        setLoading(false); APP.master = r.master; APP.masterEdit = null;
+        toast(editId ? 'Data Dokter DPJP diperbarui.' : 'Dokter DPJP tersimpan.');
+        renderMasterPage();
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); })
+      .saveDoctor(APP.token, {
+        id: editId,
+        nama: document.getElementById('md-nama').value.trim(),
+        nipSip: document.getElementById('md-sip').value.trim(),
+        spesialisasi: document.getElementById('md-smf').value.trim(),
+        kontak: document.getElementById('md-kontak').value.trim(),
+        jadwal: document.getElementById('md-jadwal').value.trim()
+      });
+    }
+    function deleteDoc(id) {
+      if (!confirm('Hapus dokter ini dari master?')) return;
+      setLoading(true, 'Menghapus...');
+      google.script.run.withSuccessHandler(function(r) { setLoading(false); APP.master = r.master; if (APP.masterEdit && APP.masterEdit.item && APP.masterEdit.item.id === id) APP.masterEdit = null; toast('Dokter dihapus.', 'info'); renderMasterPage(); })
+        .withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); }).deleteDoctor(APP.token, id);
+    }
+
+    function submitRadiografer(e) {
+      e.preventDefault();
+      var editId = document.getElementById('mr-id').value.trim();
+      setLoading(true, editId ? 'Memperbarui Radiografer...' : 'Menyimpan Radiografer...');
+      google.script.run.withSuccessHandler(function(r) {
+        setLoading(false); APP.master = r.master; APP.masterEdit = null;
+        toast(editId ? 'Data Radiografer diperbarui.' : 'Radiografer tersimpan.');
+        renderMasterPage();
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); })
+      .saveRadiografer(APP.token, {
+        id: editId,
+        nama: document.getElementById('mr-nama').value.trim(),
+        nipStr: document.getElementById('mr-nip').value.trim(),
+        jabatan: document.getElementById('mr-jabatan').value.trim(),
+        kontak: document.getElementById('mr-kontak').value.trim(),
+        jadwal: document.getElementById('mr-jadwal').value.trim()
+      });
+    }
+    function deleteRad(id) {
+      if (!confirm('Hapus radiografer ini dari master?')) return;
+      setLoading(true, 'Menghapus...');
+      google.script.run.withSuccessHandler(function(r) { setLoading(false); APP.master = r.master; if (APP.masterEdit && APP.masterEdit.item && APP.masterEdit.item.id === id) APP.masterEdit = null; toast('Radiografer dihapus.', 'info'); renderMasterPage(); })
+        .withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); }).deleteRadiografer(APP.token, id);
+    }
+
+    function submitExam(e) {
+      e.preventDefault();
+      var editKode = document.getElementById('me-kode').value.trim();
+      setLoading(true, editKode ? 'Memperbarui pemeriksaan...' : 'Menambahkan pemeriksaan...');
+      google.script.run.withSuccessHandler(function(r) {
+        setLoading(false); APP.master = r.master; APP.masterEdit = null;
+        toast(editKode ? 'Data pemeriksaan diperbarui.' : 'Pemeriksaan ditambahkan.');
+        renderMasterPage();
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); })
+      .saveMasterItem(APP.token, {
+        kategori: 'PEMERIKSAAN',
+        kode: editKode,
+        nama: document.getElementById('me-nama').value.trim(),
+        atributTambahan: document.getElementById('me-mod').value,
+        isThorax: document.getElementById('me-thorax').checked
+      });
+    }
+    function deleteExam(kode) {
+      if (!confirm('Hapus pemeriksaan ' + kode + '?')) return;
+      setLoading(true, 'Menghapus...');
+      google.script.run.withSuccessHandler(function(r) { setLoading(false); APP.master = r.master; if (APP.masterEdit && APP.masterEdit.item && APP.masterEdit.item.kode === kode) APP.masterEdit = null; toast('Pemeriksaan dihapus.', 'info'); renderMasterPage(); })
+        .withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); }).deleteMasterItem(APP.token, 'PEMERIKSAAN', kode);
+    }
+
+    function submitModality(e) {
+      e.preventDefault();
+      var editKode = document.getElementById('mm-kode').value.trim();
+      setLoading(true, editKode ? 'Memperbarui modalitas...' : 'Menyimpan modalitas...');
+      google.script.run.withSuccessHandler(function(r) {
+        setLoading(false); APP.master = r.master; APP.masterEdit = null;
+        toast(editKode ? 'Data modalitas diperbarui.' : 'Modalitas tersimpan.');
+        renderMasterPage();
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); })
+      .saveModality(APP.token, {
+        kode: editKode,
+        nama: document.getElementById('mm-nama').value.trim(),
+        ruangan: document.getElementById('mm-ruang').value.trim()
+      });
+    }
+    function deleteMod(kode) {
+      if (!confirm('Hapus modalitas ' + kode + '?')) return;
+      setLoading(true, 'Menghapus...');
+      google.script.run.withSuccessHandler(function(r) { setLoading(false); APP.master = r.master; if (APP.masterEdit && APP.masterEdit.item && APP.masterEdit.item.kode === kode) APP.masterEdit = null; toast('Modalitas dihapus.', 'info'); renderMasterPage(); })
+        .withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); }).deleteModality(APP.token, kode);
+    }
+
+    function saveTargets() {
+      setLoading(true, 'Menyimpan target mutu...');
+      google.script.run.withSuccessHandler(function(r) {
+        setLoading(false); APP.targets = r.targets; toast('Parameter target mutu diperbarui.'); renderMasterPage();
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); })
+      .updateQualityTargets(APP.token, {
+        thoraxMaxMinutes: Number(document.getElementById('tm-min').value),
+        thoraxTargetPercent: Number(document.getElementById('tm-pct').value),
+        rejectMaxPercent: Number(document.getElementById('tm-rej').value)
+      });
+    }
+
+    /* ================= 5. HAK AKSES ROLE & MANAJEMEN AKUN (PLAIN-TEXT PASSWORD + UBAH PASSWORD) ================= */
+    function loadAccessPage() {
+      setLoading(true, 'Memuat akun petugas & hak akses...');
+      google.script.run.withSuccessHandler(function(res) {
+        setLoading(false); APP.usersData = res; renderAccessPage();
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); }).getUsersAndRoles(APP.token);
+    }
+
+    function renderAccessPage() {
+      var roles = ['ADMIN', 'RADIOGRAFER', 'MANAJEMEN'];
+      var feats = [
+        ['dashboard', 'Dashboard Analitik'],
+        ['input_pemeriksaan', 'Input Pemeriksaan Baru'],
+        ['edit_pemeriksaan', 'Edit Pemeriksaan'],
+        ['hapus_pemeriksaan', 'Hapus Pemeriksaan'],
+        ['update_ekspertise', 'Input / Update Ekspertise'],
+        ['generate_laporan', 'Generator Laporan PDF/PPTX'],
+        ['master_data', 'Kelola Master Data & Target'],
+        ['manajemen_user_role', 'Kelola User & Hak Akses']
+      ];
+      var rp = APP.usersData.rolePermissions || {};
+      var users = APP.usersData.users || [];
+
+      var html = '<div class="space-y-5">' +
+        '<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl overflow-hidden">' +
+          '<div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">' +
+            '<div><h3 class="text-sm font-bold">Matriks Hak Akses Fitur per Role</h3><p class="text-xs text-slate-500">Centang langsung lalu simpan ke sheet HAK_AKSES_ROLE.</p></div>' +
+            '<button onclick="saveRolesMatrix()" class="px-4 py-2 text-xs font-bold text-white bg-[#15803D] rounded-full">Simpan Hak Akses</button>' +
+          '</div>' +
+          '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead><tr class="bg-[#F4F6FA] dark:bg-slate-800"><th class="py-3 px-4">Fitur</th>' +
+            roles.map(function(r) { return '<th class="py-3 px-4 text-center font-bold">' + r + '</th>'; }).join('') +
+          '</tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
+            feats.map(function(f) {
+              return '<tr><td class="py-3 px-4 font-semibold">' + f[1] + '</td>' + roles.map(function(r) {
+                var chk = rp[r] && rp[r][f[0]];
+                var locked = (r === 'ADMIN' && f[0] === 'manajemen_user_role');
+                return '<td class="py-3 px-4 text-center"><input type="checkbox" data-role="' + r + '" data-feat="' + f[0] + '" ' + (chk ? 'checked' : '') + ' ' + (locked ? 'disabled' : '') + ' class="w-4 h-4 accent-emerald-600 role-chk" /></td>';
+              }).join('') + '</tr>';
+            }).join('') +
+          '</tbody></table></div>' +
+        '</div>' +
+
+        '<div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 space-y-4">' +
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div><h3 class="text-sm font-bold">Manajemen Akun Petugas (Password Tanpa Hash)</h3><p class="text-xs text-slate-500">Admin dapat melihat password petugas atau menggantinya langsung jika lupa.</p></div>' +
+            '<button onclick="APP.showPasswords=!APP.showPasswords; renderAccessPage();" class="px-3.5 py-1.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 rounded-full">' + (APP.showPasswords ? 'Sembunyikan Password' : 'Tampilkan Semua Password') + '</button>' +
+          '</div>' +
+          '<form onsubmit="submitNewUser(event)" class="grid grid-cols-1 sm:grid-cols-6 gap-2.5">' +
+            '<input id="u-uname" required placeholder="Username" class="px-3.5 py-2 text-xs bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<input id="u-nama" required placeholder="Nama Lengkap" class="sm:col-span-2 px-3.5 py-2 text-xs bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<input id="u-jab" placeholder="Jabatan" class="px-3.5 py-2 text-xs bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<select id="u-role" class="px-3.5 py-2 text-xs bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full"><option value="RADIOGRAFER">RADIOGRAFER</option><option value="ADMIN">ADMIN</option><option value="MANAJEMEN">MANAJEMEN</option></select>' +
+            '<input id="u-pass" required minlength="4" placeholder="Password (min 4)" class="px-3.5 py-2 text-xs font-mono bg-[#F4F6FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-full" />' +
+            '<div class="sm:col-span-6 flex justify-end"><button type="submit" class="px-5 py-2 bg-[#15803D] text-white text-xs font-bold rounded-full">+ Simpan Akun Petugas</button></div>' +
+          '</form>' +
+          '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead><tr class="bg-[#F4F6FA] dark:bg-slate-800 text-slate-500"><th class="py-3 px-4">Username</th><th class="py-3 px-4">Password</th><th class="py-3 px-4">Nama Lengkap</th><th class="py-3 px-4">Jabatan</th><th class="py-3 px-4">Role</th><th class="py-3 px-4 text-right">Aksi</th></tr></thead><tbody class="divide-y divide-slate-100 dark:divide-slate-800">' +
+            users.map(function(u) {
+              return '<tr><td class="py-3 px-4 font-mono font-bold">' + esc(u.username) + '</td><td class="py-3 px-4 font-mono">' + (APP.showPasswords ? '<span class="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-semibold">' + esc(u.password) + '</span>' : '&bull;&bull;&bull;&bull;&bull;&bull;') + '</td><td class="py-3 px-4">' + esc(u.namaLengkap) + '</td><td class="py-3 px-4 text-slate-500">' + esc(u.jabatan) + '</td><td class="py-3 px-4 font-bold text-indigo-600">' + esc(u.role) + '</td><td class="py-3 px-4 text-right whitespace-nowrap space-x-1.5"><button onclick="openChangePasswordModal(false, \'' + esc(u.username) + '\')" class="px-2.5 py-1 text-[11px] font-semibold bg-[#DCD6F7] text-slate-900 rounded-full">Ubah Password</button><button onclick="deleteUserAccount(\'' + esc(u.username) + '\')" class="text-rose-600 text-xs hover:underline">Hapus</button></td></tr>';
+            }).join('') +
+          '</tbody></table></div>' +
+        '</div>' +
+      '</div>';
+      document.getElementById('page-container').innerHTML = html;
+    }
+
+    function saveRolesMatrix() {
+      var matrix = { ADMIN: {}, RADIOGRAFER: {}, MANAJEMEN: {} };
+      document.querySelectorAll('.role-chk').forEach(function(el) {
+        matrix[el.getAttribute('data-role')][el.getAttribute('data-feat')] = el.checked;
+      });
+      setLoading(true, 'Menyimpan hak akses role...');
+      google.script.run.withSuccessHandler(function(r) {
+        setLoading(false); APP.usersData.rolePermissions = r.rolePermissions; toast('Hak akses role diperbarui.');
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); }).saveRolePermissions(APP.token, matrix);
+    }
+
+    function submitNewUser(e) {
+      e.preventDefault();
+      setLoading(true, 'Menyimpan akun...');
+      google.script.run.withSuccessHandler(function(r) {
+        setLoading(false); APP.usersData = r.data; toast('Akun petugas tersimpan.'); renderAccessPage();
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); })
+      .saveUser(APP.token, {
+        username: document.getElementById('u-uname').value.trim(),
+        namaLengkap: document.getElementById('u-nama').value.trim(),
+        jabatan: document.getElementById('u-jab').value.trim(),
+        role: document.getElementById('u-role').value,
+        password: document.getElementById('u-pass').value.trim(),
+        statusAktif: true
+      });
+    }
+
+    function deleteUserAccount(uname) {
+      if (!confirm('Hapus akun ' + uname + '?')) return;
+      setLoading(true, 'Menghapus akun...');
+      google.script.run.withSuccessHandler(function(r) {
+        setLoading(false); APP.usersData = r.data; toast('Akun dihapus.', 'info'); renderAccessPage();
+      }).withFailureHandler(function(err) { setLoading(false); toast(err.message, 'error'); }).deleteUser(APP.token, uname);
+    }
+  </script>
+</body>
+</html>

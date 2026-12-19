@@ -1,0 +1,1363 @@
+import 'dotenv/config';
+import express, { Request, Response, NextFunction } from 'express';
+import http from 'http';
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import { WebSocketServer, WebSocket } from 'ws';
+import {
+  AuditLogItem,
+  CrossUnitReferral,
+  FeatureKey,
+  NotificationItem,
+  PeriodFilter,
+  RoleCode,
+  RolePermissionsMap,
+  ServiceRecord,
+  UnitCode,
+  UserProfile,
+} from './src/shared/types.ts';
+import {
+  calculateAge,
+  calculateWaitDuration,
+  detectActiveShift,
+  evaluateWaitStatus,
+  formatIndoDateTime,
+  getQuarter,
+  normalizeIsoDate,
+} from './src/shared/dateUtils.ts';
+import { UNIT_MAP } from './src/shared/unitsData.ts';
+import {
+  createInitialSeedState,
+  hashPassword,
+  PersistedState,
+  StoredUser,
+  verifyPassword,
+} from './server/seedData.ts';
+import { computeAnalytics } from './src/shared/analytics.ts';
+import {
+  detectSlaAnomalies,
+  extractRecordFromNote,
+  generateExecutiveSummary,
+} from './server/ai.ts';
+
+const PORT = Number(process.env.PORT || 3000);
+const IS_PROD = process.env.NODE_ENV === 'production';
+const DATA_DIR = path.resolve(process.cwd(), '.data');
+const STATE_FILE = path.join(DATA_DIR, 'rsud-state.json');
+
+const SUPABASE_CONFIGURED = Boolean(
+  process.env.VITE_SUPABASE_URL?.trim() && process.env.VITE_SUPABASE_ANON_KEY?.trim()
+);
+
+// ===================== STATE PERSISTENCE =====================
+function loadState(): PersistedState {
+  try {
+    if (fs.existsSync(STATE_FILE)) {
+      const raw = fs.readFileSync(STATE_FILE, 'utf-8');
+      const parsed = JSON.parse(raw) as PersistedState;
+      if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.records)) {
+        return parsed;
+      }
+    }
+  } catch (err) {
+    console.error('Failed to load state file, regenerating seed:', err);
+  }
+  const seed = createInitialSeedState();
+  saveState(seed);
+  return seed;
+}
+
+function saveState(next: PersistedState): void {
+  try {
+    if (!fs.existsSync(DATA_DIR)) {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+    }
+    const tmp = `${STATE_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(next), 'utf-8');
+    fs.renameSync(tmp, STATE_FILE);
+  } catch (err) {
+    console.error('Failed to persist state:', err);
+  }
+}
+
+let state: PersistedState = loadState();
+
+// In-memory session tokens (never persisted as plaintext client credentials)
+interface SessionEntry {
+  userId: string;
+  createdAt: number;
+  expiresAt: number;
+}
+const SESSION_TTL_MS = 1000 * 60 * 60 * 8; // 8 hours
+const sessions = new Map<string, SessionEntry>();
+
+function toPublicUser(u: StoredUser): UserProfile {
+  return {
+    id: u.id,
+    username: u.username,
+    namaLengkap: u.namaLengkap,
+    jabatan: u.jabatan,
+    nipStr: u.nipStr,
+    role: u.role,
+    unitCode: u.unitCode,
+    statusAktif: u.statusAktif,
+  };
+}
+
+// ===================== REAL-TIME WEBSOCKET HUB =====================
+const app = express();
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+interface AuthedSocket extends WebSocket {
+  userId?: string;
+  unitCode?: UnitCode | 'ALL';
+  role?: RoleCode;
+}
+
+function broadcastEvent(
+  event: string,
+  payload: unknown,
+  targetUnit: UnitCode | 'ALL' = 'ALL'
+): void {
+  const msg = JSON.stringify({ event, payload, timestamp: new Date().toISOString() });
+  wss.clients.forEach((client) => {
+    const ws = client as AuthedSocket;
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (!ws.userId) return; // Only authenticated sockets receive live events
+    if (
+      targetUnit === 'ALL' ||
+      ws.unitCode === 'ALL' ||
+      ws.role === 'SUPER_ADMIN' ||
+      ws.role === 'MANAJEMEN' ||
+      ws.unitCode === targetUnit
+    ) {
+      ws.send(msg);
+    }
+  });
+}
+
+wss.on('connection', (socket, req) => {
+  const ws = socket as AuthedSocket;
+  try {
+    const url = new URL(req.url || '/ws', `http://${req.headers.host || 'localhost'}`);
+    const token = url.searchParams.get('token') || '';
+    const session = sessions.get(token);
+    if (!session || session.expiresAt < Date.now()) {
+      ws.close(4401, 'Unauthorized');
+      return;
+    }
+    const user = state.users.find((u) => u.id === session.userId && u.statusAktif);
+    if (!user) {
+      ws.close(4401, 'Unauthorized');
+      return;
+    }
+    ws.userId = user.id;
+    ws.unitCode = user.unitCode;
+    ws.role = user.role;
+    ws.send(
+      JSON.stringify({
+        event: 'connected',
+        payload: { userId: user.id, unitCode: user.unitCode, role: user.role },
+      })
+    );
+  } catch {
+    ws.close(4400, 'Bad Request');
+  }
+});
+
+// ===================== HELPERS: AUDIT & NOTIFICATIONS =====================
+function pushAudit(
+  actor: UserProfile,
+  action: AuditLogItem['action'],
+  entity: string,
+  entityId: string,
+  unitCode: UnitCode | 'ALL',
+  summary: string,
+  oldData: Record<string, unknown> | null,
+  newData: Record<string, unknown> | null
+): AuditLogItem {
+  const item: AuditLogItem = {
+    id: `AUD-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+    timestamp: formatIndoDateTime(new Date().toISOString()),
+    action,
+    entity,
+    entityId,
+    unitCode,
+    actorUsername: actor.username,
+    actorName: actor.namaLengkap,
+    actorRole: actor.role,
+    summary,
+    oldData,
+    newData,
+  };
+  state.auditLogs.unshift(item);
+  if (state.auditLogs.length > 500) state.auditLogs.length = 500;
+  broadcastEvent('audit:created', item, 'ALL');
+  return item;
+}
+
+function pushNotification(
+  title: string,
+  message: string,
+  severity: NotificationItem['severity'],
+  category: NotificationItem['category'],
+  targetUnit: UnitCode | 'ALL',
+  actorName: string,
+  relatedId?: string
+): NotificationItem {
+  const item: NotificationItem = {
+    id: `NTF-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+    createdAt: formatIndoDateTime(new Date().toISOString()),
+    title,
+    message,
+    severity,
+    category,
+    targetUnit,
+    actorName,
+    readBy: [],
+    relatedId,
+  };
+  state.notifications.unshift(item);
+  if (state.notifications.length > 150) state.notifications.length = 150;
+  broadcastEvent('notification:created', item, targetUnit);
+  return item;
+}
+
+function parsePeriodFilter(query: Record<string, unknown>): PeriodFilter {
+  const now = new Date();
+  const tipeRaw = String(query.periodeTipe || 'Tahunan');
+  const periodeTipe: PeriodFilter['periodeTipe'] =
+    tipeRaw === 'Bulanan' || tipeRaw === 'Triwulan' || tipeRaw === 'Kustom' ? tipeRaw : 'Tahunan';
+  const twRaw = String(query.triwulan || 'Q1');
+  const triwulan: PeriodFilter['triwulan'] =
+    twRaw === 'Q2' || twRaw === 'Q3' || twRaw === 'Q4' ? twRaw : 'Q1';
+  return {
+    periodeTipe,
+    tahun: Number(query.tahun) || now.getFullYear(),
+    periodeBulan: String(query.periodeBulan || now.toISOString().slice(0, 7)),
+    triwulan,
+    startDate: String(query.startDate || `${now.toISOString().slice(0, 8)}01`),
+    endDate: String(query.endDate || now.toISOString().slice(0, 10)),
+  };
+}
+
+function canCrossUnit(user: UserProfile): boolean {
+  if (user.role === 'SUPER_ADMIN' || user.role === 'MANAJEMEN' || user.unitCode === 'ALL') return true;
+  return Boolean(state.rolePermissions[user.role]?.akses_lintas_unit);
+}
+
+function resolveAllowedUnitScope(user: UserProfile, requested?: string): UnitCode | 'ALL' {
+  if (!canCrossUnit(user)) {
+    return user.unitCode === 'ALL' ? 'RAD' : user.unitCode;
+  }
+  if (!requested || requested === 'ALL') return 'ALL';
+  if (requested in UNIT_MAP) return requested as UnitCode;
+  return 'ALL';
+}
+
+function nextRecordId(unitCode: UnitCode, isoDate: string): string {
+  const year = isoDate.slice(0, 4);
+  const prefix = `${unitCode}-${year}-`;
+  let maxSeq = 0;
+  for (const r of state.records) {
+    if (r.id.startsWith(prefix)) {
+      const n = parseInt(r.id.slice(prefix.length), 10);
+      if (!isNaN(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  return `${prefix}${String(maxSeq + 1).padStart(5, '0')}`;
+}
+
+// ===================== MIDDLEWARE =====================
+app.use(express.json({ limit: '2mb' }));
+
+interface AuthedRequest extends Request {
+  user?: UserProfile;
+  token?: string;
+}
+
+function requireAuth(req: AuthedRequest, res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) {
+    res.status(401).json({ error: 'Sesi autentikasi diperlukan. Silakan masuk terlebih dahulu.' });
+    return;
+  }
+  const session = sessions.get(token);
+  if (!session || session.expiresAt < Date.now()) {
+    sessions.delete(token);
+    res.status(401).json({ error: 'Sesi Anda telah berakhir. Silakan masuk kembali.' });
+    return;
+  }
+  const found = state.users.find((u) => u.id === session.userId && u.statusAktif);
+  if (!found) {
+    res.status(401).json({ error: 'Akun petugas tidak aktif atau tidak ditemukan.' });
+    return;
+  }
+  req.user = toPublicUser(found);
+  req.token = token;
+  next();
+}
+
+function requireFeature(feat: FeatureKey) {
+  return (req: AuthedRequest, res: Response, next: NextFunction): void => {
+    const user = req.user;
+    if (!user) {
+      res.status(401).json({ error: 'Unauthorized' });
+      return;
+    }
+    const allowed = state.rolePermissions[user.role]?.[feat];
+    if (!allowed) {
+      res.status(403).json({
+        error: `Akses ditolak: Role ${user.role} tidak memiliki izin untuk fitur "${feat}".`,
+      });
+      return;
+    }
+    next();
+  };
+}
+
+function createSessionForUser(user: StoredUser): string {
+  const token = crypto.randomBytes(24).toString('hex');
+  sessions.set(token, {
+    userId: user.id,
+    createdAt: Date.now(),
+    expiresAt: Date.now() + SESSION_TTL_MS,
+  });
+  return token;
+}
+
+// ===================== PUBLIC / HEALTH =====================
+app.get('/api/health', (_req, res) => {
+  res.json({
+    ok: true,
+    supabaseConfigured: SUPABASE_CONFIGURED,
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    mode: SUPABASE_CONFIGURED ? 'supabase' : 'demo',
+    serverTime: formatIndoDateTime(new Date().toISOString()),
+  });
+});
+
+// Safe demo accounts directory (never returns passwords or hashes)
+app.get('/api/auth/demo-accounts', (_req, res) => {
+  if (SUPABASE_CONFIGURED) {
+    res.json({ accounts: [], demoEnabled: false });
+    return;
+  }
+  const showcase = state.users
+    .filter((u) => u.statusAktif)
+    .map((u) => ({
+      username: u.username,
+      namaLengkap: u.namaLengkap,
+      jabatan: u.jabatan,
+      role: u.role,
+      unitCode: u.unitCode,
+    }));
+  res.json({ accounts: showcase, demoEnabled: true });
+});
+
+app.post('/api/auth/login', (req, res) => {
+  const username = String(req.body?.username || '').trim().toLowerCase();
+  const password = String(req.body?.password || '').trim();
+  if (!username || !password) {
+    res.status(400).json({ error: 'Username dan password wajib diisi.' });
+    return;
+  }
+  const user = state.users.find((u) => u.username.toLowerCase() === username);
+  if (!user) {
+    res.status(401).json({ error: 'Username atau password tidak sesuai.' });
+    return;
+  }
+  if (!user.statusAktif) {
+    res.status(403).json({ error: 'Akun petugas sedang dinonaktifkan.' });
+    return;
+  }
+  const valid = verifyPassword(password, user.passwordSalt, user.passwordHash);
+  if (!valid) {
+    res.status(401).json({ error: 'Username atau password tidak sesuai.' });
+    return;
+  }
+  const token = createSessionForUser(user);
+  const pub = toPublicUser(user);
+  pushAudit(pub, 'LOGIN', 'auth', pub.id, pub.unitCode, `${pub.namaLengkap} masuk ke sistem (${pub.role})`, null, null);
+  saveState(state);
+  res.json({
+    token,
+    user: pub,
+    permissions: state.rolePermissions[pub.role],
+    mode: SUPABASE_CONFIGURED ? 'supabase' : 'demo',
+  });
+});
+
+// Quick one-click demo switch (disabled automatically when Supabase is configured)
+app.post('/api/auth/demo-login', (req, res) => {
+  if (SUPABASE_CONFIGURED) {
+    res.status(403).json({ error: 'Login demo dinonaktifkan pada mode Supabase produksi.' });
+    return;
+  }
+  const username = String(req.body?.username || '').trim().toLowerCase();
+  const user = state.users.find((u) => u.username.toLowerCase() === username && u.statusAktif);
+  if (!user) {
+    res.status(404).json({ error: 'Akun demo tidak ditemukan.' });
+    return;
+  }
+  const token = createSessionForUser(user);
+  const pub = toPublicUser(user);
+  pushAudit(pub, 'LOGIN', 'auth', pub.id, pub.unitCode, `${pub.namaLengkap} masuk melalui Mode Demo (${pub.role})`, null, null);
+  saveState(state);
+  res.json({
+    token,
+    user: pub,
+    permissions: state.rolePermissions[pub.role],
+    mode: 'demo',
+  });
+});
+
+app.post('/api/auth/logout', requireAuth, (req: AuthedRequest, res) => {
+  if (req.token) sessions.delete(req.token);
+  res.json({ ok: true });
+});
+
+app.post('/api/auth/change-password', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const oldPassword = String(req.body?.oldPassword || '');
+  const newPassword = String(req.body?.newPassword || '');
+  if (newPassword.length < 6) {
+    res.status(400).json({ error: 'Password baru minimal 6 karakter.' });
+    return;
+  }
+  const target = state.users.find((u) => u.id === user.id);
+  if (!target) {
+    res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+    return;
+  }
+  if (!verifyPassword(oldPassword, target.passwordSalt, target.passwordHash)) {
+    res.status(400).json({ error: 'Password lama tidak sesuai.' });
+    return;
+  }
+  const { hash, salt } = hashPassword(newPassword);
+  target.passwordHash = hash;
+  target.passwordSalt = salt;
+  pushAudit(user, 'UPDATE', 'users', user.id, user.unitCode, 'Mengubah password akun mandiri', null, { passwordUpdated: true });
+  saveState(state);
+  res.json({ ok: true, message: 'Password berhasil diperbarui.' });
+});
+
+// ===================== BOOTSTRAP =====================
+app.get('/api/bootstrap', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const allowAll = canCrossUnit(user);
+  const unitScope = resolveAllowedUnitScope(user, String(req.query.unit || ''));
+  const filter = parsePeriodFilter(req.query as Record<string, unknown>);
+
+  const visibleRecords = allowAll
+    ? state.records
+    : state.records.filter((r) => r.unitCode === user.unitCode);
+
+  const visibleReferrals = allowAll
+    ? state.referrals
+    : state.referrals.filter((r) => r.fromUnit === user.unitCode || r.toUnit === user.unitCode);
+
+  const visibleNotifications = state.notifications.filter(
+    (n) => allowAll || n.targetUnit === 'ALL' || n.targetUnit === user.unitCode
+  );
+
+  const visibleAuditLogs = state.rolePermissions[user.role]?.audit_log
+    ? allowAll
+      ? state.auditLogs
+      : state.auditLogs.filter((a) => a.unitCode === user.unitCode || a.unitCode === 'ALL')
+    : [];
+
+  res.json({
+    user,
+    permissions: state.rolePermissions[user.role],
+    master: state.master,
+    targets: state.targets,
+    activeShift: detectActiveShift(),
+    supabaseConfigured: SUPABASE_CONFIGURED,
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    records: visibleRecords,
+    referrals: visibleReferrals,
+    notifications: visibleNotifications,
+    auditLogs: visibleAuditLogs,
+    reportLogs: allowAll
+      ? state.reportLogs
+      : state.reportLogs.filter((l) => l.unitScope === user.unitCode || l.unitScope === 'ALL'),
+    analytics: computeAnalytics(state.records, state.targets, unitScope, filter),
+  });
+});
+
+// ===================== ANALYTICS =====================
+app.get('/api/analytics', requireAuth, requireFeature('dashboard'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const unitScope = resolveAllowedUnitScope(user, String(req.query.unit || ''));
+  const filter = parsePeriodFilter(req.query as Record<string, unknown>);
+  res.json(computeAnalytics(state.records, state.targets, unitScope, filter));
+});
+
+// ===================== SERVICE RECORDS CRUD =====================
+app.post('/api/records', requireAuth, requireFeature('input_data'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const body = req.body || {};
+  const requestedUnit = String(body.unitCode || (user.unitCode === 'ALL' ? 'RAD' : user.unitCode)) as UnitCode;
+  if (!(requestedUnit in UNIT_MAP)) {
+    res.status(400).json({ error: 'Kode unit tidak valid.' });
+    return;
+  }
+  if (!canCrossUnit(user) && requestedUnit !== user.unitCode) {
+    res.status(403).json({ error: 'Anda hanya dapat menginput data pada unit tugas Anda.' });
+    return;
+  }
+  const noRm = String(body.noRm || '').trim();
+  const namaPasien = String(body.namaPasien || '').trim();
+  const jenisPemeriksaan = String(body.jenisPemeriksaan || '').trim();
+  if (!noRm || !namaPasien || !jenisPemeriksaan) {
+    res.status(400).json({ error: 'No. RM, Nama Pasien, dan Jenis Pemeriksaan/Tindakan wajib diisi.' });
+    return;
+  }
+
+  const tanggalMasuk = normalizeIsoDate(String(body.tanggalMasuk || new Date().toISOString().slice(0, 10)));
+  const tanggalLahir = normalizeIsoDate(String(body.tanggalLahir || '1985-01-15'));
+  const [yStr, mStr] = tanggalMasuk.split('-');
+  const tahun = parseInt(yStr, 10) || new Date().getFullYear();
+  const bulan = parseInt(mStr, 10) || 1;
+  const age = calculateAge(tanggalLahir, tanggalMasuk);
+
+  const isThorax =
+    requestedUnit === 'RAD' &&
+    (body.isThorax === true || jenisPemeriksaan.toLowerCase().includes('thorax'));
+  const statusFilm: ServiceRecord['statusFilm'] =
+    body.statusFilm === 'Baik' || body.statusFilm === 'Reject' ? body.statusFilm : 'Tanpa Film (Digital)';
+  const jmlFilmTerpakai = statusFilm === 'Tanpa Film (Digital)' ? 0 : Math.max(1, Number(body.jmlFilmTerpakai || 1));
+  const jmlFilmDitolak = statusFilm === 'Reject' ? Math.max(1, Number(body.jmlFilmDitolak || 1)) : 0;
+
+  const waktuDaftar = String(body.waktuDaftar || '08:00').slice(0, 5);
+  const waktuFotoSelesai = String(body.waktuFotoSelesai || waktuDaftar).slice(0, 5);
+  const waktuEkspertise = String(body.waktuEkspertise || '').slice(0, 5);
+  const slaMax =
+    requestedUnit === 'RAD'
+      ? state.targets.thoraxMaxMinutes
+      : state.targets.byUnit[requestedUnit]?.slaMaxMinutes ?? UNIT_MAP[requestedUnit].slaMaxMinutes;
+  const durasiMenit = calculateWaitDuration(waktuDaftar, waktuEkspertise);
+  const statusWaktuTunggu = evaluateWaitStatus(requestedUnit, isThorax, waktuEkspertise, durasiMenit, slaMax);
+
+  const nowWib = formatIndoDateTime(new Date().toISOString());
+  const record: ServiceRecord = {
+    id: nextRecordId(requestedUnit, tanggalMasuk),
+    unitCode: requestedUnit,
+    timestampInput: nowWib,
+    tanggalMasuk,
+    periodeBulan: `${yStr}-${mStr}`,
+    periodeTriwulan: getQuarter(bulan),
+    tahun,
+    sif: body.sif === 'SIF 1' || body.sif === 'SIF 2' || body.sif === 'SIF 3' ? body.sif : detectActiveShift(),
+    petugas: String(body.petugas || user.namaLengkap),
+    dpjp: String(body.dpjp || state.master.dokterList[0]?.nama || '-'),
+    noRm,
+    namaPasien,
+    asalPasien: String(body.asalPasien || 'IGD'),
+    jenisKelamin: body.jenisKelamin === 'Perempuan' ? 'Perempuan' : 'Laki-laki',
+    tanggalLahir,
+    usiaThn: age.thn,
+    usiaBln: age.bln,
+    usiaHari: age.hari,
+    kategoriUsia: age.kategori,
+    jenisJaminan: String(body.jenisJaminan || 'BPJS Kesehatan'),
+    modalitas: String(body.modalitas || UNIT_MAP[requestedUnit].defaultLocations[0] || '-'),
+    jenisPemeriksaan,
+    prioritas: body.prioritas === 'Kritis' || body.prioritas === 'Cito' ? body.prioritas : 'Normal',
+    isThorax,
+    jumlahEkspose: Math.max(1, Number(body.jumlahEkspose || 1)),
+    dosisMgy: Math.max(0, Number(body.dosisMgy || 0)),
+    statusFilm,
+    ukuranFilm: statusFilm === 'Tanpa Film (Digital)' ? 'Tidak Cetak' : String(body.ukuranFilm || '11 x 14'),
+    jmlFilmTerpakai,
+    jmlFilmDitolak,
+    alasanReject: statusFilm === 'Reject' ? String(body.alasanReject || 'Posisi') : '',
+    waktuDaftar,
+    waktuFotoSelesai,
+    waktuEkspertise,
+    durasiMenit,
+    statusWaktuTunggu,
+    catatanKlinis: String(body.catatanKlinis || ''),
+    nilaiTambahan: String(body.nilaiTambahan || ''),
+    referralId: body.referralId ? String(body.referralId) : undefined,
+    updatedBy: user.namaLengkap,
+    updatedAt: nowWib,
+  };
+
+  state.records.unshift(record);
+  pushAudit(
+    user,
+    'INSERT',
+    'service_records',
+    record.id,
+    requestedUnit,
+    `Input ${UNIT_MAP[requestedUnit].shortName}: ${record.jenisPemeriksaan} (${record.noRm})`,
+    null,
+    record as unknown as Record<string, unknown>
+  );
+
+  // If linked to a referral, mark referral as Diproses / Selesai
+  if (record.referralId) {
+    const ref = state.referrals.find((r) => r.id === record.referralId);
+    if (ref) {
+      const oldStatus = ref.status;
+      ref.status = record.waktuEkspertise ? 'Selesai' : 'Diproses';
+      ref.recordId = record.id;
+      ref.updatedAt = nowWib;
+      pushAudit(user, 'UPDATE', 'cross_unit_referrals', ref.id, ref.toUnit, `Tautan rujukan diperbarui ke ${ref.status}`, { status: oldStatus }, { status: ref.status, recordId: record.id });
+      broadcastEvent('referral:updated', ref, 'ALL');
+    }
+  }
+
+  // Trigger real-time notification on critical or reject or slow SLA
+  if (record.prioritas === 'Kritis' || record.statusFilm === 'Reject' || record.statusWaktuTunggu === 'Melebihi Standar') {
+    const reason =
+      record.prioritas === 'Kritis'
+        ? 'Kasus Prioritas Kritis'
+        : record.statusFilm === 'Reject'
+          ? `Film Reject (${record.alasanReject})`
+          : `SLA Melebihi Batas (${record.durasiMenit} mnt)`;
+    pushNotification(
+      `${UNIT_MAP[requestedUnit].shortName} · ${reason}`,
+      `${record.jenisPemeriksaan} (${record.noRm}) dicatat oleh ${user.namaLengkap}.`,
+      record.prioritas === 'Kritis' ? 'critical' : 'warning',
+      record.statusWaktuTunggu === 'Melebihi Standar' ? 'sla' : 'ekspertise',
+      requestedUnit,
+      user.namaLengkap,
+      record.id
+    );
+  }
+
+  broadcastEvent('record:created', record, requestedUnit);
+  saveState(state);
+  res.status(201).json({ record });
+});
+
+app.put('/api/records/:id', requireAuth, requireFeature('edit_data'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const id = req.params.id;
+  const idx = state.records.findIndex((r) => r.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Data transaksi tidak ditemukan.' });
+    return;
+  }
+  const existing = state.records[idx];
+  if (!canCrossUnit(user) && existing.unitCode !== user.unitCode) {
+    res.status(403).json({ error: 'Anda tidak memiliki akses mengubah data unit lain.' });
+    return;
+  }
+
+  const body = req.body || {};
+  const oldSnapshot = structuredClone(existing) as unknown as Record<string, unknown>;
+  const tanggalMasuk = normalizeIsoDate(String(body.tanggalMasuk || existing.tanggalMasuk));
+  const tanggalLahir = normalizeIsoDate(String(body.tanggalLahir || existing.tanggalLahir));
+  const [yStr, mStr] = tanggalMasuk.split('-');
+  const age = calculateAge(tanggalLahir, tanggalMasuk);
+
+  const jenisPemeriksaan = String(body.jenisPemeriksaan || existing.jenisPemeriksaan).trim();
+  const isThorax =
+    existing.unitCode === 'RAD' &&
+    (body.isThorax !== undefined ? Boolean(body.isThorax) : jenisPemeriksaan.toLowerCase().includes('thorax'));
+  const statusFilm: ServiceRecord['statusFilm'] =
+    body.statusFilm === 'Baik' || body.statusFilm === 'Reject' || body.statusFilm === 'Tanpa Film (Digital)'
+      ? body.statusFilm
+      : existing.statusFilm;
+  const waktuDaftar = String(body.waktuDaftar ?? existing.waktuDaftar).slice(0, 5);
+  const waktuFotoSelesai = String(body.waktuFotoSelesai ?? existing.waktuFotoSelesai).slice(0, 5);
+  const waktuEkspertise = String(body.waktuEkspertise ?? existing.waktuEkspertise).slice(0, 5);
+  const slaMax =
+    existing.unitCode === 'RAD'
+      ? state.targets.thoraxMaxMinutes
+      : state.targets.byUnit[existing.unitCode]?.slaMaxMinutes ?? UNIT_MAP[existing.unitCode].slaMaxMinutes;
+  const durasiMenit = calculateWaitDuration(waktuDaftar, waktuEkspertise);
+  const statusWaktuTunggu = evaluateWaitStatus(existing.unitCode, isThorax, waktuEkspertise, durasiMenit, slaMax);
+
+  const updated: ServiceRecord = {
+    ...existing,
+    tanggalMasuk,
+    periodeBulan: `${yStr}-${mStr}`,
+    periodeTriwulan: getQuarter(parseInt(mStr, 10) || 1),
+    tahun: parseInt(yStr, 10) || existing.tahun,
+    sif: body.sif || existing.sif,
+    petugas: String(body.petugas || existing.petugas),
+    dpjp: String(body.dpjp || existing.dpjp),
+    noRm: String(body.noRm || existing.noRm).trim(),
+    namaPasien: String(body.namaPasien || existing.namaPasien).trim(),
+    asalPasien: String(body.asalPasien || existing.asalPasien),
+    jenisKelamin: body.jenisKelamin === 'Perempuan' ? 'Perempuan' : body.jenisKelamin === 'Laki-laki' ? 'Laki-laki' : existing.jenisKelamin,
+    tanggalLahir,
+    usiaThn: age.thn,
+    usiaBln: age.bln,
+    usiaHari: age.hari,
+    kategoriUsia: age.kategori,
+    jenisJaminan: String(body.jenisJaminan || existing.jenisJaminan),
+    modalitas: String(body.modalitas || existing.modalitas),
+    jenisPemeriksaan,
+    prioritas: body.prioritas === 'Kritis' || body.prioritas === 'Cito' || body.prioritas === 'Normal' ? body.prioritas : existing.prioritas,
+    isThorax,
+    jumlahEkspose: Math.max(1, Number(body.jumlahEkspose ?? existing.jumlahEkspose)),
+    dosisMgy: Math.max(0, Number(body.dosisMgy ?? existing.dosisMgy)),
+    statusFilm,
+    ukuranFilm: statusFilm === 'Tanpa Film (Digital)' ? 'Tidak Cetak' : String(body.ukuranFilm || existing.ukuranFilm || '11 x 14'),
+    jmlFilmTerpakai: statusFilm === 'Tanpa Film (Digital)' ? 0 : Math.max(1, Number(body.jmlFilmTerpakai ?? 1)),
+    jmlFilmDitolak: statusFilm === 'Reject' ? Math.max(1, Number(body.jmlFilmDitolak ?? 1)) : 0,
+    alasanReject: statusFilm === 'Reject' ? String(body.alasanReject || existing.alasanReject || 'Posisi') : '',
+    waktuDaftar,
+    waktuFotoSelesai,
+    waktuEkspertise,
+    durasiMenit,
+    statusWaktuTunggu,
+    catatanKlinis: String(body.catatanKlinis ?? existing.catatanKlinis ?? ''),
+    nilaiTambahan: String(body.nilaiTambahan ?? existing.nilaiTambahan ?? ''),
+    updatedBy: user.namaLengkap,
+    updatedAt: formatIndoDateTime(new Date().toISOString()),
+  };
+
+  state.records[idx] = updated;
+  pushAudit(
+    user,
+    'UPDATE',
+    'service_records',
+    id,
+    existing.unitCode,
+    `Memperbarui data ${UNIT_MAP[existing.unitCode].shortName}: ${updated.jenisPemeriksaan} (${updated.noRm})`,
+    oldSnapshot,
+    updated as unknown as Record<string, unknown>
+  );
+  broadcastEvent('record:updated', updated, existing.unitCode);
+  saveState(state);
+  res.json({ record: updated });
+});
+
+app.patch('/api/records/:id/verify', requireAuth, requireFeature('verifikasi_hasil'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const id = req.params.id;
+  const idx = state.records.findIndex((r) => r.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Transaksi tidak ditemukan.' });
+    return;
+  }
+  const existing = state.records[idx];
+  if (!canCrossUnit(user) && existing.unitCode !== user.unitCode) {
+    res.status(403).json({ error: 'Anda tidak memiliki akses memverifikasi data unit lain.' });
+    return;
+  }
+  const waktuEkspertise = String(req.body?.waktuEkspertise || '').slice(0, 5);
+  if (!/^\d{2}:\d{2}$/.test(waktuEkspertise)) {
+    res.status(400).json({ error: 'Waktu ekspertise/verifikasi harus berformat HH:MM (24 jam WIB).' });
+    return;
+  }
+  const oldSnapshot = {
+    waktuEkspertise: existing.waktuEkspertise,
+    durasiMenit: existing.durasiMenit,
+    statusWaktuTunggu: existing.statusWaktuTunggu,
+  };
+  const slaMax =
+    existing.unitCode === 'RAD'
+      ? state.targets.thoraxMaxMinutes
+      : state.targets.byUnit[existing.unitCode]?.slaMaxMinutes ?? UNIT_MAP[existing.unitCode].slaMaxMinutes;
+  const durasiMenit = calculateWaitDuration(existing.waktuDaftar, waktuEkspertise);
+  const statusWaktuTunggu = evaluateWaitStatus(existing.unitCode, existing.isThorax, waktuEkspertise, durasiMenit, slaMax);
+
+  existing.waktuEkspertise = waktuEkspertise;
+  existing.durasiMenit = durasiMenit;
+  existing.statusWaktuTunggu = statusWaktuTunggu;
+  if (req.body?.nilaiTambahan !== undefined) {
+    existing.nilaiTambahan = String(req.body.nilaiTambahan);
+  }
+  existing.updatedBy = user.namaLengkap;
+  existing.updatedAt = formatIndoDateTime(new Date().toISOString());
+
+  pushAudit(
+    user,
+    'UPDATE',
+    'service_records',
+    id,
+    existing.unitCode,
+    `Verifikasi 2-tahap ${existing.unitCode === 'RAD' ? 'ekspertise' : 'hasil'}: ${waktuEkspertise} WIB (${durasiMenit} mnt, ${statusWaktuTunggu})`,
+    oldSnapshot,
+    { waktuEkspertise, durasiMenit, statusWaktuTunggu }
+  );
+
+  if (existing.referralId) {
+    const ref = state.referrals.find((r) => r.id === existing.referralId);
+    if (ref && ref.status !== 'Selesai') {
+      ref.status = 'Selesai';
+      ref.updatedAt = existing.updatedAt;
+      broadcastEvent('referral:updated', ref, 'ALL');
+      pushNotification(
+        `Hasil Rujukan Selesai (${UNIT_MAP[existing.unitCode].shortName})`,
+        `${existing.jenisPemeriksaan} untuk ${ref.noRm} telah diverifikasi (${durasiMenit} mnt).`,
+        statusWaktuTunggu === 'Melebihi Standar' ? 'warning' : 'success',
+        'ekspertise',
+        ref.fromUnit,
+        user.namaLengkap,
+        ref.id
+      );
+    }
+  } else if (statusWaktuTunggu === 'Melebihi Standar') {
+    pushNotification(
+      `Alert SLA ${UNIT_MAP[existing.unitCode].shortName}`,
+      `${existing.jenisPemeriksaan} (${existing.noRm}) selesai dalam ${durasiMenit} mnt (melebihi target ${slaMax} mnt).`,
+      'warning',
+      'sla',
+      existing.unitCode,
+      user.namaLengkap,
+      existing.id
+    );
+  }
+
+  broadcastEvent('record:updated', existing, existing.unitCode);
+  saveState(state);
+  res.json({ record: existing });
+});
+
+app.delete('/api/records/:id', requireAuth, requireFeature('hapus_data'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const id = req.params.id;
+  const idx = state.records.findIndex((r) => r.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Transaksi tidak ditemukan.' });
+    return;
+  }
+  const existing = state.records[idx];
+  if (!canCrossUnit(user) && existing.unitCode !== user.unitCode) {
+    res.status(403).json({ error: 'Anda tidak memiliki akses menghapus data unit lain.' });
+    return;
+  }
+  state.records.splice(idx, 1);
+  pushAudit(
+    user,
+    'DELETE',
+    'service_records',
+    id,
+    existing.unitCode,
+    `Menghapus data ${UNIT_MAP[existing.unitCode].shortName}: ${existing.jenisPemeriksaan} (${existing.noRm})`,
+    existing as unknown as Record<string, unknown>,
+    null
+  );
+  broadcastEvent('record:deleted', { id, unitCode: existing.unitCode }, existing.unitCode);
+  saveState(state);
+  res.json({ ok: true, id });
+});
+
+// ===================== CROSS-UNIT REFERRALS =====================
+app.post('/api/referrals', requireAuth, requireFeature('integrasi_rujukan'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const body = req.body || {};
+  const fromUnit = (canCrossUnit(user) ? String(body.fromUnit || 'IGD') : user.unitCode) as UnitCode;
+  const toUnit = String(body.toUnit || 'RAD') as UnitCode;
+  if (!(fromUnit in UNIT_MAP) || !(toUnit in UNIT_MAP)) {
+    res.status(400).json({ error: 'Unit asal atau tujuan tidak valid.' });
+    return;
+  }
+  const noRm = String(body.noRm || '').trim();
+  const namaPasien = String(body.namaPasien || '').trim();
+  const tindakanDiminta = String(body.tindakanDiminta || '').trim();
+  if (!noRm || !namaPasien || !tindakanDiminta) {
+    res.status(400).json({ error: 'No. RM, Nama Pasien, dan Tindakan Diminta wajib diisi.' });
+    return;
+  }
+  const nowWib = formatIndoDateTime(new Date().toISOString());
+  const item: CrossUnitReferral = {
+    id: `RJK-${new Date().getFullYear()}-${String(state.referrals.length + 1).padStart(4, '0')}`,
+    createdAt: nowWib,
+    fromUnit,
+    toUnit,
+    noRm,
+    namaPasien,
+    dpjp: String(body.dpjp || state.master.dokterList[0]?.nama || '-'),
+    prioritas: body.prioritas === 'Kritis' || body.prioritas === 'Cito' ? body.prioritas : 'Normal',
+    tindakanDiminta,
+    catatanKlinis: String(body.catatanKlinis || ''),
+    status: 'Menunggu',
+    createdBy: user.namaLengkap,
+    updatedAt: nowWib,
+  };
+  state.referrals.unshift(item);
+  pushAudit(user, 'INSERT', 'cross_unit_referrals', item.id, fromUnit, `Rujukan ${fromUnit} → ${toUnit}: ${tindakanDiminta} (${noRm})`, null, item as unknown as Record<string, unknown>);
+  pushNotification(
+    `Rujukan ${item.prioritas}: ${UNIT_MAP[fromUnit].shortName} → ${UNIT_MAP[toUnit].shortName}`,
+    `${tindakanDiminta} (${noRm}) · ${item.catatanKlinis || 'Segera proses pada antrean unit.'}`,
+    item.prioritas === 'Kritis' ? 'critical' : item.prioritas === 'Cito' ? 'warning' : 'info',
+    'rujukan',
+    toUnit,
+    user.namaLengkap,
+    item.id
+  );
+  broadcastEvent('referral:created', item, 'ALL');
+  saveState(state);
+  res.status(201).json({ referral: item });
+});
+
+app.patch('/api/referrals/:id/status', requireAuth, requireFeature('integrasi_rujukan'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const item = state.referrals.find((r) => r.id === req.params.id);
+  if (!item) {
+    res.status(404).json({ error: 'Rujukan tidak ditemukan.' });
+    return;
+  }
+  if (!canCrossUnit(user) && item.toUnit !== user.unitCode && item.fromUnit !== user.unitCode) {
+    res.status(403).json({ error: 'Akses ditolak untuk rujukan lintas unit ini.' });
+    return;
+  }
+  const nextStatus = req.body?.status;
+  if (nextStatus !== 'Menunggu' && nextStatus !== 'Diproses' && nextStatus !== 'Selesai') {
+    res.status(400).json({ error: 'Status rujukan tidak valid.' });
+    return;
+  }
+  const oldStatus = item.status;
+  item.status = nextStatus;
+  item.updatedAt = formatIndoDateTime(new Date().toISOString());
+  pushAudit(user, 'UPDATE', 'cross_unit_referrals', item.id, item.toUnit, `Status rujukan ${item.id}: ${oldStatus} → ${nextStatus}`, { status: oldStatus }, { status: nextStatus });
+  if (nextStatus === 'Selesai') {
+    pushNotification(
+      `Rujukan Selesai: ${UNIT_MAP[item.toUnit].shortName}`,
+      `${item.tindakanDiminta} untuk ${item.noRm} telah ditandai selesai.`,
+      'success',
+      'rujukan',
+      item.fromUnit,
+      user.namaLengkap,
+      item.id
+    );
+  }
+  broadcastEvent('referral:updated', item, 'ALL');
+  saveState(state);
+  res.json({ referral: item });
+});
+
+// ===================== NOTIFICATIONS =====================
+app.post('/api/notifications/:id/read', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const n = state.notifications.find((item) => item.id === req.params.id);
+  if (n && !n.readBy.includes(user.id)) {
+    n.readBy.push(user.id);
+    saveState(state);
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/notifications/read-all', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  state.notifications.forEach((n) => {
+    if (!n.readBy.includes(user.id)) n.readBy.push(user.id);
+  });
+  saveState(state);
+  res.json({ ok: true });
+});
+
+// ===================== MASTER DATA & TARGETS =====================
+app.post('/api/masters/:kind', requireAuth, requireFeature('master_data'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const kind = req.params.kind;
+  const b = req.body || {};
+
+  if (kind === 'doctor') {
+    const nama = String(b.nama || '').trim();
+    if (!nama) { res.status(400).json({ error: 'Nama dokter wajib diisi.' }); return; }
+    if (b.id) {
+      const idx = state.master.dokterList.findIndex((d) => d.id === b.id);
+      if (idx !== -1) {
+        const old = structuredClone(state.master.dokterList[idx]);
+        state.master.dokterList[idx] = { ...old, ...b, nama };
+        pushAudit(user, 'UPDATE', 'master_dokter', String(b.id), 'ALL', `Memperbarui dokter DPJP: ${nama}`, old as unknown as Record<string, unknown>, state.master.dokterList[idx] as unknown as Record<string, unknown>);
+      }
+    } else {
+      const newDoc = {
+        id: `DOK-${String(state.master.dokterList.length + 1).padStart(3, '0')}`,
+        nama,
+        nipSip: String(b.nipSip || ''),
+        spesialisasi: String(b.spesialisasi || 'SMF Radiologi'),
+        kontak: String(b.kontak || ''),
+        jadwal: String(b.jadwal || 'On-Call Konsulen 24 Jam'),
+        statusAktif: true,
+      };
+      state.master.dokterList.push(newDoc);
+      pushAudit(user, 'INSERT', 'master_dokter', newDoc.id, 'ALL', `Menambahkan dokter DPJP: ${nama}`, null, newDoc as unknown as Record<string, unknown>);
+    }
+  } else if (kind === 'staff') {
+    const nama = String(b.nama || '').trim();
+    const unitCode = (String(b.unitCode || 'RAD') in UNIT_MAP ? String(b.unitCode || 'RAD') : 'RAD') as UnitCode;
+    if (!nama) { res.status(400).json({ error: 'Nama petugas wajib diisi.' }); return; }
+    if (b.id) {
+      const idx = state.master.staffList.findIndex((s) => s.id === b.id);
+      if (idx !== -1) {
+        const old = structuredClone(state.master.staffList[idx]);
+        state.master.staffList[idx] = { ...old, ...b, nama, unitCode };
+        pushAudit(user, 'UPDATE', 'master_staff', String(b.id), unitCode, `Memperbarui petugas: ${nama}`, old as unknown as Record<string, unknown>, state.master.staffList[idx] as unknown as Record<string, unknown>);
+      }
+    } else {
+      const newStf = {
+        id: `${unitCode}-${String(state.master.staffList.filter((s) => s.unitCode === unitCode).length + 1).padStart(3, '0')}`,
+        nama,
+        nipStr: String(b.nipStr || ''),
+        jabatan: String(b.jabatan || 'Petugas Pelaksana'),
+        unitCode,
+        kontak: String(b.kontak || ''),
+        jadwal: String(b.jadwal || 'Rotasi SIF 1-3'),
+        statusAktif: true,
+      };
+      state.master.staffList.push(newStf);
+      pushAudit(user, 'INSERT', 'master_staff', newStf.id, unitCode, `Menambahkan petugas ${unitCode}: ${nama}`, null, newStf as unknown as Record<string, unknown>);
+    }
+  } else if (kind === 'exam') {
+    const nama = String(b.nama || '').trim();
+    const unitCode = (String(b.unitCode || 'RAD') in UNIT_MAP ? String(b.unitCode || 'RAD') : 'RAD') as UnitCode;
+    if (!nama) { res.status(400).json({ error: 'Nama tindakan/pemeriksaan wajib diisi.' }); return; }
+    if (b.kode) {
+      const idx = state.master.pemeriksaan.findIndex((e) => e.kode === b.kode);
+      if (idx !== -1) {
+        const old = structuredClone(state.master.pemeriksaan[idx]);
+        state.master.pemeriksaan[idx] = { ...old, nama, modalitas: String(b.modalitas || old.modalitas), isThorax: Boolean(b.isThorax), unitCode };
+        pushAudit(user, 'UPDATE', 'master_pemeriksaan', String(b.kode), unitCode, `Memperbarui tindakan: ${nama}`, old as unknown as Record<string, unknown>, state.master.pemeriksaan[idx] as unknown as Record<string, unknown>);
+      }
+    } else {
+      const newExam = {
+        kode: `${unitCode}-${String(state.master.pemeriksaan.filter((e) => e.unitCode === unitCode).length + 1).padStart(3, '0')}`,
+        nama,
+        modalitas: String(b.modalitas || UNIT_MAP[unitCode].defaultLocations[0] || '-'),
+        isThorax: Boolean(b.isThorax),
+        unitCode,
+        statusAktif: true,
+      };
+      state.master.pemeriksaan.push(newExam);
+      pushAudit(user, 'INSERT', 'master_pemeriksaan', newExam.kode, unitCode, `Menambahkan tindakan ${unitCode}: ${nama}`, null, newExam as unknown as Record<string, unknown>);
+    }
+  } else if (kind === 'modality') {
+    const nama = String(b.nama || '').trim();
+    if (!nama) { res.status(400).json({ error: 'Nama modalitas wajib diisi.' }); return; }
+    const unitCode = (String(b.unitCode || 'RAD') in UNIT_MAP ? String(b.unitCode || 'RAD') : 'RAD') as UnitCode;
+    if (b.kode) {
+      const idx = state.master.modalitasList.findIndex((m) => m.kode === b.kode);
+      if (idx !== -1) {
+        const old = structuredClone(state.master.modalitasList[idx]);
+        state.master.modalitasList[idx] = { ...old, nama, ruangan: String(b.ruangan || old.ruangan), unitCode };
+        pushAudit(user, 'UPDATE', 'master_modalitas', String(b.kode), unitCode, `Memperbarui modalitas: ${nama}`, old as unknown as Record<string, unknown>, state.master.modalitasList[idx] as unknown as Record<string, unknown>);
+      }
+    } else {
+      const newMod = {
+        kode: `MOD-${String(state.master.modalitasList.length + 1).padStart(2, '0')}`,
+        nama,
+        ruangan: String(b.ruangan || 'Instalasi Radiologi'),
+        unitCode,
+        statusAktif: true,
+      };
+      state.master.modalitasList.push(newMod);
+      pushAudit(user, 'INSERT', 'master_modalitas', newMod.kode, unitCode, `Menambahkan modalitas: ${nama}`, null, newMod as unknown as Record<string, unknown>);
+    }
+  } else {
+    res.status(400).json({ error: 'Kategori master tidak dikenal.' });
+    return;
+  }
+
+  broadcastEvent('master:updated', state.master, 'ALL');
+  saveState(state);
+  res.json({ master: state.master });
+});
+
+app.delete('/api/masters/:kind/:id', requireAuth, requireFeature('master_data'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const { kind, id } = req.params;
+  if (kind === 'doctor') {
+    const found = state.master.dokterList.find((d) => d.id === id);
+    if (found) {
+      state.master.dokterList = state.master.dokterList.filter((d) => d.id !== id);
+      pushAudit(user, 'DELETE', 'master_dokter', id, 'ALL', `Menghapus dokter DPJP: ${found.nama}`, found as unknown as Record<string, unknown>, null);
+    }
+  } else if (kind === 'staff') {
+    const found = state.master.staffList.find((s) => s.id === id);
+    if (found) {
+      state.master.staffList = state.master.staffList.filter((s) => s.id !== id);
+      pushAudit(user, 'DELETE', 'master_staff', id, found.unitCode, `Menghapus petugas: ${found.nama}`, found as unknown as Record<string, unknown>, null);
+    }
+  } else if (kind === 'exam') {
+    const found = state.master.pemeriksaan.find((e) => e.kode === id);
+    if (found) {
+      state.master.pemeriksaan = state.master.pemeriksaan.filter((e) => e.kode !== id);
+      pushAudit(user, 'DELETE', 'master_pemeriksaan', id, found.unitCode, `Menghapus tindakan: ${found.nama}`, found as unknown as Record<string, unknown>, null);
+    }
+  } else if (kind === 'modality') {
+    const found = state.master.modalitasList.find((m) => m.kode === id);
+    if (found) {
+      state.master.modalitasList = state.master.modalitasList.filter((m) => m.kode !== id);
+      pushAudit(user, 'DELETE', 'master_modalitas', id, found.unitCode, `Menghapus modalitas: ${found.nama}`, found as unknown as Record<string, unknown>, null);
+    }
+  }
+  broadcastEvent('master:updated', state.master, 'ALL');
+  saveState(state);
+  res.json({ master: state.master });
+});
+
+app.put('/api/targets', requireAuth, requireFeature('master_data'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const old = structuredClone(state.targets);
+  const b = req.body || {};
+  if (b.thoraxMaxMinutes !== undefined) state.targets.thoraxMaxMinutes = Math.max(15, Number(b.thoraxMaxMinutes));
+  if (b.thoraxTargetPercent !== undefined) state.targets.thoraxTargetPercent = Math.min(100, Math.max(1, Number(b.thoraxTargetPercent)));
+  if (b.rejectMaxPercent !== undefined) state.targets.rejectMaxPercent = Math.min(20, Math.max(0.1, Number(b.rejectMaxPercent)));
+  if (b.unitCode && b.unitCode in UNIT_MAP) {
+    state.targets.byUnit[b.unitCode] = {
+      slaMaxMinutes: Math.max(5, Number(b.slaMaxMinutes || UNIT_MAP[b.unitCode as UnitCode].slaMaxMinutes)),
+      targetPercent: Math.min(100, Math.max(1, Number(b.targetPercent || 85))),
+      secondaryTargetPercent: Number(b.secondaryTargetPercent ?? 90),
+    };
+  }
+  pushAudit(user, 'UPDATE', 'quality_targets', 'TARGETS', 'ALL', 'Memperbarui parameter target mutu / SLA', old as unknown as Record<string, unknown>, state.targets as unknown as Record<string, unknown>);
+  saveState(state);
+  res.json({ targets: state.targets });
+});
+
+// ===================== USER & RBAC MANAGEMENT =====================
+app.get('/api/users-rbac', requireAuth, requireFeature('manajemen_user_role'), (_req, res) => {
+  res.json({
+    users: state.users.map(toPublicUser),
+    rolePermissions: state.rolePermissions,
+  });
+});
+
+app.post('/api/users', requireAuth, requireFeature('manajemen_user_role'), (req: AuthedRequest, res) => {
+  const actor = req.user!;
+  const b = req.body || {};
+  const username = String(b.username || '').trim().toLowerCase();
+  const namaLengkap = String(b.namaLengkap || '').trim();
+  const role: RoleCode =
+    b.role === 'SUPER_ADMIN' || b.role === 'MANAJEMEN' || b.role === 'KEPALA_UNIT' ? b.role : 'STAF_UNIT';
+  const unitCode: UnitCode | 'ALL' =
+    role === 'SUPER_ADMIN' || role === 'MANAJEMEN' ? 'ALL' : ((String(b.unitCode || 'RAD') as UnitCode) in UNIT_MAP ? (String(b.unitCode || 'RAD') as UnitCode) : 'RAD');
+  if (!username || !namaLengkap) {
+    res.status(400).json({ error: 'Username dan Nama Lengkap wajib diisi.' });
+    return;
+  }
+
+  const existing = state.users.find((u) => u.username.toLowerCase() === username);
+  if (existing) {
+    const old = toPublicUser(existing);
+    existing.namaLengkap = namaLengkap;
+    existing.jabatan = String(b.jabatan || existing.jabatan);
+    existing.role = role;
+    existing.unitCode = unitCode;
+    existing.statusAktif = b.statusAktif !== false;
+    if (b.password && String(b.password).length >= 6) {
+      const { hash, salt } = hashPassword(String(b.password));
+      existing.passwordHash = hash;
+      existing.passwordSalt = salt;
+    }
+    pushAudit(actor, 'UPDATE', 'users', existing.id, unitCode, `Memperbarui akun petugas: ${username} (${role})`, old as unknown as Record<string, unknown>, toPublicUser(existing) as unknown as Record<string, unknown>);
+  } else {
+    const rawPass = String(b.password || '');
+    if (rawPass.length < 6) {
+      res.status(400).json({ error: 'Password awal akun baru minimal 6 karakter.' });
+      return;
+    }
+    const { hash, salt } = hashPassword(rawPass);
+    const created: StoredUser = {
+      id: `USR-${String(state.users.length + 1).padStart(3, '0')}`,
+      username,
+      namaLengkap,
+      jabatan: String(b.jabatan || 'Staf Unit'),
+      role,
+      unitCode,
+      statusAktif: true,
+      passwordHash: hash,
+      passwordSalt: salt,
+    };
+    state.users.push(created);
+    pushAudit(actor, 'INSERT', 'users', created.id, unitCode, `Menambahkan akun petugas baru: ${username} (${role})`, null, toPublicUser(created) as unknown as Record<string, unknown>);
+  }
+  saveState(state);
+  res.json({ users: state.users.map(toPublicUser), rolePermissions: state.rolePermissions });
+});
+
+app.post('/api/users/:username/reset-password', requireAuth, requireFeature('manajemen_user_role'), (req: AuthedRequest, res) => {
+  const actor = req.user!;
+  const newPassword = String(req.body?.newPassword || '');
+  if (newPassword.length < 6) {
+    res.status(400).json({ error: 'Password baru minimal 6 karakter.' });
+    return;
+  }
+  const target = state.users.find((u) => u.username.toLowerCase() === req.params.username.toLowerCase());
+  if (!target) {
+    res.status(404).json({ error: 'Akun petugas tidak ditemukan.' });
+    return;
+  }
+  const { hash, salt } = hashPassword(newPassword);
+  target.passwordHash = hash;
+  target.passwordSalt = salt;
+  pushAudit(actor, 'UPDATE', 'users', target.id, target.unitCode, `Admin mereset password akun ${target.username}`, null, { passwordReset: true });
+  saveState(state);
+  res.json({ ok: true, message: `Password untuk ${target.username} berhasil diperbarui.` });
+});
+
+app.delete('/api/users/:username', requireAuth, requireFeature('manajemen_user_role'), (req: AuthedRequest, res) => {
+  const actor = req.user!;
+  const targetName = req.params.username.toLowerCase();
+  const target = state.users.find((u) => u.username.toLowerCase() === targetName);
+  if (!target) { res.status(404).json({ error: 'Akun tidak ditemukan.' }); return; }
+  if (target.role === 'SUPER_ADMIN' && state.users.filter((u) => u.role === 'SUPER_ADMIN' && u.statusAktif).length <= 1) {
+    res.status(400).json({ error: 'Tidak dapat menghapus satu-satunya Super Admin aktif.' });
+    return;
+  }
+  state.users = state.users.filter((u) => u.id !== target.id);
+  pushAudit(actor, 'DELETE', 'users', target.id, target.unitCode, `Menghapus akun petugas ${target.username}`, toPublicUser(target) as unknown as Record<string, unknown>, null);
+  saveState(state);
+  res.json({ users: state.users.map(toPublicUser), rolePermissions: state.rolePermissions });
+});
+
+app.put('/api/rbac', requireAuth, requireFeature('manajemen_user_role'), (req: AuthedRequest, res) => {
+  const actor = req.user!;
+  const incoming = req.body?.rolePermissions as RolePermissionsMap | undefined;
+  if (!incoming) { res.status(400).json({ error: 'Matriks hak akses tidak valid.' }); return; }
+  const old = structuredClone(state.rolePermissions);
+  // Keep SUPER_ADMIN permanently able to manage users/RBAC
+  if (incoming.SUPER_ADMIN) {
+    incoming.SUPER_ADMIN.manajemen_user_role = true;
+    incoming.SUPER_ADMIN.akses_lintas_unit = true;
+  }
+  state.rolePermissions = incoming;
+  pushAudit(actor, 'RBAC', 'role_permissions', 'RBAC_MATRIX', 'ALL', 'Memperbarui matriks hak akses fitur per role', old as unknown as Record<string, unknown>, incoming as unknown as Record<string, unknown>);
+  broadcastEvent('rbac:updated', state.rolePermissions, 'ALL');
+  saveState(state);
+  res.json({ rolePermissions: state.rolePermissions });
+});
+
+// ===================== REPORT LOGS =====================
+app.post('/api/reports/log', requireAuth, requireFeature('generate_laporan'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const b = req.body || {};
+  const item = {
+    id: `LAP-${Date.now().toString(36).toUpperCase()}`,
+    timestamp: formatIndoDateTime(new Date().toISOString()),
+    format: (b.format === 'PPTX' || b.format === 'EXCEL' ? b.format : 'PDF') as 'PDF' | 'PPTX' | 'EXCEL',
+    unitScope: resolveAllowedUnitScope(user, String(b.unitScope || '')),
+    periodeTipe: String(b.periodeTipe || 'Tahunan'),
+    periodeLabel: String(b.periodeLabel || ''),
+    totalPasien: Number(b.totalPasien || 0),
+    capaianMutu: Number(b.capaianMutu || 0),
+    angkaReject: Number(b.angkaReject || 0),
+    pembuat: user.namaLengkap,
+  };
+  state.reportLogs.unshift(item);
+  pushAudit(user, 'EXPORT', 'report_logs', item.id, item.unitScope, `Mengunduh laporan ${item.format} (${item.unitScope}) periode ${item.periodeLabel}`, null, item as unknown as Record<string, unknown>);
+  pushNotification(
+    `Laporan ${item.format} Diunduh`,
+    `${user.namaLengkap} mengekspor laporan ${item.unitScope === 'ALL' ? 'Lintas Unit' : UNIT_MAP[item.unitScope].shortName} (${item.periodeLabel}).`,
+    'info',
+    'laporan',
+    item.unitScope,
+    user.namaLengkap,
+    item.id
+  );
+  saveState(state);
+  res.status(201).json({ log: item, reportLogs: state.reportLogs });
+});
+
+// ===================== GEMINI AI ROUTES (SERVER-SIDE ONLY) =====================
+app.post('/api/ai/extract-record', requireAuth, requireFeature('input_data'), async (req: AuthedRequest, res) => {
+  try {
+    const user = req.user!;
+    const noteText = String(req.body?.noteText || '').trim();
+    const unitCode = (String(req.body?.unitCode || (user.unitCode === 'ALL' ? 'RAD' : user.unitCode)) as UnitCode);
+    if (!noteText || noteText.length < 6) {
+      res.status(400).json({ error: 'Tempelkan teks catatan medis atau rujukan minimal 6 karakter.' });
+      return;
+    }
+    if (!(unitCode in UNIT_MAP)) {
+      res.status(400).json({ error: 'Kode unit tidak valid.' });
+      return;
+    }
+    const unitExams = state.master.pemeriksaan.filter((e) => e.unitCode === unitCode && e.statusAktif);
+    const docs = state.master.dokterList.filter((d) => d.statusAktif).map((d) => d.nama);
+    const extracted = await extractRecordFromNote(noteText, unitCode, unitExams, docs);
+    res.json({ extracted });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal mengekstrak data dengan AI.';
+    res.status(502).json({ error: message });
+  }
+});
+
+app.post('/api/ai/executive-summary', requireAuth, requireFeature('dashboard'), async (req: AuthedRequest, res) => {
+  try {
+    const user = req.user!;
+    const unitScope = resolveAllowedUnitScope(user, String(req.body?.unitScope || ''));
+    const filter = parsePeriodFilter((req.body?.filter || {}) as Record<string, unknown>);
+    const periodLabel = String(req.body?.periodLabel || `Tahun ${filter.tahun}`);
+    const analytics = computeAnalytics(state.records, state.targets, unitScope, filter);
+    const points = await generateExecutiveSummary(analytics, periodLabel);
+    res.json({ points, generatedAt: formatIndoDateTime(new Date().toISOString()) });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal menyusun analisis eksekutif AI.';
+    res.status(502).json({ error: message });
+  }
+});
+
+app.post('/api/ai/detect-anomalies', requireAuth, requireFeature('dashboard'), async (req: AuthedRequest, res) => {
+  try {
+    const user = req.user!;
+    const unitScope = resolveAllowedUnitScope(user, String(req.body?.unitScope || ''));
+    const filter = parsePeriodFilter((req.body?.filter || {}) as Record<string, unknown>);
+    const analytics = computeAnalytics(state.records, state.targets, unitScope, filter);
+    const pendingRef = state.referrals.filter((r) => r.status !== 'Selesai').length;
+    const criticalRef = state.referrals.filter((r) => r.status !== 'Selesai' && r.prioritas === 'Kritis').length;
+    const result = await detectSlaAnomalies(analytics, pendingRef, criticalRef);
+
+    // Push critical anomalies as live notifications
+    const topCritical = result.anomalies.filter((a) => a.severity === 'critical').slice(0, 2);
+    topCritical.forEach((an) => {
+      const target = an.unitCode !== 'ALL' && an.unitCode in UNIT_MAP ? (an.unitCode as UnitCode) : 'ALL';
+      pushNotification(
+        `Deteksi AI · ${an.title}`,
+        `${an.detail} Saran: ${an.recommendation}`,
+        'critical',
+        'sla',
+        target,
+        'Analisis SLA AI'
+      );
+    });
+    saveState(state);
+    res.json(result);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal menjalankan deteksi anomali SLA AI.';
+    res.status(502).json({ error: message });
+  }
+});
+
+// ===================== AUDIT LOGS =====================
+app.get('/api/audit-logs', requireAuth, requireFeature('audit_log'), (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const allowAll = canCrossUnit(user);
+  const logs = allowAll
+    ? state.auditLogs
+    : state.auditLogs.filter((l) => l.unitCode === user.unitCode || l.unitCode === 'ALL');
+  res.json({ logs });
+});
+
+// ===================== VITE DEV / STATIC PROD =====================
+async function startServer() {
+  if (!IS_PROD) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`SIM-YANMED RSUD Rengasdengklok running on http://localhost:${PORT} (mode: ${SUPABASE_CONFIGURED ? 'supabase' : 'demo'})`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Fatal server startup error:', err);
+  process.exit(1);
+});

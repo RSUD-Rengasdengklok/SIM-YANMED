@@ -1,0 +1,365 @@
+export type UnitCategory = 'Pelayanan Medis' | 'Penunjang Medis';
+
+export type UnitCode =
+  | 'RAD'
+  | 'LAB'
+  | 'FAR'
+  | 'GIZ'
+  | 'REH'
+  | 'BDR'
+  | 'RM'
+  | 'CSSD'
+  | 'PJZ'
+  | 'IGD'
+  | 'RJ'
+  | 'RI'
+  | 'ICU'
+  | 'IBS'
+  | 'VK';
+
+export type RoleCode = 'SUPER_ADMIN' | 'MANAJEMEN' | 'KEPALA_UNIT' | 'STAF_UNIT';
+
+export type FeatureKey =
+  | 'dashboard'
+  | 'input_data'
+  | 'edit_data'
+  | 'hapus_data'
+  | 'verifikasi_hasil'
+  | 'integrasi_rujukan'
+  | 'generate_laporan'
+  | 'master_data'
+  | 'audit_log'
+  | 'manajemen_user_role'
+  | 'akses_lintas_unit';
+
+export type ShiftCode = 'SIF 1' | 'SIF 2' | 'SIF 3';
+
+export type AgeCategory = 'Balita' | 'Anak' | 'Dewasa' | 'Lansia';
+
+export type PriorityLevel = 'Normal' | 'Cito' | 'Kritis';
+
+export interface UnitDefinition {
+  code: UnitCode;
+  name: string;
+  shortName: string;
+  category: UnitCategory;
+  slaLabel: string;
+  slaMaxMinutes: number;
+  targetPercent: number;
+  secondaryMetricLabel: string;
+  secondaryTargetPercent: number;
+  secondaryDirection: 'max' | 'min';
+  examCatalog: string[];
+  defaultStaff: string[];
+  defaultLocations: string[];
+  customFieldLabel: string;
+  customFieldPlaceholder: string;
+  description: string;
+}
+
+export interface UserProfile {
+  id: string;
+  username: string;
+  namaLengkap: string;
+  jabatan: string;
+  nipStr?: string;
+  role: RoleCode;
+  unitCode: UnitCode | 'ALL';
+  statusAktif: boolean;
+}
+
+export type RolePermissionsMap = Record<RoleCode, Record<FeatureKey, boolean>>;
+
+export interface ExamMasterItem {
+  kode: string;
+  nama: string;
+  modalitas: string;
+  isThorax: boolean;
+  unitCode: UnitCode;
+  statusAktif: boolean;
+}
+
+export interface DoctorMasterItem {
+  id: string;
+  nama: string;
+  nipSip: string;
+  spesialisasi: string;
+  kontak: string;
+  jadwal: string;
+  statusAktif: boolean;
+}
+
+export interface StaffMasterItem {
+  id: string;
+  nama: string;
+  nipStr: string;
+  jabatan: string;
+  unitCode: UnitCode;
+  kontak: string;
+  jadwal: string;
+  statusAktif: boolean;
+}
+
+export interface ModalityMasterItem {
+  kode: string;
+  nama: string;
+  ruangan: string;
+  unitCode: UnitCode;
+  statusAktif: boolean;
+}
+
+export interface QualityTargets {
+  thoraxMaxMinutes: number;
+  thoraxTargetPercent: number;
+  rejectMaxPercent: number;
+  byUnit: Record<string, { slaMaxMinutes: number; targetPercent: number; secondaryTargetPercent: number }>;
+}
+
+export interface MasterDataBundle {
+  pemeriksaan: ExamMasterItem[];
+  dokterList: DoctorMasterItem[];
+  staffList: StaffMasterItem[];
+  modalitasList: ModalityMasterItem[];
+  asalPasien: string[];
+  jaminan: string[];
+  ukuranFilm: string[];
+  alasanReject: string[];
+}
+
+export interface ServiceRecord {
+  id: string;
+  unitCode: UnitCode;
+  timestampInput: string;
+  tanggalMasuk: string; // YYYY-MM-DD
+  periodeBulan: string; // YYYY-MM
+  periodeTriwulan: string; // Q1-Q4
+  tahun: number;
+  sif: ShiftCode;
+  petugas: string;
+  dpjp: string;
+  noRm: string;
+  namaPasien: string;
+  asalPasien: string;
+  jenisKelamin: 'Laki-laki' | 'Perempuan';
+  tanggalLahir: string; // YYYY-MM-DD
+  usiaThn: number;
+  usiaBln: number;
+  usiaHari: number;
+  kategoriUsia: AgeCategory;
+  jenisJaminan: string;
+  modalitas: string;
+  jenisPemeriksaan: string;
+  prioritas: PriorityLevel;
+  // Radiology-specific & shared quality fields
+  isThorax: boolean;
+  jumlahEkspose: number;
+  dosisMgy: number;
+  statusFilm: 'Tanpa Film (Digital)' | 'Baik' | 'Reject';
+  ukuranFilm: string;
+  jmlFilmTerpakai: number;
+  jmlFilmDitolak: number;
+  alasanReject: string;
+  // Workflow timing (2-stage)
+  waktuDaftar: string; // HH:MM
+  waktuFotoSelesai: string; // HH:MM
+  waktuEkspertise: string; // HH:MM (or '' if pending)
+  durasiMenit: number | null;
+  statusWaktuTunggu: string;
+  // Generic unit metadata
+  catatanKlinis?: string;
+  nilaiTambahan?: string;
+  isFlaggedIssue?: boolean;
+  referralId?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface CrossUnitReferral {
+  id: string;
+  createdAt: string;
+  fromUnit: UnitCode;
+  toUnit: UnitCode;
+  noRm: string;
+  namaPasien: string;
+  dpjp: string;
+  prioritas: PriorityLevel;
+  tindakanDiminta: string;
+  catatanKlinis: string;
+  status: 'Menunggu' | 'Diproses' | 'Selesai';
+  createdBy: string;
+  recordId?: string;
+  updatedAt: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  createdAt: string;
+  title: string;
+  message: string;
+  severity: 'info' | 'warning' | 'critical' | 'success';
+  category: 'laporan' | 'rujukan' | 'sla' | 'ekspertise' | 'audit';
+  targetUnit: UnitCode | 'ALL';
+  actorName: string;
+  readBy: string[];
+  relatedId?: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  timestamp: string;
+  action: 'INSERT' | 'UPDATE' | 'DELETE' | 'LOGIN' | 'EXPORT' | 'RBAC';
+  entity: string;
+  entityId: string;
+  unitCode: UnitCode | 'ALL';
+  actorUsername: string;
+  actorName: string;
+  actorRole: RoleCode;
+  summary: string;
+  oldData: Record<string, unknown> | null;
+  newData: Record<string, unknown> | null;
+}
+
+export interface ReportLogItem {
+  id: string;
+  timestamp: string;
+  format: 'PDF' | 'PPTX' | 'EXCEL';
+  unitScope: UnitCode | 'ALL';
+  periodeTipe: string;
+  periodeLabel: string;
+  totalPasien: number;
+  capaianMutu: number;
+  angkaReject: number;
+  pembuat: string;
+}
+
+export interface PeriodFilter {
+  periodeTipe: 'Bulanan' | 'Triwulan' | 'Tahunan' | 'Kustom';
+  tahun: number;
+  periodeBulan: string;
+  triwulan: 'Q1' | 'Q2' | 'Q3' | 'Q4';
+  startDate: string;
+  endDate: string;
+}
+
+export interface MonthlyBreakdownPoint {
+  monthIndex: number;
+  bulanKey: string;
+  label: string;
+  shortLabel: string;
+  total: number;
+  byShift: Record<ShiftCode, number>;
+  byUsia: Record<AgeCategory, number>;
+  byGender: Record<'Laki-laki' | 'Perempuan', number>;
+  byJaminan: Record<string, number>;
+  byAsal: Record<string, number>;
+  thoraxTotal: number;
+  thoraxSesuai: number;
+  capaianThorax: number;
+  thoraxStatus: 'TERCAPAI' | 'EVALUASI';
+  filmTotal: number;
+  filmReject: number;
+  angkaReject: number;
+  rejectStatus: 'TERCAPAI' | 'EVALUASI';
+  slaTotal: number;
+  slaSesuai: number;
+  capaianSla: number;
+}
+
+export interface DailyTrendPoint {
+  tanggal: string;
+  label: string;
+  fullDate: string;
+  total: number;
+  sif1: number;
+  sif2: number;
+  sif3: number;
+  thorax: number;
+  reject: number;
+}
+
+export interface AnalyticsSummary {
+  unitScope: UnitCode | 'ALL';
+  annualYear: number;
+  targets: QualityTargets;
+  kpi: {
+    totalKunjungan: number;
+    menungguVerifikasi: number;
+    slaTotal: number;
+    slaSesuai: number;
+    capaianSla: number;
+    slaStatus: 'TERCAPAI' | 'EVALUASI';
+    thoraxTotal: number;
+    thoraxSesuai: number;
+    capaianThorax: number;
+    thoraxStatus: 'TERCAPAI' | 'EVALUASI';
+    totalFilmTerpakai: number;
+    totalFilmReject: number;
+    angkaReject: number;
+    rejectStatus: 'TERCAPAI' | 'EVALUASI';
+    kasusKritis: number;
+    rataDurasiMenit: number;
+  };
+  annualQualitySummary: {
+    thoraxTotal: number;
+    thoraxSesuai: number;
+    capaianThorax: number;
+    thoraxStatus: 'TERCAPAI' | 'EVALUASI';
+    filmTotal: number;
+    filmReject: number;
+    angkaReject: number;
+    rejectStatus: 'TERCAPAI' | 'EVALUASI';
+  };
+  dailyTrend: DailyTrendPoint[];
+  monthlyBreakdown: MonthlyBreakdownPoint[];
+  byAsal: Record<string, number>;
+  byJaminan: Record<string, number>;
+  byUsia: Record<AgeCategory, number>;
+  byGender: Record<'Laki-laki' | 'Perempuan', number>;
+  byShift: Record<ShiftCode, number>;
+  byModalitas: Record<string, number>;
+  byAlasanReject: Record<string, number>;
+  byUnit: Array<{
+    unitCode: UnitCode;
+    unitName: string;
+    shortName: string;
+    category: UnitCategory;
+    total: number;
+    pending: number;
+    capaianSla: number;
+    targetPercent: number;
+    status: 'TERCAPAI' | 'EVALUASI';
+    avgMinutes: number;
+    kritis: number;
+  }>;
+  top10Exams: Array<{ nama: string; jumlah: number }>;
+  allActiveExams: Array<{ nama: string; jumlah: number }>;
+  narasi: string[];
+}
+
+export interface AiExtractedRecord {
+  unitCode: UnitCode;
+  noRm?: string;
+  namaPasien?: string;
+  tanggalLahir?: string;
+  jenisKelamin?: 'Laki-laki' | 'Perempuan';
+  asalPasien?: string;
+  jenisJaminan?: string;
+  dpjp?: string;
+  jenisPemeriksaan?: string;
+  modalitas?: string;
+  prioritas?: PriorityLevel;
+  catatanKlinis?: string;
+  confidenceNote?: string;
+}
+
+export interface AiAnomalyResult {
+  summary: string;
+  anomalies: Array<{
+    unitCode: UnitCode | 'ALL';
+    severity: 'warning' | 'critical' | 'info';
+    title: string;
+    detail: string;
+    recommendation: string;
+  }>;
+  generatedAt: string;
+}

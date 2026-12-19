@@ -1,0 +1,319 @@
+import { FormEvent, useEffect, useState } from 'react';
+import { KeyRound, Plus, Save, Shield, Trash2, X } from 'lucide-react';
+import { FeatureKey, RoleCode, RolePermissionsMap, UnitCode, UserProfile } from '../shared/types';
+import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
+import { apiFetch } from '../lib/api';
+
+interface UsersRbacViewProps {
+  onRbacUpdated: (perms: RolePermissionsMap) => void;
+  onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+}
+
+const FEATURES: Array<{ key: FeatureKey; label: string }> = [
+  { key: 'dashboard', label: 'Akses Dashboard' },
+  { key: 'input_data', label: 'Input Data Transaksi' },
+  { key: 'edit_data', label: 'Edit Data' },
+  { key: 'hapus_data', label: 'Hapus Data' },
+  { key: 'verifikasi_hasil', label: 'Verifikasi / Ekspertise' },
+  { key: 'integrasi_rujukan', label: 'Rujukan Lintas Unit' },
+  { key: 'generate_laporan', label: 'Ekspor PDF / PPT / Excel' },
+  { key: 'master_data', label: 'Kelola Master Data & SLA' },
+  { key: 'audit_log', label: 'Lihat Audit Log' },
+  { key: 'manajemen_user_role', label: 'Kelola User & RBAC' },
+  { key: 'akses_lintas_unit', label: 'Akses Semua 15 Unit' },
+];
+
+const ROLES: RoleCode[] = ['SUPER_ADMIN', 'MANAJEMEN', 'KEPALA_UNIT', 'STAF_UNIT'];
+
+export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [matrix, setMatrix] = useState<RolePermissionsMap | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [savingRbac, setSavingRbac] = useState(false);
+
+  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
+  const [namaLengkap, setNamaLengkap] = useState('');
+  const [jabatan, setJabatan] = useState('Staf Unit');
+  const [role, setRole] = useState<RoleCode>('STAF_UNIT');
+  const [unitCode, setUnitCode] = useState<UnitCode>('RAD');
+  const [password, setPassword] = useState('');
+
+  const [resetTarget, setResetTarget] = useState<UserProfile | null>(null);
+  const [resetPass, setResetPass] = useState('');
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const res = await apiFetch<{ users: UserProfile[]; rolePermissions: RolePermissionsMap }>('/api/users-rbac');
+      setUsers(res.users);
+      setMatrix(res.rolePermissions);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal memuat daftar pengguna & RBAC.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const handleTogglePerm = (r: RoleCode, f: FeatureKey) => {
+    if (!matrix) return;
+    if (r === 'SUPER_ADMIN' && (f === 'manajemen_user_role' || f === 'akses_lintas_unit')) return;
+    setMatrix({
+      ...matrix,
+      [r]: {
+        ...matrix[r],
+        [f]: !matrix[r][f],
+      },
+    });
+  };
+
+  const handleSaveRbac = async () => {
+    if (!matrix) return;
+    setSavingRbac(true);
+    try {
+      const res = await apiFetch<{ rolePermissions: RolePermissionsMap }>('/api/rbac', {
+        method: 'PUT',
+        body: JSON.stringify({ rolePermissions: matrix }),
+      });
+      setMatrix(res.rolePermissions);
+      onRbacUpdated(res.rolePermissions);
+      onToast('Matriks hak akses RBAC berhasil diperbarui & disinkronkan.', 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menyimpan matriks RBAC.', 'error');
+    } finally {
+      setSavingRbac(false);
+    }
+  };
+
+  const handleCreateUser = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch<{ users: UserProfile[]; rolePermissions: RolePermissionsMap }>('/api/users', {
+        method: 'POST',
+        body: JSON.stringify({ username, email, namaLengkap, jabatan, role, unitCode, password }),
+      });
+      setUsers(res.users);
+      setUsername('');
+      setEmail('');
+      setNamaLengkap('');
+      setPassword('');
+      onToast('Akun petugas berhasil disimpan.', 'success');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menambah akun petugas.', 'error');
+    }
+  };
+
+  const handleDeleteUser = async (u: UserProfile) => {
+    try {
+      const res = await apiFetch<{ users: UserProfile[] }>(`/api/users/${encodeURIComponent(u.username)}`, {
+        method: 'DELETE',
+      });
+      setUsers(res.users);
+      onToast(`Akun ${u.username} dihapus.`, 'info');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menghapus akun.', 'error');
+    }
+  };
+
+  const handleResetPassword = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    try {
+      await apiFetch(`/api/users/${encodeURIComponent(resetTarget.username)}/reset-password`, {
+        method: 'POST',
+        body: JSON.stringify({ newPassword: resetPass }),
+      });
+      onToast(`Password untuk ${resetTarget.username} berhasil direset.`, 'success');
+      setResetTarget(null);
+      setResetPass('');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal mereset password.', 'error');
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl p-10 text-center text-sm text-[#55695E] dark:text-[#9BB2A5]">
+        Memuat konfigurasi pengguna &amp; matriks RBAC...
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {/* RBAC Matrix */}
+      <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-[#E8F5EC] dark:bg-[#163125] text-[#15803D] dark:text-[#34D399] flex items-center justify-center shrink-0">
+              <Shield className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-[#0F1E17] dark:text-white">Matriks Hak Akses (RBAC)</h2>
+              <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">Perubahan berlaku real-time ke seluruh sesi pengguna</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleSaveRbac}
+            disabled={savingRbac}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Save className="w-4 h-4" />
+            {savingRbac ? 'Menyimpan...' : 'Simpan Matriks RBAC'}
+          </button>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#DCE5DF] dark:border-[#243B31] text-[11px] font-bold uppercase text-[#55695E] dark:text-[#9BB2A5]">
+                <th className="py-3 px-3">Fitur / Kewenangan</th>
+                {ROLES.map((r) => (
+                  <th key={r} className="py-3 px-3 text-center whitespace-nowrap">{ROLE_LABELS[r]}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27]">
+              {FEATURES.map((feat) => (
+                <tr key={feat.key}>
+                  <td className="py-2.5 px-3 font-medium text-[#0F1E17] dark:text-white">{feat.label}</td>
+                  {ROLES.map((r) => {
+                    const checked = Boolean(matrix?.[r]?.[feat.key]);
+                    const locked = r === 'SUPER_ADMIN' && (feat.key === 'manajemen_user_role' || feat.key === 'akses_lintas_unit');
+                    return (
+                      <td key={r} className="py-2.5 px-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={locked}
+                          onChange={() => handleTogglePerm(r, feat.key)}
+                          className="w-4 h-4 accent-[#15803D] cursor-pointer disabled:opacity-50"
+                        />
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Add User */}
+      <form
+        onSubmit={handleCreateUser}
+        className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl p-5 space-y-3"
+      >
+        <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">Tambah Akun Petugas Baru</h3>
+        <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
+          <input required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" className="px-3 py-2 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white" />
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email (Supabase)" className="px-3 py-2 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white" />
+          <input required value={namaLengkap} onChange={(e) => setNamaLengkap(e.target.value)} placeholder="Nama Lengkap" className="px-3 py-2 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white" />
+          <input value={jabatan} onChange={(e) => setJabatan(e.target.value)} placeholder="Jabatan" className="px-3 py-2 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white" />
+          <select value={role} onChange={(e) => setRole(e.target.value as RoleCode)} className="px-3 py-2 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white">
+            {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+          </select>
+          <select
+            value={unitCode}
+            disabled={role === 'SUPER_ADMIN' || role === 'MANAJEMEN'}
+            onChange={(e) => setUnitCode(e.target.value as UnitCode)}
+            className="px-3 py-2 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white disabled:opacity-50"
+          >
+            {HOSPITAL_UNITS.map((u) => <option key={u.code} value={u.code}>{u.shortName}</option>)}
+          </select>
+          <input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password awal" className="px-3 py-2 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white" />
+        </div>
+        <div className="flex justify-end">
+          <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer">
+            <Plus className="w-4 h-4" /> Simpan Akun
+          </button>
+        </div>
+      </form>
+
+      {/* Users Table */}
+      <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl overflow-x-auto">
+        <table className="w-full text-left border-collapse text-sm">
+          <thead>
+            <tr className="border-b border-[#DCE5DF] dark:border-[#243B31] text-[11px] font-bold uppercase text-[#55695E] dark:text-[#9BB2A5]">
+              <th className="py-3 px-4">Username</th>
+              <th className="py-3 px-4">Nama &amp; Jabatan</th>
+              <th className="py-3 px-4">Role</th>
+              <th className="py-3 px-4">Akses Unit</th>
+              <th className="py-3 px-4 text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27]">
+            {users.map((u) => (
+              <tr key={u.id}>
+                <td className="py-3 px-4 font-mono text-xs font-semibold text-[#0F1E17] dark:text-white">{u.username}</td>
+                <td className="py-3 px-4">
+                  <div className="font-semibold text-[#0F1E17] dark:text-white">{u.namaLengkap}</div>
+                  <div className="text-xs text-[#55695E] dark:text-[#9BB2A5]">{u.jabatan}</div>
+                </td>
+                <td className="py-3 px-4 text-xs font-medium text-[#15803D] dark:text-[#34D399]">{ROLE_LABELS[u.role]}</td>
+                <td className="py-3 px-4 text-xs text-[#55695E] dark:text-[#9BB2A5]">
+                  {u.unitCode === 'ALL' ? 'Semua 15 Unit' : UNIT_MAP[u.unitCode]?.shortName}
+                </td>
+                <td className="py-3 px-4 text-right">
+                  <div className="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setResetTarget(u)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-xs font-medium text-[#0F1E17] dark:text-white hover:bg-[#F3F6F4] dark:hover:bg-[#182922] cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" /> Reset Password
+                    </button>
+                    <button type="button" onClick={() => handleDeleteUser(u)} className="text-slate-400 hover:text-red-600 cursor-pointer">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Reset Password Modal */}
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl w-full max-w-sm p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">Reset Password</h3>
+              <button type="button" onClick={() => setResetTarget(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">
+              Tetapkan password sementara baru untuk akun <strong>{resetTarget.username}</strong> ({resetTarget.namaLengkap}).
+            </p>
+            <form onSubmit={handleResetPassword} className="space-y-4">
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={resetPass}
+                onChange={(e) => setResetPass(e.target.value)}
+                placeholder="Password baru (min. 6 karakter)"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white"
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setResetTarget(null)} className="px-4 py-2 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-xs font-medium cursor-pointer">
+                  Batal
+                </button>
+                <button type="submit" className="px-4 py-2 rounded-xl bg-[#15803D] text-white text-xs font-semibold cursor-pointer">
+                  Simpan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
