@@ -1097,6 +1097,7 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     const res = await callEdgeFunction<{
       createdCount: number;
       skippedCount: number;
+      errors?: string[];
       profiles: Record<string, unknown>[];
       rolePermissions: Record<string, unknown>[];
     }>('admin-users', {
@@ -1106,6 +1107,7 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     return {
       createdCount: res.createdCount,
       skippedCount: res.skippedCount,
+      errors: Array.isArray(res.errors) ? res.errors : [],
       users: (res.profiles || []).map(mapDbProfile),
       rolePermissions: rowsToRolePerms(res.rolePermissions || []),
     } as unknown as T;

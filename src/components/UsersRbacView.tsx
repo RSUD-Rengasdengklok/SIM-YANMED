@@ -220,6 +220,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
       const res = await apiFetch<{
         createdCount: number;
         skippedCount: number;
+        errors?: string[];
         users: UserProfile[];
         rolePermissions: RolePermissionsMap;
       }>('/api/users/seed-all-units', {
@@ -227,6 +228,18 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
         body: JSON.stringify({ defaultPassword: bulkPassword }),
       });
       setUsers(res.users);
+      const errList = Array.isArray(res.errors) ? res.errors : [];
+      if (errList.length > 0) {
+        const missingZoneCol = errList.some((m) => /ranap_zone/i.test(m));
+        const firstErr = errList[0];
+        onToast(
+          missingZoneCol
+            ? `Gagal membuat ${errList.length} akun karena kolom "ranap_zone" belum ada. Jalankan supabase_migrate_ranap_zones.sql di Supabase SQL Editor lalu coba lagi.`
+            : `${res.createdCount} dibuat, ${res.skippedCount} dilewati, ${errList.length} gagal: ${firstErr}`,
+          'error'
+        );
+        return;
+      }
       onToast(
         `Selesai: ${res.createdCount} akun unit dibuat, ${res.skippedCount} sudah ada / dilewati.`,
         'success'
