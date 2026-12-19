@@ -17,6 +17,7 @@ import {
   Download,
   Droplets,
   FileBarChart2,
+  FileCheck2,
   KeyRound,
   LayoutGrid,
   LogOut,
@@ -51,6 +52,7 @@ import {
 import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from './shared/unitsData';
 import { RANAP_ZONE_MAP } from './shared/ranap';
 import { canAccessIgdModule } from './shared/igd';
+import { canAccessRmModule } from './shared/rmCasemix';
 import { detectActiveShift, formatDmy, formatPct } from './shared/dateUtils';
 import { apiFetch, buildFilterQuery, getAuthToken, setAuthToken } from './lib/api';
 import { isSupabaseEnabled, supabase } from './lib/supabase';
@@ -72,6 +74,7 @@ import { SimrsImportModal } from './components/SimrsImportModal';
 import { BdrsView } from './components/BdrsView';
 import { RanapView } from './components/RanapView';
 import { IgdView } from './components/IgdView';
+import { RmView } from './components/RmView';
 import { TvSlideTab, UnifiedTvDisplay } from './components/UnifiedTvDisplay';
 
 type NavTab =
@@ -80,6 +83,7 @@ type NavTab =
   | 'igd'
   | 'ranap'
   | 'bdrs'
+  | 'rm'
   | 'integrasi'
   | 'laporan'
   | 'master'
@@ -133,6 +137,7 @@ export default function App() {
   const [bdrsRefreshTick, setBdrsRefreshTick] = useState(0);
   const [ranapRefreshTick, setRanapRefreshTick] = useState(0);
   const [igdRefreshTick, setIgdRefreshTick] = useState(0);
+  const [rmRefreshTick, setRmRefreshTick] = useState(0);
   const [tvState, setTvState] = useState<{ open: boolean; defaultTab: TvSlideTab }>({
     open: false,
     defaultTab: 'ranap',
@@ -405,6 +410,8 @@ export default function App() {
             setRanapRefreshTick((n) => n + 1);
           } else if (msg.event === 'igd:updated') {
             setIgdRefreshTick((n) => n + 1);
+          } else if (msg.event === 'rm:updated') {
+            setRmRefreshTick((n) => n + 1);
           } else if (msg.event === 'record:deleted') {
             const { id } = msg.payload as { id: string };
             setRecords((prev) => prev.filter((p) => p.id !== id));
@@ -633,6 +640,7 @@ export default function App() {
       show: user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode),
     },
     { key: 'bdrs', label: 'BDRS', icon: Droplets, show: user.unitCode === 'ALL' || user.unitCode === 'BDR' },
+    { key: 'rm', label: 'Rekam Medis', icon: FileCheck2, show: canAccessRmModule(user) },
     { key: 'integrasi', label: 'Integrasi', icon: ArrowLeftRight, show: can('integrasi_rujukan') },
     { key: 'laporan', label: 'Laporan', icon: FileBarChart2, show: can('generate_laporan') },
     { key: 'master', label: 'Master Data', icon: Database, show: can('master_data') },
@@ -1333,6 +1341,16 @@ export default function App() {
                 isDark={darkMode}
                 onToast={pushToast}
                 refreshTrigger={bdrsRefreshTick}
+              />
+            )}
+
+            {activeTab === 'rm' && canAccessRmModule(user) && (
+              <RmView
+                user={user}
+                master={master}
+                isDark={darkMode}
+                refreshTrigger={rmRefreshTick}
+                onToast={pushToast}
               />
             )}
 

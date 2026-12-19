@@ -41,6 +41,7 @@ import { buildDuplicateKey, MAX_SIMRS_IMPORT_ROWS } from '../shared/simrsImport'
 import { handleBdrsSupabaseRequest } from './bdrsSupabase';
 import { fetchPublicRanapTvSupabase, handleRanapSupabaseRequest } from './ranapSupabase';
 import { fetchPublicIgdTvSupabase, handleIgdSupabaseRequest } from './igdSupabase';
+import { handleRmSupabaseRequest } from './rmSupabase';
 import { normalizeRanapZone } from '../shared/ranap';
 
 let cachedProfile: UserProfile | null = null;
@@ -1339,6 +1340,11 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const igdHandled = await handleIgdSupabaseRequest<T>(rawPath, method, body, cachedProfile);
   if (igdHandled !== null) {
     return igdHandled;
+  }
+
+  const rmHandled = await handleRmSupabaseRequest<T>(rawPath, method, body, cachedProfile);
+  if (rmHandled !== null) {
+    return rmHandled;
   }
 
   throw new Error(`Endpoint ${method} ${rawPath} tidak didukung pada mode Supabase.`);

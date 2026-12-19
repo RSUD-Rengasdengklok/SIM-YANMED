@@ -30,6 +30,13 @@ import {
   RanapShiftCensus,
   RanapZoneCode,
   RhesusType,
+  RmClaimInap,
+  RmClaimJalan,
+  RmClaimPending,
+  RmDataLock,
+  RmImportKind,
+  RmImportSummary,
+  RmLockModuleScope,
   RoleCode,
   RolePermissionsMap,
   ServiceRecord,
@@ -69,10 +76,12 @@ import {
   createInitialBdrsSeed,
   createInitialIgdSeed,
   createInitialRanapSeed,
+  createInitialRmSeed,
   createInitialSeedState,
   hashPassword,
   IgdStateBundle,
   PersistedState,
+  RmStateBundle,
   StoredUser,
   verifyPassword,
 } from './server/seedData.ts';
@@ -84,6 +93,28 @@ import {
   canWriteIgd,
   IGD_ZONE_MAP,
 } from './src/shared/igd.ts';
+import {
+  buildLockId,
+  canAccessRmModule,
+  canDeleteRm,
+  canManageRmLocks,
+  canWriteRm,
+  computeCodingAndCompleteness,
+  extractCanonicalBpjsSep,
+  extractPeriodYmFromRecord,
+  findActiveLockForPeriod,
+  formatPeriodYmLabel,
+  markIgdToRanapDuplicates,
+  normalizeDpjpName,
+  normalizeIcdList,
+  normalizeInpatientRoom,
+  normalizeLockPeriodYm,
+  normalizeOutpatientPoli,
+  normalizeRmDate,
+  normalizeRsRujukan,
+  parseTarifNumber,
+  RM_LOCK_SCOPES,
+} from './src/shared/rmCasemix.ts';
 import {
   BDRS_BAG_STATUSES,
   BDRS_DEFAULT_CROSSMATCH_TEMPLATE,
@@ -3267,6 +3298,913 @@ app.post('/api/igd/reset', requireAuth, (req: AuthedRequest, res) => {
   pushAudit(user, 'UPDATE', 'igd_patients', 'RESET', 'IGD', 'Mereset data operasional demo IGD & PONEK ke kondisi awal', null, null);
   broadcastEvent('igd:updated', { action: 'reset' }, 'IGD');
   res.json({ ...buildIgdBootstrapResponse(), message: 'Data simulasi IGD & PONEK berhasil direset ke kondisi awal.' });
+});
+
+// ===================== MODUL REKAM MEDIS (RM) — KODING & KLAIM =====================
+function ensureRmState(): RmStateBundle {
+  if (
+    !state.rm ||
+    !Array.isArray(state.rm.inap) ||
+    !Array.isArray(state.rm.jalan) ||
+    !Array.isArray(state.rm.pending) ||
+    !Array.isArray(state.rm.locks)
+  ) {
+    state.rm = createInitialRmSeed();
+    saveState(state);
+  }
+  return state.rm;
+}
+
+function buildRmBootstrapResponse() {
+  const rm = ensureRmState();
+  return {
+    inap: rm.inap,
+    jalan: rm.jalan,
+    pending: rm.pending,
+    locks: rm.locks,
+    serverTime: new Date().toISOString(),
+  };
+}
+
+function makeRmInapRecord(b: Record<string, unknown>, actorName: string, existing?: RmClaimInap): RmClaimInap {
+  const rawSep = String(b.noSep ?? existing?.noSep ?? '-').trim() || '-';
+  const noSep = rawSep === '-' ? '-' : extractCanonicalBpjsSep(rawSep) || rawSep;
+  const namaPasien = String(b.namaPasien ?? existing?.namaPasien ?? '').trim();
+  const tglReg = normalizeRmDate(b.tanggalRegistrasi ?? existing?.tanggalRegistrasi ?? '', noSep);
+  const tglPulang = normalizeRmDate(b.tanggalPulang ?? existing?.tanggalPulang ?? '', noSep);
+  const tglAcuan =
+    normalizeRmDate(b.tanggalAcuanKlaim ?? existing?.tanggalAcuanKlaim ?? '', noSep) || tglPulang || tglReg;
+  const periodYm = extractPeriodYmFromRecord(tglAcuan, tglPulang, tglReg, noSep);
+  const icd10 = normalizeIcdList(b.icd10 ?? existing?.icd10 ?? '');
+  const icd9 = normalizeIcdList(b.icd9 ?? existing?.icd9 ?? '');
+  const tarifRaw = parseTarifNumber(b.tarifInacbg ?? existing?.tarifInacbg ?? 0);
+  const statusPending: 'Ya' | 'Tidak' =
+    (b.statusPending ?? existing?.statusPending) === 'Ya' ? 'Ya' : 'Tidak';
+  const roomNorm = normalizeInpatientRoom(b.namaRuangan ?? existing?.namaRuangan ?? '');
+  const ev = computeCodingAndCompleteness({
+    jenisRawat: 'Rawat Inap',
+    noSep,
+    namaPasien,
+    tanggalAcuanKlaim: tglAcuan,
+    icd10,
+    icd9,
+    tarifInacbg: tarifRaw,
+    statusPending,
+  });
+  const rsNorm = normalizeRsRujukan(b.rsRujukan ?? existing?.rsRujukan ?? '');
+  const rujukEksternal: 'Ya' | 'Tidak' =
+    b.rujukEksternal === 'Ya' || b.rujukEksternal === 'Tidak'
+      ? (b.rujukEksternal as 'Ya' | 'Tidak')
+      : rsNorm.rujukEksternal;
+
+  return {
+    id: existing?.id || `RM-RI-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
+    noSep,
+    namaPasien,
+    noRm: String(b.noRm ?? existing?.noRm ?? '').trim(),
+    hakKelas: String(b.hakKelas ?? existing?.hakKelas ?? '').trim(),
+    namaRuangan: roomNorm.namaRuangan || String(b.namaRuangan ?? existing?.namaRuangan ?? '').trim(),
+    nomorKamar: String(b.nomorKamar ?? existing?.nomorKamar ?? roomNorm.nomorKamar).trim(),
+    kelasRawat: String(b.kelasRawat ?? existing?.kelasRawat ?? roomNorm.kelasRawat).trim(),
+    tanggalRegistrasi: tglReg,
+    tanggalPulang: tglPulang,
+    tanggalAcuanKlaim: tglAcuan,
+    periodYm,
+    namaDpjp: normalizeDpjpName(b.namaDpjp ?? existing?.namaDpjp ?? '', state.master.dokterList),
+    icd10,
+    icd9,
+    tarifInacbg: ev.isBayiSehat ? 0 : tarifRaw,
+    statusPending,
+    alasanPending: statusPending === 'Ya' ? String(b.alasanPending ?? existing?.alasanPending ?? '').trim() : '',
+    rujukEksternal,
+    rsRujukan: rujukEksternal === 'Ya' ? rsNorm.rsRujukan || String(b.rsRujukan ?? existing?.rsRujukan ?? '').trim() : '',
+    statusKoding: ev.statusKoding,
+    statusAkhir: ev.statusAkhir,
+    isBayiSehat: ev.isBayiSehat,
+    jenisKelamin:
+      b.jenisKelamin === 'Perempuan' || b.jenisKelamin === 'Laki-laki'
+        ? b.jenisKelamin
+        : existing?.jenisKelamin || '',
+    tanggalLahir: normalizeRmDate(b.tanggalLahir ?? existing?.tanggalLahir ?? ''),
+    usiaPasien: String(b.usiaPasien ?? existing?.usiaPasien ?? '').trim(),
+    catatan: String(b.catatan ?? existing?.catatan ?? '').trim(),
+    sourceImport: String(b.sourceImport ?? existing?.sourceImport ?? 'Input Manual'),
+    updatedBy: actorName,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function makeRmJalanRecord(b: Record<string, unknown>, actorName: string, existing?: RmClaimJalan): RmClaimJalan {
+  const rawSep = String(b.noSep ?? existing?.noSep ?? '-').trim() || '-';
+  const noSep = rawSep === '-' || /^(KONSUL|RB)_/i.test(rawSep) ? rawSep : extractCanonicalBpjsSep(rawSep) || rawSep;
+  const namaPasien = String(b.namaPasien ?? existing?.namaPasien ?? '').trim();
+  const jenisLayanan = normalizeOutpatientPoli(b.jenisLayanan ?? existing?.jenisLayanan ?? 'Poli Umum');
+  const tglReg = normalizeRmDate(b.tanggalRegistrasi ?? existing?.tanggalRegistrasi ?? '', noSep);
+  const tglAcuan =
+    normalizeRmDate(b.tanggalAcuanKlaim ?? existing?.tanggalAcuanKlaim ?? '', noSep) || tglReg;
+  const periodYm = extractPeriodYmFromRecord(tglAcuan, '', tglReg, noSep);
+  const icd10 = normalizeIcdList(b.icd10 ?? existing?.icd10 ?? '');
+  const icd9 = normalizeIcdList(b.icd9 ?? existing?.icd9 ?? '');
+  const tarifRaw = parseTarifNumber(b.tarifInacbg ?? existing?.tarifInacbg ?? 0);
+  const statusPending: 'Ya' | 'Tidak' =
+    (b.statusPending ?? existing?.statusPending) === 'Ya' ? 'Ya' : 'Tidak';
+  const tindakLanjut = String(b.tindakLanjut ?? existing?.tindakLanjut ?? '').trim();
+  const ev = computeCodingAndCompleteness({
+    jenisRawat: 'Rawat Jalan',
+    noSep,
+    namaPasien,
+    jenisLayanan,
+    tanggalAcuanKlaim: tglAcuan,
+    icd10,
+    icd9,
+    tarifInacbg: tarifRaw,
+    statusPending,
+  });
+  const rsNorm = normalizeRsRujukan(b.rsRujukan ?? existing?.rsRujukan ?? '', tindakLanjut);
+  const rujukEksternal: 'Ya' | 'Tidak' =
+    b.rujukEksternal === 'Ya' || b.rujukEksternal === 'Tidak'
+      ? (b.rujukEksternal as 'Ya' | 'Tidak')
+      : rsNorm.rujukEksternal;
+
+  return {
+    id: existing?.id || `RM-RJ-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
+    noSep,
+    parentSep: String(b.parentSep ?? existing?.parentSep ?? '').trim(),
+    namaPasien,
+    noRm: String(b.noRm ?? existing?.noRm ?? '').trim(),
+    jenisLayanan,
+    tanggalRegistrasi: tglReg,
+    tanggalAcuanKlaim: tglAcuan,
+    periodYm,
+    dpjp: normalizeDpjpName(b.dpjp ?? existing?.dpjp ?? '', state.master.dokterList),
+    icd10,
+    icd9,
+    tarifInacbg: ev.isKonsulInternal ? 0 : tarifRaw,
+    statusPending,
+    alasanPending: statusPending === 'Ya' ? String(b.alasanPending ?? existing?.alasanPending ?? '').trim() : '',
+    rujukEksternal,
+    rsRujukan: rujukEksternal === 'Ya' ? rsNorm.rsRujukan || String(b.rsRujukan ?? existing?.rsRujukan ?? '').trim() : '',
+    tindakLanjut,
+    statusKoding: ev.statusKoding,
+    ketTidakLengkap: ev.ketTidakLengkap,
+    statusAkhir: ev.statusAkhir,
+    isKonsulInternal: ev.isKonsulInternal,
+    masukRanapExcluded: existing?.masukRanapExcluded || false,
+    jenisKelamin:
+      b.jenisKelamin === 'Perempuan' || b.jenisKelamin === 'Laki-laki'
+        ? b.jenisKelamin
+        : existing?.jenisKelamin || '',
+    tanggalLahir: normalizeRmDate(b.tanggalLahir ?? existing?.tanggalLahir ?? ''),
+    usiaPasien: String(b.usiaPasien ?? existing?.usiaPasien ?? '').trim(),
+    catatan: String(b.catatan ?? existing?.catatan ?? '').trim(),
+    sourceImport: String(b.sourceImport ?? existing?.sourceImport ?? 'Input Manual'),
+    updatedBy: actorName,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+app.get('/api/rm/bootstrap', requireAuth, (req: AuthedRequest, res) => {
+  if (!canAccessRmModule(req.user!)) {
+    res.status(403).json({ error: 'Akses terbatas untuk unit Rekam Medis (RM), Manajemen, dan Super Admin.' });
+    return;
+  }
+  res.json(buildRmBootstrapResponse());
+});
+
+// ---- RM Rawat Inap CRUD ----
+app.post('/api/rm/inap', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRm(user)) {
+    res.status(403).json({ error: 'Hanya petugas Rekam Medis (RM), Manajemen, atau Super Admin yang dapat menambah klaim.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  if (!String(b.namaPasien || '').trim()) {
+    res.status(400).json({ error: 'Nama pasien wajib diisi.' });
+    return;
+  }
+  const rec = makeRmInapRecord(b, user.namaLengkap);
+  const lock = findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', rec.periodYm);
+  if (lock) {
+    res.status(423).json({ error: `Periode ${formatPeriodYmLabel(rec.periodYm)} sedang dikunci (${lock.reason || 'Closing bulanan'}).` });
+    return;
+  }
+  rm.inap.unshift(rec);
+  rm.jalan = markIgdToRanapDuplicates(rm.jalan, rm.inap).updatedJalan;
+  saveState(state);
+  pushAudit(user, 'INSERT', 'rm_claims_inap', rec.id, 'RM', `Input klaim Ranap ${rec.namaPasien} (${rec.statusKoding === 'Sudah' ? 'Sudah Dicoding' : 'Antrean Belum Dicoding'})`, null, rec as unknown as Record<string, unknown>);
+  broadcastEvent('rm:updated', { action: 'inap_created', id: rec.id }, 'RM');
+  res.status(201).json({ ...buildRmBootstrapResponse(), record: rec, message: `Data ${rec.namaPasien} tersimpan (${rec.statusKoding === 'Sudah' ? 'Sudah Dicoding' : 'Belum Dicoding'}).` });
+});
+
+app.put('/api/rm/inap/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRm(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mengubah klaim Rawat Inap.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const idx = rm.inap.findIndex((r) => r.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Data klaim Rawat Inap tidak ditemukan.' });
+    return;
+  }
+  const old = rm.inap[idx];
+  const oldLock = findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', old.periodYm);
+  if (oldLock) {
+    res.status(423).json({ error: `Periode ${formatPeriodYmLabel(old.periodYm)} sedang dikunci (${oldLock.reason || 'Closing bulanan'}).` });
+    return;
+  }
+  const updated = makeRmInapRecord((req.body || {}) as Record<string, unknown>, user.namaLengkap, old);
+  const newLock = findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', updated.periodYm);
+  if (newLock) {
+    res.status(423).json({ error: `Periode tujuan ${formatPeriodYmLabel(updated.periodYm)} sedang dikunci.` });
+    return;
+  }
+  rm.inap[idx] = updated;
+  rm.jalan = markIgdToRanapDuplicates(rm.jalan, rm.inap).updatedJalan;
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'rm_claims_inap', updated.id, 'RM', `Koding/update Ranap ${updated.namaPasien}: ICD-10 [${updated.icd10 || '-'}] · ${updated.statusKoding}`, old as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
+  broadcastEvent('rm:updated', { action: 'inap_updated', id: updated.id }, 'RM');
+  res.json({ ...buildRmBootstrapResponse(), record: updated, message: `Koding ${updated.namaPasien} tersimpan (${updated.statusKoding === 'Sudah' ? 'Sudah Dicoding' : 'Belum Dicoding'}).` });
+});
+
+app.delete('/api/rm/inap/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteRm(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit RM, Manajemen, atau Super Admin yang dapat menghapus data klaim.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const idx = rm.inap.findIndex((r) => r.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Data klaim Rawat Inap tidak ditemukan.' });
+    return;
+  }
+  const target = rm.inap[idx];
+  const lock = findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', target.periodYm);
+  if (lock) {
+    res.status(423).json({ error: `Tidak dapat menghapus: periode ${formatPeriodYmLabel(target.periodYm)} sedang dikunci.` });
+    return;
+  }
+  rm.inap.splice(idx, 1);
+  rm.jalan = markIgdToRanapDuplicates(rm.jalan, rm.inap).updatedJalan;
+  saveState(state);
+  pushAudit(user, 'DELETE', 'rm_claims_inap', target.id, 'RM', `Menghapus klaim Ranap ${target.namaPasien} (${target.noSep})`, target as unknown as Record<string, unknown>, null);
+  broadcastEvent('rm:updated', { action: 'inap_deleted', id: target.id }, 'RM');
+  res.json({ ...buildRmBootstrapResponse(), message: `Data ${target.namaPasien} berhasil dihapus.` });
+});
+
+// ---- RM Rawat Jalan / IGD CRUD ----
+app.post('/api/rm/jalan', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRm(user)) {
+    res.status(403).json({ error: 'Hanya petugas Rekam Medis (RM), Manajemen, atau Super Admin yang dapat menambah klaim.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  if (!String(b.namaPasien || '').trim()) {
+    res.status(400).json({ error: 'Nama pasien wajib diisi.' });
+    return;
+  }
+  const rec = makeRmJalanRecord(b, user.namaLengkap);
+  const lock = findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', rec.periodYm);
+  if (lock) {
+    res.status(423).json({ error: `Periode ${formatPeriodYmLabel(rec.periodYm)} sedang dikunci (${lock.reason || 'Closing bulanan'}).` });
+    return;
+  }
+  rm.jalan.unshift(rec);
+  rm.jalan = markIgdToRanapDuplicates(rm.jalan, rm.inap).updatedJalan;
+  saveState(state);
+  pushAudit(user, 'INSERT', 'rm_claims_jalan', rec.id, 'RM', `Input klaim Rajal/IGD ${rec.namaPasien} (${rec.jenisLayanan})`, null, rec as unknown as Record<string, unknown>);
+  broadcastEvent('rm:updated', { action: 'jalan_created', id: rec.id }, 'RM');
+  res.status(201).json({ ...buildRmBootstrapResponse(), record: rec, message: `Data ${rec.namaPasien} tersimpan (${rec.statusKoding === 'Sudah' ? 'Sudah Dicoding' : 'Belum Dicoding'}).` });
+});
+
+app.put('/api/rm/jalan/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRm(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mengubah klaim Rawat Jalan/IGD.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const idx = rm.jalan.findIndex((r) => r.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Data klaim Rawat Jalan/IGD tidak ditemukan.' });
+    return;
+  }
+  const old = rm.jalan[idx];
+  const oldLock = findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', old.periodYm);
+  if (oldLock) {
+    res.status(423).json({ error: `Periode ${formatPeriodYmLabel(old.periodYm)} sedang dikunci.` });
+    return;
+  }
+  const updated = makeRmJalanRecord((req.body || {}) as Record<string, unknown>, user.namaLengkap, old);
+  const newLock = findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', updated.periodYm);
+  if (newLock) {
+    res.status(423).json({ error: `Periode tujuan ${formatPeriodYmLabel(updated.periodYm)} sedang dikunci.` });
+    return;
+  }
+  rm.jalan[idx] = updated;
+  rm.jalan = markIgdToRanapDuplicates(rm.jalan, rm.inap).updatedJalan;
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'rm_claims_jalan', updated.id, 'RM', `Koding/update Rajal/IGD ${updated.namaPasien}: ICD-10 [${updated.icd10 || '-'}] · ${updated.statusKoding}`, old as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
+  broadcastEvent('rm:updated', { action: 'jalan_updated', id: updated.id }, 'RM');
+  res.json({ ...buildRmBootstrapResponse(), record: updated, message: `Koding ${updated.namaPasien} tersimpan (${updated.statusKoding === 'Sudah' ? 'Sudah Dicoding' : 'Belum Dicoding'}).` });
+});
+
+app.delete('/api/rm/jalan/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteRm(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit RM, Manajemen, atau Super Admin yang dapat menghapus data klaim.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const idx = rm.jalan.findIndex((r) => r.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Data klaim Rawat Jalan/IGD tidak ditemukan.' });
+    return;
+  }
+  const target = rm.jalan[idx];
+  const lock = findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', target.periodYm);
+  if (lock) {
+    res.status(423).json({ error: `Tidak dapat menghapus: periode ${formatPeriodYmLabel(target.periodYm)} sedang dikunci.` });
+    return;
+  }
+  rm.jalan.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'rm_claims_jalan', target.id, 'RM', `Menghapus klaim Rajal/IGD ${target.namaPasien} (${target.noSep})`, target as unknown as Record<string, unknown>, null);
+  broadcastEvent('rm:updated', { action: 'jalan_deleted', id: target.id }, 'RM');
+  res.json({ ...buildRmBootstrapResponse(), message: `Data ${target.namaPasien} berhasil dihapus.` });
+});
+
+// ---- RM Pending Tahap 1 & 2 ----
+app.post('/api/rm/pending', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRm(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin menambah data Pending.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const tahap = b.tahap === 'Tahap_2' ? 'Tahap_2' : 'Tahap_1';
+  const scope = tahap === 'Tahap_2' ? 'PENDING_2' : 'PENDING_1';
+  const noSep = String(b.noSep || '-').trim() || '-';
+  const tglReg = normalizeRmDate(b.tanggalRegistrasi || '', noSep);
+  const tglPulang = normalizeRmDate(b.tanggalPulang || '', noSep);
+  const tglAcuan = normalizeRmDate(b.tanggalAcuanKlaim || '', noSep) || tglPulang || tglReg;
+  const periodYm = extractPeriodYmFromRecord(tglAcuan, tglPulang, tglReg, noSep);
+  const lock = findActiveLockForPeriod(rm.locks, scope, periodYm);
+  if (lock) {
+    res.status(423).json({ error: `Periode ${formatPeriodYmLabel(periodYm)} pada ${tahap === 'Tahap_2' ? 'Pending Tahap 2' : 'Pending Tahap 1'} sedang dikunci.` });
+    return;
+  }
+  const icd10 = normalizeIcdList(b.icd10 || '');
+  const icd9 = normalizeIcdList(b.icd9 || '');
+  const tarif = parseTarifNumber(b.tarifInacbg || 0);
+  const selesaiRevisi = Boolean(b.selesaiRevisi);
+  const rec: RmClaimPending = {
+    id: `RM-${tahap === 'Tahap_2' ? 'PD2' : 'PD1'}-${Date.now().toString(36).toUpperCase()}`,
+    tahap,
+    jenisLayanan: b.jenisLayanan === 'Rawat Inap' ? 'Rawat Inap' : 'Rawat Jalan',
+    noSep: noSep === '-' ? '-' : extractCanonicalBpjsSep(noSep) || noSep,
+    namaPasien: String(b.namaPasien || '').trim() || `Pasien ${noSep}`,
+    noRm: String(b.noRm || '').trim(),
+    namaRuangan: String(b.namaRuangan || '').trim(),
+    tanggalRegistrasi: tglReg,
+    tanggalPulang: tglPulang,
+    tanggalAcuanKlaim: tglAcuan,
+    periodYm,
+    namaDpjp: normalizeDpjpName(b.namaDpjp || '', state.master.dokterList),
+    icd10Asal: normalizeIcdList(b.icd10Asal || icd10),
+    icd9Asal: normalizeIcdList(b.icd9Asal || icd9),
+    tarifAsal: parseTarifNumber(b.tarifAsal || tarif),
+    icd10,
+    icd9,
+    tarifInacbg: tarif,
+    alasanPending: String(b.alasanPending || '').trim(),
+    statusRevisi: selesaiRevisi ? '[SELESAI REVISI]' : tahap === 'Tahap_2' ? '[PENDING TAHAP 2]' : '',
+    statusKoding: icd10 ? 'Sudah' : 'Belum',
+    selesaiRevisi,
+    catatan: String(b.catatan || '').trim(),
+    updatedBy: user.namaLengkap,
+    updatedAt: new Date().toISOString(),
+  };
+  rm.pending.unshift(rec);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'rm_claims_pending', rec.id, 'RM', `Menambah ${tahap} untuk ${rec.namaPasien} (${rec.noSep})`, null, rec as unknown as Record<string, unknown>);
+  broadcastEvent('rm:updated', { action: 'pending_created', id: rec.id }, 'RM');
+  res.status(201).json({ ...buildRmBootstrapResponse(), record: rec, message: `Data Pending ${tahap === 'Tahap_2' ? 'Tahap 2' : 'Tahap 1'} tersimpan.` });
+});
+
+app.put('/api/rm/pending/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRm(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin memperbarui data Pending.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const idx = rm.pending.findIndex((p) => p.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Data Pending tidak ditemukan.' });
+    return;
+  }
+  const old = rm.pending[idx];
+  const scope = old.tahap === 'Tahap_2' ? 'PENDING_2' : 'PENDING_1';
+  const lock = findActiveLockForPeriod(rm.locks, scope, old.periodYm);
+  if (lock) {
+    res.status(423).json({ error: `Periode ${formatPeriodYmLabel(old.periodYm)} sedang dikunci.` });
+    return;
+  }
+  const b = (req.body || {}) as Record<string, unknown>;
+  const icd10 = normalizeIcdList(b.icd10 ?? old.icd10);
+  const icd9 = normalizeIcdList(b.icd9 ?? old.icd9);
+  const tarif = parseTarifNumber(b.tarifInacbg ?? old.tarifInacbg);
+  const selesaiRevisi = b.selesaiRevisi !== undefined ? Boolean(b.selesaiRevisi) : old.selesaiRevisi;
+  let statusRevisi = String(b.statusRevisi ?? old.statusRevisi).trim();
+  if (selesaiRevisi && !/\[SELESAI REVISI\]/i.test(statusRevisi)) {
+    statusRevisi = `${statusRevisi} [SELESAI REVISI]`.trim();
+  }
+  if (!selesaiRevisi) {
+    statusRevisi = statusRevisi.replace(/\[SELESAI REVISI\]/gi, '').trim();
+  }
+  const updated: RmClaimPending = {
+    ...old,
+    namaDpjp: b.namaDpjp !== undefined ? normalizeDpjpName(b.namaDpjp, state.master.dokterList) : old.namaDpjp,
+    icd10,
+    icd9,
+    tarifInacbg: tarif,
+    alasanPending: b.alasanPending !== undefined ? String(b.alasanPending).trim() : old.alasanPending,
+    catatan: b.catatan !== undefined ? String(b.catatan).trim() : old.catatan,
+    statusKoding: icd10 ? 'Sudah' : 'Belum',
+    selesaiRevisi,
+    statusRevisi,
+    updatedBy: user.namaLengkap,
+    updatedAt: new Date().toISOString(),
+  };
+  rm.pending[idx] = updated;
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'rm_claims_pending', updated.id, 'RM', `Revisi koding ${updated.tahap} ${updated.namaPasien}: ICD-10 [${updated.icd10 || '-'}]`, old as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
+  broadcastEvent('rm:updated', { action: 'pending_updated', id: updated.id }, 'RM');
+  res.json({ ...buildRmBootstrapResponse(), record: updated, message: `Revisi ${updated.namaPasien} berhasil disimpan.` });
+});
+
+app.post('/api/rm/pending/:id/escalate', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRm(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mengeskalasi ke Pending Tahap 2.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const src = rm.pending.find((p) => p.id === req.params.id);
+  if (!src) {
+    res.status(404).json({ error: 'Data Pending Tahap 1 tidak ditemukan.' });
+    return;
+  }
+  const lock2 = findActiveLockForPeriod(rm.locks, 'PENDING_2', src.periodYm);
+  if (lock2) {
+    res.status(423).json({ error: `Periode ${formatPeriodYmLabel(src.periodYm)} pada Pending Tahap 2 sedang dikunci.` });
+    return;
+  }
+  if (rm.pending.some((p) => p.tahap === 'Tahap_2' && p.noSep === src.noSep && src.noSep !== '-')) {
+    res.status(409).json({ error: `SEP ${src.noSep} sudah terdaftar di Pending Tahap 2.` });
+    return;
+  }
+  const escalated: RmClaimPending = {
+    ...src,
+    id: `RM-PD2-${Date.now().toString(36).toUpperCase()}`,
+    tahap: 'Tahap_2',
+    icd10Asal: src.icd10 || src.icd10Asal,
+    icd9Asal: src.icd9 || src.icd9Asal,
+    tarifAsal: src.tarifInacbg || src.tarifAsal,
+    alasanPending: String(req.body?.alasanPending || src.alasanPending || 'Eskalasi Pending Tahap 2').trim(),
+    statusRevisi: '[PENDING TAHAP 2]',
+    selesaiRevisi: false,
+    updatedBy: user.namaLengkap,
+    updatedAt: new Date().toISOString(),
+  };
+  rm.pending.unshift(escalated);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'rm_claims_pending', escalated.id, 'RM', `Eskalasi Pending Tahap 1 -> Tahap 2: ${escalated.namaPasien}`, null, escalated as unknown as Record<string, unknown>);
+  broadcastEvent('rm:updated', { action: 'pending_escalated', id: escalated.id }, 'RM');
+  res.status(201).json({ ...buildRmBootstrapResponse(), record: escalated, message: `${src.namaPasien} berhasil dieskalasi ke Pending Tahap 2 (riwayat Tahap 1 tetap utuh).` });
+});
+
+app.delete('/api/rm/pending/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteRm(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit RM, Manajemen, atau Super Admin yang dapat menghapus data Pending.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const idx = rm.pending.findIndex((p) => p.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Data Pending tidak ditemukan.' });
+    return;
+  }
+  const target = rm.pending[idx];
+  const scope = target.tahap === 'Tahap_2' ? 'PENDING_2' : 'PENDING_1';
+  const lock = findActiveLockForPeriod(rm.locks, scope, target.periodYm);
+  if (lock) {
+    res.status(423).json({ error: `Tidak dapat menghapus: periode ${formatPeriodYmLabel(target.periodYm)} sedang dikunci.` });
+    return;
+  }
+  rm.pending.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'rm_claims_pending', target.id, 'RM', `Menghapus ${target.tahap} ${target.namaPasien}`, target as unknown as Record<string, unknown>, null);
+  broadcastEvent('rm:updated', { action: 'pending_deleted', id: target.id }, 'RM');
+  res.json({ ...buildRmBootstrapResponse(), message: `Data Pending ${target.namaPasien} berhasil dihapus.` });
+});
+
+// ---- RM Bulk Delete ----
+app.post('/api/rm/bulk-delete', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteRm(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit RM, Manajemen, atau Super Admin yang dapat menghapus massal.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const target = String(req.body?.target || 'inap');
+  const ids = Array.isArray(req.body?.ids) ? (req.body.ids as string[]) : [];
+  const idSet = new Set(ids);
+  let deletedCount = 0;
+  let skippedLocked = 0;
+
+  if (target === 'inap') {
+    rm.inap = rm.inap.filter((r) => {
+      if (!idSet.has(r.id)) return true;
+      if (findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', r.periodYm)) {
+        skippedLocked++;
+        return true;
+      }
+      deletedCount++;
+      return false;
+    });
+    rm.jalan = markIgdToRanapDuplicates(rm.jalan, rm.inap).updatedJalan;
+  } else if (target === 'jalan') {
+    rm.jalan = rm.jalan.filter((r) => {
+      if (!idSet.has(r.id)) return true;
+      if (findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', r.periodYm)) {
+        skippedLocked++;
+        return true;
+      }
+      deletedCount++;
+      return false;
+    });
+  } else if (target === 'pending') {
+    rm.pending = rm.pending.filter((r) => {
+      if (!idSet.has(r.id)) return true;
+      const scope = r.tahap === 'Tahap_2' ? 'PENDING_2' : 'PENDING_1';
+      if (findActiveLockForPeriod(rm.locks, scope, r.periodYm)) {
+        skippedLocked++;
+        return true;
+      }
+      deletedCount++;
+      return false;
+    });
+  }
+
+  saveState(state);
+  pushAudit(user, 'DELETE', `rm_${target}`, 'BULK', 'RM', `Hapus massal ${deletedCount} baris (${skippedLocked} dilewati terkunci)`, null, { deletedCount, skippedLocked });
+  broadcastEvent('rm:updated', { action: 'bulk_delete', target }, 'RM');
+  res.json({
+    ...buildRmBootstrapResponse(),
+    deletedCount,
+    skippedLocked,
+    message: `${deletedCount} baris dihapus${skippedLocked > 0 ? `, ${skippedLocked} dilewati karena periode dikunci` : ''}.`,
+  });
+});
+
+// ---- RM Smart Import (Excel Rekap, Semongko, TXT E-Klaim, Pending T1/T2) ----
+app.post('/api/rm/import', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRm(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mengimpor data ke modul RM.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const kind = String(req.body?.kind || 'REKAP_INAP') as RmImportKind;
+  const rows = Array.isArray(req.body?.rows) ? (req.body.rows as Record<string, unknown>[]) : [];
+
+  const summary: RmImportSummary = {
+    kind,
+    insertedCount: 0,
+    updatedCount: 0,
+    queuedUncodedCount: 0,
+    alreadyCodedCount: 0,
+    skippedLockedCount: 0,
+    skippedDuplicateCount: 0,
+    excludedIgdToRanapCount: 0,
+    skippedInvalidCount: 0,
+    message: '',
+    warnings: [],
+  };
+
+  if (kind === 'REKAP_INAP' || kind === 'SEMONGKO') {
+    for (const draft of rows) {
+      if (!String(draft.namaPasien || '').trim()) {
+        summary.skippedInvalidCount++;
+        continue;
+      }
+      const noSep = String(draft.noSep || '-').trim() || '-';
+      const periodYm = extractPeriodYmFromRecord(
+        String(draft.tanggalAcuanKlaim || ''),
+        String(draft.tanggalPulang || ''),
+        String(draft.tanggalRegistrasi || ''),
+        noSep
+      );
+      if (findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', periodYm)) {
+        summary.skippedLockedCount++;
+        continue;
+      }
+      const existingIdx =
+        noSep !== '-'
+          ? rm.inap.findIndex((r) => r.noSep.toUpperCase() === noSep.toUpperCase())
+          : -1;
+      if (existingIdx >= 0) {
+        const old = rm.inap[existingIdx];
+        const merged = makeRmInapRecord(
+          {
+            ...old,
+            ...draft,
+            // Preserve existing coding when Semongko only updates rooms/dates
+            icd10: String(draft.icd10 || '').trim() || old.icd10,
+            icd9: String(draft.icd9 || '').trim() || old.icd9,
+            tarifInacbg: parseTarifNumber(draft.tarifInacbg) > 0 ? draft.tarifInacbg : old.tarifInacbg,
+            sourceImport: kind === 'SEMONGKO' ? 'Semongko' : 'Excel Rekap',
+          },
+          user.namaLengkap,
+          old
+        );
+        rm.inap[existingIdx] = merged;
+        summary.updatedCount++;
+        if (merged.statusKoding === 'Sudah') summary.alreadyCodedCount++;
+        else summary.queuedUncodedCount++;
+      } else {
+        const created = makeRmInapRecord(
+          { ...draft, sourceImport: kind === 'SEMONGKO' ? 'Semongko' : 'Excel Rekap' },
+          user.namaLengkap
+        );
+        rm.inap.unshift(created);
+        summary.insertedCount++;
+        if (created.statusKoding === 'Sudah') summary.alreadyCodedCount++;
+        else summary.queuedUncodedCount++;
+      }
+    }
+    const dedup = markIgdToRanapDuplicates(rm.jalan, rm.inap);
+    rm.jalan = dedup.updatedJalan;
+    summary.excludedIgdToRanapCount = dedup.excludedCount;
+  } else if (kind === 'REKAP_JALAN') {
+    for (const draft of rows) {
+      if (!String(draft.namaPasien || '').trim()) {
+        summary.skippedInvalidCount++;
+        continue;
+      }
+      const noSep = String(draft.noSep || '-').trim() || '-';
+      const periodYm = extractPeriodYmFromRecord(
+        String(draft.tanggalAcuanKlaim || ''),
+        '',
+        String(draft.tanggalRegistrasi || ''),
+        noSep
+      );
+      if (findActiveLockForPeriod(rm.locks, 'CBGS_REGULER', periodYm)) {
+        summary.skippedLockedCount++;
+        continue;
+      }
+      const existingIdx =
+        noSep !== '-'
+          ? rm.jalan.findIndex((r) => r.noSep.toUpperCase() === noSep.toUpperCase())
+          : -1;
+      if (existingIdx >= 0) {
+        const old = rm.jalan[existingIdx];
+        const merged = makeRmJalanRecord(
+          {
+            ...old,
+            ...draft,
+            icd10: String(draft.icd10 || '').trim() || old.icd10,
+            icd9: String(draft.icd9 || '').trim() || old.icd9,
+            tarifInacbg: parseTarifNumber(draft.tarifInacbg) > 0 ? draft.tarifInacbg : old.tarifInacbg,
+            sourceImport: 'Excel Rekap',
+          },
+          user.namaLengkap,
+          old
+        );
+        rm.jalan[existingIdx] = merged;
+        summary.updatedCount++;
+        if (merged.statusKoding === 'Sudah') summary.alreadyCodedCount++;
+        else summary.queuedUncodedCount++;
+      } else {
+        const created = makeRmJalanRecord({ ...draft, sourceImport: 'Excel Rekap' }, user.namaLengkap);
+        rm.jalan.unshift(created);
+        summary.insertedCount++;
+        if (created.statusKoding === 'Sudah') summary.alreadyCodedCount++;
+        else summary.queuedUncodedCount++;
+      }
+    }
+    const dedup = markIgdToRanapDuplicates(rm.jalan, rm.inap);
+    rm.jalan = dedup.updatedJalan;
+    summary.excludedIgdToRanapCount = dedup.excludedCount;
+  } else if (kind === 'TXT_EKLAIM') {
+    // Prioritizes Pending Tahap 2 > Pending Tahap 1 WITHOUT overwriting regular claim sheets!
+    for (const draft of rows) {
+      const sep = extractCanonicalBpjsSep(draft.noSep) || String(draft.noSep || '').trim().toUpperCase();
+      if (!sep || sep === '-') {
+        summary.skippedInvalidCount++;
+        continue;
+      }
+      const t2Idx = rm.pending.findIndex((p) => p.tahap === 'Tahap_2' && p.noSep.toUpperCase() === sep);
+      const t1Idx = rm.pending.findIndex((p) => p.tahap === 'Tahap_1' && p.noSep.toUpperCase() === sep);
+      const targetIdx = t2Idx >= 0 ? t2Idx : t1Idx;
+      if (targetIdx < 0) {
+        summary.warnings.push(`SEP ${sep} tidak ditemukan di Pending Tahap 1/2 (klaim reguler asli tidak ditimpa).`);
+        summary.skippedInvalidCount++;
+        continue;
+      }
+      const old = rm.pending[targetIdx];
+      const scope = old.tahap === 'Tahap_2' ? 'PENDING_2' : 'PENDING_1';
+      if (findActiveLockForPeriod(rm.locks, scope, old.periodYm)) {
+        summary.skippedLockedCount++;
+        continue;
+      }
+      const nextIcd10 = normalizeIcdList(draft.icd10) || old.icd10;
+      const nextIcd9 = normalizeIcdList(draft.icd9) || old.icd9;
+      const nextTarif = parseTarifNumber(draft.tarifInacbg) || old.tarifInacbg;
+      const nextRev = old.statusRevisi.includes('[TXT E-KLAIM REVISI]')
+        ? old.statusRevisi
+        : `${old.statusRevisi} [TXT E-KLAIM REVISI]`.trim();
+      rm.pending[targetIdx] = {
+        ...old,
+        icd10: nextIcd10,
+        icd9: nextIcd9,
+        tarifInacbg: nextTarif,
+        statusKoding: nextIcd10 ? 'Sudah' : 'Belum',
+        statusRevisi: nextRev,
+        updatedBy: user.namaLengkap,
+        updatedAt: new Date().toISOString(),
+      };
+      summary.updatedCount++;
+      if (nextIcd10) summary.alreadyCodedCount++;
+      else summary.queuedUncodedCount++;
+    }
+  } else if (kind === 'PENDING_T1' || kind === 'PENDING_T2') {
+    const stage = kind === 'PENDING_T2' ? 'Tahap_2' : 'Tahap_1';
+    const scope = stage === 'Tahap_2' ? 'PENDING_2' : 'PENDING_1';
+    for (const draft of rows) {
+      const noSep = String(draft.noSep || '-').trim() || '-';
+      const periodYm = extractPeriodYmFromRecord(
+        String(draft.tanggalAcuanKlaim || ''),
+        String(draft.tanggalPulang || ''),
+        String(draft.tanggalRegistrasi || ''),
+        noSep
+      );
+      if (findActiveLockForPeriod(rm.locks, scope, periodYm)) {
+        summary.skippedLockedCount++;
+        continue;
+      }
+      const dup = noSep !== '-' && rm.pending.some((p) => p.tahap === stage && p.noSep.toUpperCase() === noSep.toUpperCase());
+      if (dup) {
+        summary.skippedDuplicateCount++;
+        continue;
+      }
+      const icd10 = normalizeIcdList(draft.icd10 || '');
+      const icd9 = normalizeIcdList(draft.icd9 || '');
+      const tarif = parseTarifNumber(draft.tarifInacbg || 0);
+      const created: RmClaimPending = {
+        id: `RM-${stage === 'Tahap_2' ? 'PD2' : 'PD1'}-${Date.now().toString(36).toUpperCase()}-${Math.floor(100 + Math.random() * 899)}`,
+        tahap: stage,
+        jenisLayanan: draft.jenisLayanan === 'Rawat Inap' ? 'Rawat Inap' : 'Rawat Jalan',
+        noSep,
+        namaPasien: String(draft.namaPasien || `Pasien ${noSep}`).trim(),
+        noRm: String(draft.noRm || '').trim(),
+        namaRuangan: String(draft.namaRuangan || '').trim(),
+        tanggalRegistrasi: normalizeRmDate(draft.tanggalRegistrasi || '', noSep),
+        tanggalPulang: normalizeRmDate(draft.tanggalPulang || '', noSep),
+        tanggalAcuanKlaim: normalizeRmDate(draft.tanggalAcuanKlaim || '', noSep),
+        periodYm,
+        namaDpjp: normalizeDpjpName(draft.namaDpjp || '', state.master.dokterList),
+        icd10Asal: icd10,
+        icd9Asal: icd9,
+        tarifAsal: tarif,
+        icd10,
+        icd9,
+        tarifInacbg: tarif,
+        alasanPending: String(draft.alasanPending || '').trim(),
+        statusRevisi: stage === 'Tahap_2' ? '[PENDING TAHAP 2]' : '',
+        statusKoding: icd10 ? 'Sudah' : 'Belum',
+        selesaiRevisi: false,
+        catatan: String(draft.catatan || '').trim(),
+        updatedBy: user.namaLengkap,
+        updatedAt: new Date().toISOString(),
+      };
+      rm.pending.unshift(created);
+      summary.insertedCount++;
+      if (icd10) summary.alreadyCodedCount++;
+      else summary.queuedUncodedCount++;
+    }
+  }
+
+  summary.message = `Import ${kind}: ${summary.insertedCount} baru, ${summary.updatedCount} diperbarui (${summary.queuedUncodedCount} antrean Belum Dicoding, ${summary.alreadyCodedCount} Sudah Dicoding${summary.skippedLockedCount > 0 ? `, ${summary.skippedLockedCount} dilewati terkunci` : ''}).`;
+  saveState(state);
+  pushAudit(user, 'INSERT', 'rm_import', kind, 'RM', summary.message, null, summary as unknown as Record<string, unknown>);
+  broadcastEvent('rm:updated', { action: 'imported', kind }, 'RM');
+  res.json({ ...buildRmBootstrapResponse(), summary });
+});
+
+// ---- RM Period Locks (ONLY SUPER_ADMIN) ----
+app.post('/api/rm/locks', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageRmLocks(user)) {
+    res.status(403).json({ error: 'Hanya Super Admin yang dapat mengatur Kunci Periode.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const rawScope = String(b.moduleScope || 'ALL') as RmLockModuleScope;
+  const moduleScope: RmLockModuleScope = RM_LOCK_SCOPES.includes(rawScope) ? rawScope : 'ALL';
+  const periodYm = normalizeLockPeriodYm(b.periodYm);
+  if (!periodYm) {
+    res.status(400).json({ error: 'Periode bulan (YYYY-MM) tidak valid.' });
+    return;
+  }
+  const reason = String(b.reason || '').trim();
+  if (!reason) {
+    res.status(400).json({ error: 'Alasan penutupan periode wajib diisi.' });
+    return;
+  }
+  const lockId = buildLockId(moduleScope, periodYm);
+  const lock: RmDataLock = {
+    lockId,
+    moduleScope,
+    periodYm,
+    isLocked: b.isLocked !== false,
+    reason,
+    lockedBy: user.namaLengkap,
+    lockedAt: new Date().toISOString(),
+  };
+  const existingIdx = rm.locks.findIndex((l) => l.lockId === lockId);
+  if (existingIdx >= 0) rm.locks[existingIdx] = lock;
+  else rm.locks.unshift(lock);
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'rm_data_locks', lockId, 'RM', `${lock.isLocked ? 'Mengunci' : 'Membuka kunci'} periode ${formatPeriodYmLabel(periodYm)} (${moduleScope}): ${reason}`, null, lock as unknown as Record<string, unknown>);
+  broadcastEvent('rm:updated', { action: 'lock_updated', id: lockId }, 'RM');
+  res.json({ ...buildRmBootstrapResponse(), lock, message: `Periode ${formatPeriodYmLabel(periodYm)} berhasil ${lock.isLocked ? 'dikunci' : 'dibuka'}.` });
+});
+
+app.patch('/api/rm/locks/:lockId', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageRmLocks(user)) {
+    res.status(403).json({ error: 'Hanya Super Admin yang dapat mengubah Kunci Periode.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const lock = rm.locks.find((l) => l.lockId === decodeURIComponent(req.params.lockId));
+  if (!lock) {
+    res.status(404).json({ error: 'Aturan kunci periode tidak ditemukan.' });
+    return;
+  }
+  lock.isLocked = req.body?.isLocked !== undefined ? Boolean(req.body.isLocked) : !lock.isLocked;
+  if (req.body?.reason) lock.reason = String(req.body.reason).trim();
+  lock.lockedBy = user.namaLengkap;
+  lock.lockedAt = new Date().toISOString();
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'rm_data_locks', lock.lockId, 'RM', `${lock.isLocked ? 'Mengunci' : 'Membuka kunci'} ${formatPeriodYmLabel(lock.periodYm)}`, null, lock as unknown as Record<string, unknown>);
+  broadcastEvent('rm:updated', { action: 'lock_toggled', id: lock.lockId }, 'RM');
+  res.json({ ...buildRmBootstrapResponse(), lock, message: `Status kunci ${formatPeriodYmLabel(lock.periodYm)} diperbarui.` });
+});
+
+app.delete('/api/rm/locks/:lockId', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageRmLocks(user)) {
+    res.status(403).json({ error: 'Hanya Super Admin yang dapat menghapus aturan Kunci Periode.' });
+    return;
+  }
+  const rm = ensureRmState();
+  const targetId = decodeURIComponent(req.params.lockId);
+  const idx = rm.locks.findIndex((l) => l.lockId === targetId);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Aturan kunci periode tidak ditemukan.' });
+    return;
+  }
+  const [removed] = rm.locks.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'rm_data_locks', targetId, 'RM', `Menghapus aturan kunci ${formatPeriodYmLabel(removed.periodYm)}`, removed as unknown as Record<string, unknown>, null);
+  broadcastEvent('rm:updated', { action: 'lock_deleted', id: targetId }, 'RM');
+  res.json({ ...buildRmBootstrapResponse(), message: `Aturan kunci ${formatPeriodYmLabel(removed.periodYm)} dihapus.` });
+});
+
+app.post('/api/rm/reset', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteRm(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit RM, Manajemen, atau Super Admin yang dapat mereset demo RM.' });
+    return;
+  }
+  state.rm = createInitialRmSeed();
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'rm_claims', 'RESET', 'RM', 'Mereset data demo modul Rekam Medis (RM) ke kondisi awal', null, null);
+  broadcastEvent('rm:updated', { action: 'reset' }, 'RM');
+  res.json({ ...buildRmBootstrapResponse(), message: 'Data simulasi Rekam Medis (RM) berhasil direset.' });
 });
 
 // ===================== AUDIT LOGS =====================
