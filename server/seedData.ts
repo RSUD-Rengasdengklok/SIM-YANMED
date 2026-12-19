@@ -24,6 +24,7 @@ import {
   JAMINAN_DEFAULT,
   UKURAN_FILM_DEFAULT,
 } from '../src/shared/unitsData.ts';
+import { buildInpatientModalities } from '../src/shared/inpatientRooms.ts';
 import {
   calculateAge,
   calculateWaitDuration,
@@ -158,6 +159,7 @@ export function createInitialSeedState(): PersistedState {
       { kode: 'MOD-03', nama: 'USG 2D', ruangan: 'Ruang USG-01', unitCode: 'RAD', statusAktif: true },
       { kode: 'MOD-04', nama: 'USG 3D', ruangan: 'Ruang USG-02 (Obgyn / 3D-4D)', unitCode: 'RAD', statusAktif: true },
       { kode: 'MOD-05', nama: 'Portable X-Ray', ruangan: 'Mobile Unit IGD / ICU / PICU / NICU', unitCode: 'RAD', statusAktif: true },
+      ...buildInpatientModalities(),
     ],
     asalPasien: [...ASAL_PASIEN_DEFAULT],
     jaminan: [...JAMINAN_DEFAULT],

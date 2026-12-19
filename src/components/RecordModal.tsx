@@ -88,13 +88,25 @@ export function RecordModal({
     return list.length > 0 ? list : unitDef.defaultStaff;
   }, [master.staffList, unitCode, unitDef]);
 
-  const unitModalities = useMemo(() => {
-    if (unitCode === 'RAD') {
-      const m = master.modalitasList.filter((x) => x.unitCode === 'RAD' && x.statusAktif).map((x) => x.nama);
-      return m.length > 0 ? m : unitDef.defaultLocations;
+  const unitModalityGroups = useMemo(() => {
+    const active = master.modalitasList.filter((x) => x.unitCode === unitCode && x.statusAktif);
+    if (active.length > 0) {
+      const grouped = new Map<string, string[]>();
+      for (const item of active) {
+        const key = item.ruangan || unitDef.shortName;
+        const arr = grouped.get(key) || [];
+        arr.push(item.nama);
+        grouped.set(key, arr);
+      }
+      return Array.from(grouped.entries()).map(([label, items]) => ({ label, items }));
     }
-    return unitDef.defaultLocations;
+    return [{ label: unitDef.shortName, items: unitDef.defaultLocations }];
   }, [master.modalitasList, unitCode, unitDef]);
+
+  const unitModalities = useMemo(
+    () => unitModalityGroups.flatMap((g) => g.items),
+    [unitModalityGroups]
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -549,16 +561,28 @@ export function RecordModal({
 
             <div>
               <label className="block text-xs font-semibold mb-1">
-                {unitCode === 'RAD' ? 'Modalitas' : 'Ruang / Lokasi'}
+                {unitCode === 'RAD'
+                  ? 'Modalitas'
+                  : unitCode === 'RI'
+                    ? `Kamar / Tempat Tidur (${unitModalities.length} Bed)`
+                    : 'Ruang / Lokasi'}
               </label>
               <select
                 value={modalitas}
                 onChange={(e) => setModalitas(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
               >
-                {unitModalities.map((m) => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
+                {unitModalityGroups.length > 1
+                  ? unitModalityGroups.map((group) => (
+                      <optgroup key={group.label} label={group.label}>
+                        {group.items.map((m) => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </optgroup>
+                    ))
+                  : unitModalities.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
               </select>
             </div>
 

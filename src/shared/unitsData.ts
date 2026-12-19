@@ -1,5 +1,6 @@
 import { DoctorMasterItem, FeatureKey, RoleCode, RolePermissionsMap, StaffMasterItem, UnitCode, UnitDefinition } from './types';
 import { RADIOLOGY_146_EXAMS } from './radiologyCatalog';
+import { INPATIENT_DEFAULT_LOCATIONS } from './inpatientRooms';
 
 export const ASAL_PASIEN_DEFAULT = [
   'IGD',
@@ -318,10 +319,10 @@ export const HOSPITAL_UNITS: UnitDefinition[] = [
       'Perawatan Luka & Infus', 'Edukasi Pasien & Keluarga',
     ],
     defaultStaff: ['Ns. Desi Ratnasari, S.Kep', 'Ns. Galih Nugroho, S.Kep', 'Lina Marlina, A.Md.Kep'],
-    defaultLocations: ['Ruang Melati (Kelas 1-2)', 'Ruang Mawar (Kelas 3)', 'Ruang Flamboyan (Anak)', 'Ruang Bougenville (Obgyn)'],
+    defaultLocations: INPATIENT_DEFAULT_LOCATIONS,
     customFieldLabel: 'Ruang / Kelas / Rencana',
-    customFieldPlaceholder: 'Contoh: Melati Bed 04, Observasi demam hari ke-3',
-    description: 'Kendali hunian tempat tidur (BOR/LOS), kepatuhan visite DPJP, dan koordinasi order penunjang.',
+    customFieldPlaceholder: 'Contoh: Zona Fatmawati · 301 · Bed 1 (Kelas 3), Observasi hari ke-3',
+    description: 'Kendali hunian tempat tidur 5 zona (123 bed), kepatuhan visite DPJP, dan koordinasi order penunjang.',
   },
   {
     code: 'ICU',
