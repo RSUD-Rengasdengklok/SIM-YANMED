@@ -35,15 +35,32 @@ export const ALASAN_REJECT_DEFAULT = [
 ];
 
 export const DEFAULT_DOCTORS: DoctorMasterItem[] = [
-  { id: 'DOK-001', nama: 'dr. Hendra Wijaya, Sp.Rad', nipSip: '503/4110/12/SIP.DS/X/DPMPTSP/2025', spesialisasi: 'SMF Radiologi', kontak: '081280011223', jadwal: 'On-Call & Ekspertise 24 Jam', statusAktif: true },
-  { id: 'DOK-002', nama: 'dr. Ratna Kusuma, Sp.Rad', nipSip: '503/4215/18/SIP.DS/XI/DPMPTSP/2025', spesialisasi: 'SMF Radiologi', kontak: '081390044556', jadwal: 'Ekspertise Pagi - Siang', statusAktif: true },
-  { id: 'DOK-003', nama: 'dr. Rury Maharani Adna, Sp.PD', nipSip: '503/9317/57/SIP.DS/XII/DPMPTSP/2025', spesialisasi: 'SMF Penyakit Dalam', kontak: '082390767706', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
-  { id: 'DOK-004', nama: 'dr. Ryan Tresna Putra, Sp.PD', nipSip: '503/7553/240/SIP.DS/X/DPMPTSP/2025', spesialisasi: 'SMF Penyakit Dalam', kontak: '081281090024', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
-  { id: 'DOK-005', nama: 'dr. Erick Kristianto Adityatama, Sp.A', nipSip: '503/6196/204/SIP.DS/IX/DPMPTSP/2025', spesialisasi: 'SMF Anak dan Pediatri', kontak: '08112751774', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
-  { id: 'DOK-006', nama: 'dr. Ditto Rudifar Pribadi, Sp.B', nipSip: '503/7555/242/SIP.DS/X/DPMPTSP/2025', spesialisasi: 'SMF Bedah Umum', kontak: '085384476294', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
-  { id: 'DOK-007', nama: 'dr. Yandi Jayaprana, Sp.OG', nipSip: '503/8096/271/SIP.DS/XI/DPMPTSP/2025', spesialisasi: 'SMF Obstetri dan Ginekologi (Obgyn)', kontak: '0811170173', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
-  { id: 'DOK-008', nama: 'dr. Jeffri Syahputra, M.Ked(OG), Sp.OG', nipSip: '503/7292/231/SIP.DS/X/DPMPTSP/2025', spesialisasi: 'SMF Obstetri dan Ginekologi (Obgyn)', kontak: '082161399003', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
-  { id: 'DOK-009', nama: 'dr. Pasca Alfajra, Sp.OG', nipSip: '503/5580/199/SIP.DS/VII/DPMPTSP/2026', spesialisasi: 'SMF Obstetri dan Ginekologi (Obgyn)', kontak: '082390171043', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
+  // 12 Dokter Spesialis
+  { id: 'DOK-001', nama: 'dr. Erick Kristianto Adityatama, Sp.A', nipSip: '503/6196/204/SIP.DS/IX/DPMPTSP/2025', spesialisasi: 'Anak', kontak: '08112751774', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
+  { id: 'DOK-002', nama: 'dr. Rury Maharani Adna, Sp.PD', nipSip: '503/9317/57/SIP.DS/XII/DPMPTSP/2025', spesialisasi: 'Penyakit Dalam', kontak: '082390767706', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
+  { id: 'DOK-003', nama: 'dr. Ryan Tresna Putra, Sp.PD', nipSip: '503/7553/240/SIP.DS/X/DPMPTSP/2025', spesialisasi: 'Penyakit Dalam', kontak: '081281090024', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
+  { id: 'DOK-004', nama: 'dr. Ditto Ruldifar Pribadi, Sp.B', nipSip: '503/7555/242/SIP.DS/X/DPMPTSP/2025', spesialisasi: 'Bedah', kontak: '085384476294', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
+  { id: 'DOK-005', nama: 'dr. Yandi Jayaprana, Sp.OG', nipSip: '503/8096/271/SIP.DS/XI/DPMPTSP/2025', spesialisasi: 'Kebidanan & Kandungan', kontak: '0811170173', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
+  { id: 'DOK-006', nama: 'dr. Jeffri Syahputra, Sp.OG', nipSip: '503/7292/231/SIP.DS/X/DPMPTSP/2025', spesialisasi: 'Kebidanan & Kandungan', kontak: '082161399003', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
+  { id: 'DOK-007', nama: 'dr. Pasca Alfajra, Sp.OG', nipSip: '503/5580/199/SIP.DS/VII/DPMPTSP/2026', spesialisasi: 'Kebidanan & Kandungan', kontak: '082390171043', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
+  { id: 'DOK-008', nama: 'dr. Muhammad Husain, Sp.An', nipSip: '', spesialisasi: 'Anestesi', kontak: '', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
+  { id: 'DOK-009', nama: 'dr. Nurlisha Ardhilla, Sp.PK', nipSip: '', spesialisasi: 'Patologi Klinik', kontak: '', jadwal: 'On-Call & Validasi Lab', statusAktif: true },
+  { id: 'DOK-010', nama: 'dr. B Rexy Apriandi Wijaya, Sp.Rad', nipSip: '', spesialisasi: 'Radiologi', kontak: '', jadwal: 'On-Call & Ekspertise 24 Jam', statusAktif: true },
+  { id: 'DOK-011', nama: 'dr. Fitriani Tri Rahayu, Sp.N', nipSip: '', spesialisasi: 'Saraf', kontak: '', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
+  { id: 'DOK-012', nama: 'dr. Fuad Nashrullhaq Mulyana, Sp.An-TI', nipSip: '', spesialisasi: 'Anestesi', kontak: '', jadwal: 'On-Call Konsulen 24 Jam', statusAktif: true },
+
+  // 11 Dokter IGD / Dokter Umum (GP)
+  { id: 'DOK-013', nama: 'dr. Muhammad Shauma', nipSip: '', spesialisasi: 'Dokter Umum / IGD', kontak: '', jadwal: 'Rotasi Shift IGD 24 Jam', statusAktif: true },
+  { id: 'DOK-014', nama: 'dr. Aisyah Nuur Ramdhani', nipSip: '', spesialisasi: 'Dokter Umum / IGD', kontak: '', jadwal: 'Rotasi Shift IGD 24 Jam', statusAktif: true },
+  { id: 'DOK-015', nama: 'dr. Delia Putri Dzahri', nipSip: '', spesialisasi: 'Dokter Umum / IGD', kontak: '', jadwal: 'Rotasi Shift IGD 24 Jam', statusAktif: true },
+  { id: 'DOK-016', nama: 'dr. Asep Duta Amwalia', nipSip: '', spesialisasi: 'Dokter Umum / IGD', kontak: '', jadwal: 'Rotasi Shift IGD 24 Jam', statusAktif: true },
+  { id: 'DOK-017', nama: 'dr. Noval Fajrian Cipta', nipSip: '', spesialisasi: 'Dokter Umum / IGD', kontak: '', jadwal: 'Rotasi Shift IGD 24 Jam', statusAktif: true },
+  { id: 'DOK-018', nama: 'dr. Alda Rizqia Damayanty', nipSip: '', spesialisasi: 'Dokter Umum / IGD', kontak: '', jadwal: 'Rotasi Shift IGD 24 Jam', statusAktif: true },
+  { id: 'DOK-019', nama: 'dr. Annisya Permatasari', nipSip: '', spesialisasi: 'Dokter Umum / IGD', kontak: '', jadwal: 'Rotasi Shift IGD 24 Jam', statusAktif: true },
+  { id: 'DOK-020', nama: 'dr. Siti Suryani', nipSip: '', spesialisasi: 'Dokter Umum / IGD', kontak: '', jadwal: 'Rotasi Shift IGD 24 Jam', statusAktif: true },
+  { id: 'DOK-021', nama: 'dr. Galih Putra Pratama', nipSip: '', spesialisasi: 'Dokter Umum / IGD', kontak: '', jadwal: 'Rotasi Shift IGD 24 Jam', statusAktif: true },
+  { id: 'DOK-022', nama: 'dr. Thariq Muslim, M.H', nipSip: '', spesialisasi: 'Dokter Umum / IGD', kontak: '', jadwal: 'Rotasi Shift IGD 24 Jam', statusAktif: true },
+  { id: 'DOK-023', nama: 'dr. Noval Yufansa Pebrian', nipSip: '', spesialisasi: 'Dokter Umum / IGD', kontak: '', jadwal: 'Rotasi Shift IGD 24 Jam', statusAktif: true },
 ];
 
 export const DEFAULT_RADIOGRAFERS: StaffMasterItem[] = [

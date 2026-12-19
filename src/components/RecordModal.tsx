@@ -492,9 +492,22 @@ export function RecordModal({
                 onChange={(e) => setDpjp(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
               >
-                {master.dokterList.map((d) => (
-                  <option key={d.id} value={d.nama}>{d.nama}</option>
-                ))}
+                <optgroup label="Dokter Spesialis">
+                  {master.dokterList
+                    .filter((d) => !d.spesialisasi.toLowerCase().includes('umum') && !d.spesialisasi.toLowerCase().includes('igd'))
+                    .map((d) => (
+                      <option key={d.id} value={d.nama}>
+                        {d.nama}{d.spesialisasi ? ` — ${d.spesialisasi}` : ''}
+                      </option>
+                    ))}
+                </optgroup>
+                <optgroup label="Dokter IGD / Umum (GP)">
+                  {master.dokterList
+                    .filter((d) => d.spesialisasi.toLowerCase().includes('umum') || d.spesialisasi.toLowerCase().includes('igd'))
+                    .map((d) => (
+                      <option key={d.id} value={d.nama}>{d.nama}</option>
+                    ))}
+                </optgroup>
               </select>
             </div>
             <div>
