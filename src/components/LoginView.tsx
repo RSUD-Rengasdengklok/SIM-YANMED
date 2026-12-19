@@ -1,8 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { ArrowRight, Building2, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Info, Lock, User } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { RoleCode, UnitCode, UserProfile } from '../shared/types';
 import { ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
+import loginBackdrop from '../assets/images/rsud_login_backdrop_1797668618478.jpg';
+
+const SAVED_USERNAME_KEY = 'rsud_yanmed_saved_username';
 
 interface DemoAccount {
   username: string;
@@ -25,13 +28,31 @@ interface LoginViewProps {
 }
 
 export function LoginView({ onSuccess, supabaseConfigured }: LoginViewProps) {
+  const logoSrc = `${import.meta.env.BASE_URL}assets/aistudio/RSUD-Rengasdengklok-Karawang_6078be96.jpg`;
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   const [showPass, setShowPass] = useState(false);
+  const [showForgotInfo, setShowForgotInfo] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [logoFailed, setLogoFailed] = useState(false);
+  const [bgFailed, setBgFailed] = useState(false);
   const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
   const [showAllDemo, setShowAllDemo] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(SAVED_USERNAME_KEY);
+      if (saved) {
+        setUsername(saved);
+        setRememberMe(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   useEffect(() => {
     if (!supabaseConfigured) {
@@ -46,12 +67,23 @@ export function LoginView({ onSuccess, supabaseConfigured }: LoginViewProps) {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    setShowForgotInfo(false);
     setLoading(true);
     try {
+      const cleanedUsername = username.trim();
       const res = await apiFetch<LoginSuccessPayload>('/api/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ username: username.trim(), password }),
+        body: JSON.stringify({ username: cleanedUsername, password }),
       });
+      try {
+        if (rememberMe && cleanedUsername) {
+          window.localStorage.setItem(SAVED_USERNAME_KEY, cleanedUsername);
+        } else {
+          window.localStorage.removeItem(SAVED_USERNAME_KEY);
+        }
+      } catch {
+        // ignore storage errors
+      }
       onSuccess(res);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal masuk ke sistem.');
@@ -82,169 +114,251 @@ export function LoginView({ onSuccess, supabaseConfigured }: LoginViewProps) {
   const visibleDemos = showAllDemo ? demoAccounts : primaryDemos;
 
   return (
-    <div className="min-h-screen bg-[#F3F6F4] dark:bg-[#0B1410] flex items-center justify-center p-4 md:p-8 rsud-hero-grid-bg">
-      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#22362D] rounded-[32px] overflow-hidden shadow-sm items-stretch">
-        {/* Left Brand Panel */}
-        <div className="lg:col-span-5 bg-gradient-to-br from-[#064E3B] via-[#0B6638] to-[#15803D] text-white p-8 md:p-10 flex flex-col justify-between gap-8">
-          <div className="space-y-6">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-                <svg viewBox="0 0 64 64" className="w-8 h-8" fill="none">
-                  <circle cx="32" cy="32" r="24" stroke="#FFFFFF" strokeWidth="3" />
-                  <rect x="27" y="15" width="10" height="34" rx="2.5" fill="#FFFFFF" />
-                  <rect x="15" y="27" width="34" height="10" rx="2.5" fill="#FFFFFF" />
-                </svg>
-              </div>
-              <div className="leading-tight">
-                <div className="text-[11px] font-semibold tracking-wider text-emerald-100 uppercase">
-                  Kabupaten Karawang
-                </div>
-                <div className="text-lg font-extrabold tracking-tight">RSUD Rengasdengklok</div>
-              </div>
-            </div>
+    <div className="relative min-h-screen w-full overflow-hidden flex flex-col justify-between bg-[#EAF0EC] dark:bg-[#0B1410]">
+      {/* Full-bleed atmospheric hospital atrium backdrop */}
+      {!bgFailed && (
+        <img
+          src={loginBackdrop}
+          alt="Atrium dan taman RSUD Rengasdengklok"
+          referrerPolicy="no-referrer"
+          onError={() => setBgFailed(true)}
+          className="fixed inset-0 w-full h-full object-cover object-center scale-[1.03] blur-[2px] pointer-events-none select-none"
+        />
+      )}
 
-            <div className="space-y-3">
-              <h1 className="text-2xl md:text-3xl font-bold leading-tight" style={{ textWrap: 'balance' }}>
-                Platform Utilitas Pelayanan &amp; Penunjang Medis Terpadu
-              </h1>
-              <p className="text-sm text-emerald-50/90 leading-relaxed">
-                Menghubungkan 15 unit layanan secara real-time dengan otomatisasi input AI,
-                pemantauan mutu SLA, rekam jejak audit CRUD, serta ekspor laporan PDF, PPTX, dan Excel.
-              </p>
-            </div>
-          </div>
+      {/* Subtle emerald/sage daylight scrim so glass card & header remain crisp and readable */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 pointer-events-none bg-gradient-to-br from-[#F3F8F4]/72 via-[#EAF2EC]/45 to-[#D9EAE0]/62 dark:from-[#06140F]/82 dark:via-[#0B1D16]/70 dark:to-[#071811]/82"
+      />
 
-          <div className="space-y-3 border-t border-white/20 pt-5 text-xs text-emerald-50/90">
-            <div className="flex items-center gap-2.5">
-              <Building2 className="w-4 h-4 shrink-0 text-emerald-200" />
-              <span>9 Unit Penunjang Medis · 6 Unit Pelayanan Medis</span>
+      {/* Top Brand Header (subtle, echoing reference composition) */}
+      <header className="relative z-10 w-full max-w-[1440px] mx-auto px-6 sm:px-10 pt-6 sm:pt-7 flex items-center justify-between gap-6">
+        <div className="flex items-center gap-3 min-w-0">
+          {!logoFailed ? (
+            <div className="h-11 w-11 rounded-xl bg-white/88 backdrop-blur-sm border border-white/80 flex items-center justify-center p-1 shadow-sm shrink-0">
+              <img
+                src={logoSrc}
+                alt="Logo RSUD Rengasdengklok"
+                referrerPolicy="no-referrer"
+                onError={() => setLogoFailed(true)}
+                className="w-full h-full object-contain scale-125"
+              />
             </div>
-            <div className="flex items-center gap-2.5">
-              <ShieldCheck className="w-4 h-4 shrink-0 text-emerald-200" />
-              <span>Autentikasi Berbasis Role (RBAC) · Supabase Ready</span>
+          ) : (
+            <div className="h-10 w-10 rounded-xl bg-[#15803D] text-white flex items-center justify-center font-bold text-base shrink-0">
+              R
             </div>
-            <div className="flex items-center gap-2.5">
-              <Lock className="w-4 h-4 shrink-0 text-emerald-200" />
-              <span>Jejak Audit INSERT/UPDATE/DELETE &amp; Anonimisasi UU PDP</span>
+          )}
+          <div className="leading-tight min-w-0">
+            <div className="text-sm font-bold tracking-[0.06em] text-[#064E3B] dark:text-emerald-200 whitespace-nowrap truncate">
+              RSUD Rengasdengklok
+            </div>
+            <div className="text-[11px] font-medium text-[#355445] dark:text-emerald-100/75 whitespace-nowrap truncate">
+              SIM-YANMED &amp; Penunjang Medis
             </div>
           </div>
         </div>
 
-        {/* Right Sign-in Form & Demo Roles */}
-        <div className="lg:col-span-7 p-7 md:p-10 flex flex-col justify-center gap-6">
-          <div>
-            <h2 className="text-xl font-bold text-[#0F1E17] dark:text-white">Masuk ke SIM-YANMED</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+        <div className="hidden md:flex items-center gap-3 shrink-0">
+          <span className="text-xs font-semibold text-[#164A33] dark:text-emerald-100/90 whitespace-nowrap">
+            Pelayanan &amp; Penunjang Medis Terpadu
+          </span>
+          <span className="w-10 h-px bg-[#15803D]/70 dark:bg-emerald-300/60" aria-hidden="true" />
+        </div>
+      </header>
+
+      {/* Centered Frosted Glass Login Card */}
+      <main className="relative z-10 flex-1 flex items-center justify-center px-4 py-8 sm:py-10">
+        <div className="w-full max-w-[440px] rounded-[30px] bg-white/78 dark:bg-[#0D1A14]/78 backdrop-blur-2xl border border-white/85 dark:border-white/15 shadow-[0_28px_72px_-20px_rgba(6,78,59,0.28)] px-7 py-9 sm:px-10 sm:py-10">
+          {/* Centered Official Logo */}
+          <div className="flex flex-col items-center text-center mb-7">
+            {!logoFailed ? (
+              <div className="w-32 h-24 sm:w-36 sm:h-28 flex items-center justify-center mb-2 rounded-2xl dark:bg-white/95 dark:px-2 dark:py-1">
+                <img
+                  src={logoSrc}
+                  alt="Logo Resmi RSUD Rengasdengklok Kabupaten Karawang"
+                  referrerPolicy="no-referrer"
+                  onError={() => setLogoFailed(true)}
+                  className="w-full h-full object-contain scale-125 mix-blend-multiply dark:mix-blend-normal"
+                />
+              </div>
+            ) : (
+              <div className="w-16 h-16 rounded-2xl bg-[#15803D] text-white flex items-center justify-center font-extrabold text-2xl mb-3 shadow-sm">
+                R
+              </div>
+            )}
+
+            <h1
+              className="text-[28px] sm:text-[32px] font-bold tracking-tight text-[#064E3B] dark:text-white leading-tight"
+              style={{ textWrap: 'balance' }}
+            >
+              Selamat Datang
+            </h1>
+            <p className="text-[13px] text-[#3E5A4C] dark:text-emerald-100/80 mt-1.5 leading-relaxed">
               {supabaseConfigured
-                ? 'Terhubung ke database produksi Supabase.'
-                : 'Mode Demo Interaktif aktif · Siap dihubungkan ke Supabase melalui file .env.'}
+                ? 'Masuk untuk mengakses dashboard 15 unit layanan'
+                : 'Mode Demo Interaktif · Pilih akun atau masuk'}
             </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
-                Username / Email Petugas
-              </label>
+            {/* Username / Email Input */}
+            <div className="relative">
+              <User
+                className="w-[18px] h-[18px] text-[#15803D] dark:text-emerald-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+                strokeWidth={1.9}
+              />
               <input
                 type="text"
                 required
                 autoComplete="username"
+                aria-label="Username atau Email Petugas"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Contoh: radiologi, manajemen, igd, atau email admin"
-                className="w-full px-4 py-2.5 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#15803D]/25 focus:border-[#15803D]"
+                placeholder="Username atau Email Petugas"
+                className="w-full pl-11 pr-4 py-3 text-sm rounded-full bg-white/88 dark:bg-[#13261E]/88 border border-[#D4E2DA] dark:border-[#244034] text-[#0F1E17] dark:text-white placeholder:text-[#6D8579] dark:placeholder:text-emerald-100/45 focus:outline-none focus:ring-2 focus:ring-[#15803D]/25 focus:border-[#15803D] transition-colors"
               />
-              {supabaseConfigured && (
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                  Cukup ketik username untuk akun unit (email admin tetap didukung).
-                </p>
-              )}
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Password
-                </label>
-                <button
-                  type="button"
-                  onClick={() => setShowPass((v) => !v)}
-                  className="text-xs font-semibold text-[#15803D] dark:text-emerald-400 inline-flex items-center gap-1 hover:underline"
-                >
-                  {showPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                  <span>{showPass ? 'Sembunyikan' : 'Tampilkan'}</span>
-                </button>
-              </div>
+            {/* Password Input */}
+            <div className="relative">
+              <Lock
+                className="w-[18px] h-[18px] text-[#15803D] dark:text-emerald-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
+                strokeWidth={1.9}
+              />
               <input
                 type={showPass ? 'text' : 'password'}
                 required
                 autoComplete="current-password"
+                aria-label="Password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Masukkan password akun..."
-                className="w-full px-4 py-2.5 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#15803D]/25 focus:border-[#15803D]"
+                placeholder="Password"
+                className="w-full pl-11 pr-11 py-3 text-sm rounded-full bg-white/88 dark:bg-[#13261E]/88 border border-[#D4E2DA] dark:border-[#244034] text-[#0F1E17] dark:text-white placeholder:text-[#6D8579] dark:placeholder:text-emerald-100/45 focus:outline-none focus:ring-2 focus:ring-[#15803D]/25 focus:border-[#15803D] transition-colors"
               />
+              <button
+                type="button"
+                onClick={() => setShowPass((v) => !v)}
+                aria-label={showPass ? 'Sembunyikan password' : 'Tampilkan password'}
+                className="w-9 h-9 rounded-full flex items-center justify-center text-[#526E60] dark:text-emerald-200/80 hover:text-[#064E3B] dark:hover:text-white absolute right-1.5 top-1/2 -translate-y-1/2 transition-colors cursor-pointer"
+              >
+                {showPass ? <EyeOff className="w-[18px] h-[18px]" /> : <Eye className="w-[18px] h-[18px]" />}
+              </button>
             </div>
 
+            {/* Remember Me & Forgot Password */}
+            <div className="flex items-center justify-between gap-2 px-1 text-xs">
+              <label className="inline-flex items-center gap-2 text-[#355445] dark:text-emerald-100/85 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded accent-[#15803D] cursor-pointer"
+                />
+                <span>Ingat username</span>
+              </label>
+
+              <button
+                type="button"
+                onClick={() => setShowForgotInfo((v) => !v)}
+                className="font-semibold text-[#15803D] dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
+              >
+                Lupa password?
+              </button>
+            </div>
+
+            {showForgotInfo && (
+              <div className="flex items-start gap-2.5 text-xs text-[#164A33] dark:text-emerald-100 bg-[#E8F5EC]/90 dark:bg-[#132E22]/90 border border-[#C3DEC9] dark:border-[#24513C] rounded-2xl px-3.5 py-2.5">
+                <Info className="w-4 h-4 shrink-0 mt-0.5 text-[#15803D] dark:text-emerald-400" />
+                <span className="leading-relaxed">
+                  Untuk reset password akun unit, silakan hubungi Super Admin / Tim SIMRS RSUD Rengasdengklok.
+                </span>
+              </div>
+            )}
+
             {error && (
-              <div className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl px-3.5 py-2.5">
+              <div className="text-xs text-rose-800 dark:text-rose-200 bg-rose-50/95 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 rounded-2xl px-4 py-2.5">
                 {error}
               </div>
             )}
 
+            {/* Primary CTA Button */}
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 px-4 bg-[#15803D] hover:bg-[#166534] disabled:opacity-60 text-white text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 whitespace-nowrap"
+              className="w-full py-3.5 px-6 rounded-full bg-gradient-to-r from-[#0B6638] to-[#15803D] hover:from-[#064E3B] hover:to-[#166534] disabled:opacity-60 text-white text-sm font-semibold shadow-[0_14px_30px_-10px_rgba(21,128,61,0.55)] transition-all duration-150 flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
             >
-              <span>{loading ? 'Memverifikasi...' : 'Masuk ke Dashboard'}</span>
+              <span>{loading ? 'Memverifikasi...' : 'Masuk'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 
-          {!supabaseConfigured && visibleDemos.length > 0 && (
-            <div className="border-t border-[#E2E9E5] dark:border-[#22362D] pt-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  Akses Cepat Mode Demo (Pilih Role / Unit)
-                </div>
-                {demoAccounts.length > primaryDemos.length && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllDemo((v) => !v)}
-                    className="text-xs font-semibold text-[#15803D] dark:text-emerald-400 hover:underline whitespace-nowrap"
-                  >
-                    {showAllDemo ? 'Tampilkan ringkas' : `Lihat semua (${demoAccounts.length})`}
-                  </button>
-                )}
+          {/* Subtle Divider + Contextual Footer / Demo Quick Access */}
+          {!supabaseConfigured && visibleDemos.length > 0 ? (
+            <div className="mt-6 space-y-3">
+              <div className="flex items-center gap-3 text-[11px] font-medium text-[#556F62] dark:text-emerald-100/60">
+                <span className="flex-1 h-px bg-[#CFE0D6] dark:bg-white/15" />
+                <span>Akses Cepat Demo</span>
+                <span className="flex-1 h-px bg-[#CFE0D6] dark:bg-white/15" />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+
+              <div className="grid grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-0.5">
                 {visibleDemos.map((acc) => {
                   const unitText =
-                    acc.unitCode === 'ALL' ? 'Lintas 15 Unit' : UNIT_MAP[acc.unitCode]?.shortName || acc.unitCode;
+                    acc.unitCode === 'ALL' ? 'Semua Unit' : UNIT_MAP[acc.unitCode]?.shortName || acc.unitCode;
                   return (
                     <button
                       key={acc.username}
                       type="button"
                       disabled={loading}
                       onClick={() => handleDemoEnter(acc.username)}
-                      className="text-left px-3.5 py-2.5 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] bg-[#F8FAF9] dark:bg-[#16261F] hover:border-[#15803D] dark:hover:border-emerald-500 transition-colors"
+                      className="text-left px-3 py-2 rounded-2xl bg-white/75 dark:bg-[#13261E]/75 hover:bg-white dark:hover:bg-[#1A3328] border border-[#D4E2DA] dark:border-[#244034] hover:border-[#15803D] transition-colors cursor-pointer"
                     >
-                      <div className="text-xs font-bold text-[#0F1E17] dark:text-white truncate">
-                        {ROLE_LABELS[acc.role]} · {unitText}
+                      <div className="text-[11px] font-bold text-[#0F1E17] dark:text-white truncate">
+                        {unitText}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        {acc.namaLengkap}
+                      <div className="text-[10px] text-[#556F62] dark:text-emerald-100/65 truncate">
+                        {ROLE_LABELS[acc.role]}
                       </div>
                     </button>
                   );
                 })}
               </div>
+
+              {demoAccounts.length > primaryDemos.length && (
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowAllDemo((v) => !v)}
+                    className="text-xs font-semibold text-[#15803D] dark:text-emerald-400 hover:underline cursor-pointer"
+                  >
+                    {showAllDemo ? 'Tampilkan ringkas' : `Lihat semua ${demoAccounts.length} akun demo`}
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="mt-6 space-y-3 text-center">
+              <div className="flex items-center gap-3 text-[11px] font-medium text-[#556F62] dark:text-emerald-100/60">
+                <span className="flex-1 h-px bg-[#CFE0D6] dark:bg-white/15" />
+                <span>Kabupaten Karawang</span>
+                <span className="flex-1 h-px bg-[#CFE0D6] dark:bg-white/15" />
+              </div>
+              <p className="text-[11px] text-[#456355] dark:text-emerald-100/70">
+                15 Unit Layanan · Akses Berbasis Role · Supabase Auth
+              </p>
             </div>
           )}
         </div>
-      </div>
+      </main>
+
+      {/* Quiet bottom footer */}
+      <footer className="relative z-10 w-full text-center pb-5 px-4">
+        <p className="text-[11px] font-medium text-[#355445]/85 dark:text-emerald-100/60">
+          © {new Date().getFullYear()} RSUD Rengasdengklok · Bidang Pelayanan &amp; Penunjang Medis
+        </p>
+      </footer>
     </div>
   );
 }
