@@ -34,6 +34,7 @@ import type {
   IpiPeriodType,
   IpiScopeCode,
   IpiUnitCode,
+  MasterDataBundle,
   UserProfile,
 } from '../shared/types';
 import {
@@ -61,12 +62,13 @@ type IpiSubTab = 'board' | 'patients' | 'dashboard' | 'rekap' | 'sensus' | 'sdm'
 
 interface IpiViewProps {
   user: UserProfile;
+  master: MasterDataBundle;
   refreshTrigger: number;
   onOpenTvDisplay: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiViewProps) {
+export function IpiView({ user, master, refreshTrigger, onOpenTvDisplay, onToast }: IpiViewProps) {
   const [bundle, setBundle] = useState<IpiBootstrapBundle | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -284,7 +286,7 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
     { key: 'board', label: 'Bed & Alat Board', icon: BedDouble, show: true },
     { key: 'patients', label: 'Pasien & Mutasi', icon: HeartPulse, show: true },
     { key: 'dashboard', label: 'Dashboard & 10 IMU', icon: BarChart3, show: true },
-    { key: 'rekap', label: 'Rekap 12 Bulan (14 Tab)', icon: Table2, show: true },
+    { key: 'rekap', label: 'Rekap 12 Bulan (15 Tab)', icon: Table2, show: true },
     { key: 'sensus', label: 'Sensus & 6 SKP', icon: CalendarCheck2, show: true },
     { key: 'sdm', label: 'SDM & Kendala', icon: Users, show: true },
     { key: 'laporan', label: 'Laporan A4 & PPTX', icon: FileBarChart2, show: true },
@@ -330,7 +332,7 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
             ICU · PICU · NICU · Perinatologi{bundle.hcuActive ? ' · HCU' : ''}
           </h2>
           <p className="text-xs text-emerald-100/85">
-            Monitoring bed kritis, life-support, 14 indikator neonatal (BBL/APGAR), pemantauan IKP/SKP/PPI, 10 IMU PMKP (12 bulan), rekap 14 dimensi, dan laporan resmi A4/PPTX.
+            Monitoring bed kritis, life-support, 14 indikator neonatal (BBL/APGAR), pemantauan IKP/SKP/PPI, 10 IMU PMKP (12 bulan), rekap 15 dimensi (termasuk Readmisi), dan laporan resmi A4/PPTX.
           </p>
         </div>
 
@@ -603,6 +605,16 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
                                 <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] truncate">
                                   DPJP: {ep.dpjpUtama}
                                 </p>
+                                <p className="text-[11px] font-mono text-[#55695E] dark:text-[#9BB2A5]">
+                                  Masuk: {formatDmy(ep.tglMasuk)} {ep.jamMasuk || '00:00'} WIB
+                                </p>
+                                {isReadm && (ep.alasanMasukKembali || ep.dpjpSebelumnya) && (
+                                  <p className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/50 rounded-lg px-2 py-1 leading-snug">
+                                    <span className="font-bold">Readmisi:</span>{' '}
+                                    {ep.alasanMasukKembali || 'Kasus berulang'}
+                                    {ep.dpjpSebelumnya ? ` · DPJP Sblm: ${ep.dpjpSebelumnya}` : ''}
+                                  </p>
+                                )}
                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-[11px] font-semibold">
                                   <span
                                     className={
@@ -896,18 +908,30 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
                               </div>
                             )}
                             {isReadm && (
-                              <div className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-600 dark:text-rose-400">
-                                <Sparkles className="w-3 h-3" /> Readmission ({ep.jamSejakKeluarSebelumnya}j)
+                              <div className="space-y-0.5 pt-0.5">
+                                <div className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                  <Sparkles className="w-3 h-3" /> Readmission{ep.jamSejakKeluarSebelumnya !== null && ep.jamSejakKeluarSebelumnya !== undefined ? ` (${ep.jamSejakKeluarSebelumnya}j)` : ''}
+                                </div>
+                                {ep.alasanMasukKembali && (
+                                  <div className="text-[10px] text-amber-800 dark:text-amber-200/90 leading-snug">
+                                    Alasan: {ep.alasanMasukKembali}
+                                  </div>
+                                )}
+                                {ep.dpjpSebelumnya && (
+                                  <div className="text-[10px] text-[#55695E] dark:text-[#9BB2A5]">
+                                    DPJP Sblm: {ep.dpjpSebelumnya}
+                                  </div>
+                                )}
                               </div>
                             )}
                           </td>
                           <td className="py-3 px-4 align-top whitespace-nowrap font-mono">
                             <div className="text-[#0F1E17] dark:text-white">
-                              M: {formatDmy(ep.tglMasuk)} {ep.jamMasuk}
+                              M: {formatDmy(ep.tglMasuk)} {ep.jamMasuk || '00:00'} WIB
                             </div>
                             {ep.tglKeluar && (
                               <div className="text-[#55695E] dark:text-[#9BB2A5]">
-                                K: {formatDmy(ep.tglKeluar)} {ep.jamKeluar}
+                                K: {formatDmy(ep.tglKeluar)} {ep.jamKeluar || '00:00'} WIB
                               </div>
                             )}
                             <div className="font-bold text-[#15803D] dark:text-[#34D399] mt-0.5">LOS: {los} hari</div>
@@ -1007,6 +1031,7 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
           mode={activeSubTab}
           user={user}
           bundle={bundle}
+          doctors={master.dokterList}
           lifeSupport={lifeSupport}
           analytics={analytics}
           cakupan={cakupan}
@@ -1031,6 +1056,7 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
         open={admissionOpen}
         beds={bundle.beds}
         references={bundle.references}
+        doctors={master.dokterList}
         preselectedBedId={preselectedBedId}
         onClose={() => {
           setAdmissionOpen(false);
@@ -1047,6 +1073,7 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
       <IpiEditEpisodeModal
         episode={editingEpisode}
         references={bundle.references}
+        doctors={master.dokterList}
         onClose={() => setEditingEpisode(null)}
         onSuccess={(nextBundle, msg) => {
           setEditingEpisode(null);
@@ -1058,6 +1085,8 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
       <IpiMutasiModal
         episode={mutatingEpisode}
         beds={bundle.beds}
+        references={bundle.references}
+        doctors={master.dokterList}
         onClose={() => setMutatingEpisode(null)}
         onSuccess={(nextBundle, msg) => {
           setMutatingEpisode(null);

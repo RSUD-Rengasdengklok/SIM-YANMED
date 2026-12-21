@@ -193,6 +193,8 @@ function mapEpisode(row: Record<string, unknown>): IpiEpisode {
     kejadianJatuhCacat: Boolean(row.kejadian_jatuh_cacat),
     kondisiPindahRanap: String(row.kondisi_pindah_ranap || 'N/A'),
     isReadmissionPicu48j: Boolean(row.is_readmission_picu_48j),
+    alasanMasukKembali: String(row.alasan_masuk_kembali || ''),
+    dpjpSebelumnya: String(row.dpjp_sebelumnya || ''),
     beratLahirGram:
       row.berat_lahir_gram === null || row.berat_lahir_gram === undefined ? null : Number(row.berat_lahir_gram),
     kategoriBbl: String(row.kategori_bbl || 'N/A'),
@@ -276,6 +278,8 @@ function episodeToDb(ep: IpiEpisode) {
     kejadian_jatuh_cacat: Boolean(ep.kejadianJatuhCacat),
     kondisi_pindah_ranap: ep.kondisiPindahRanap || 'N/A',
     is_readmission_picu_48j: Boolean(ep.isReadmissionPicu48j),
+    alasan_masuk_kembali: ep.alasanMasukKembali || '',
+    dpjp_sebelumnya: ep.dpjpSebelumnya || '',
     berat_lahir_gram: ep.beratLahirGram ?? null,
     kategori_bbl: ep.kategoriBbl || 'N/A',
     keterangan_bbl: ep.keteranganBbl || 'N/A',
@@ -603,11 +607,17 @@ function buildNewEpisodeFromBody(
     pakaiMonitor: body.pakaiMonitor !== false,
     kriteriaPrioritasIcu: bed.kodeUnit === 'ICU' ? String(body.kriteriaPrioritasIcu || 'Prioritas 1') : 'N/A',
     skorApacheSofa: bed.kodeUnit === 'ICU' ? String(body.skorApacheSofa || '') : 'N/A',
-    isReadmissionIcu72j: bed.kodeUnit === 'ICU' && readm.isReadmission,
-    jamSejakKeluarSebelumnya: readm.jamSelisih,
+    isReadmissionIcu72j:
+      bed.kodeUnit === 'ICU' && readm.isReadmission && body.konfirmasiKasusSama !== false,
+    jamSejakKeluarSebelumnya: readm.isReadmission ? readm.jamSelisih : null,
     kejadianJatuhCacat: Boolean(body.kejadianJatuhCacat),
     kondisiPindahRanap: 'N/A',
-    isReadmissionPicu48j: bed.kodeUnit === 'PICU' && readm.isReadmission,
+    isReadmissionPicu48j:
+      bed.kodeUnit === 'PICU' && readm.isReadmission && body.konfirmasiKasusSama !== false,
+    alasanMasukKembali: String(body.alasanMasukKembali || '').trim(),
+    dpjpSebelumnya:
+      String(body.dpjpSebelumnya || '').trim() ||
+      (readm.isReadmission && body.konfirmasiKasusSama !== false ? readm.dpjpSebelumnya || '' : ''),
     beratLahirGram: beratGram,
     kategoriBbl: katBbl,
     keteranganBbl: isNeo ? String(body.keteranganBbl || katBbl) : 'N/A',
@@ -754,9 +764,21 @@ function applyEpisodeFullUpdate(prev: IpiEpisode, body: Record<string, unknown>)
     kriteriaPrioritasIcu:
       body.kriteriaPrioritasIcu !== undefined ? String(body.kriteriaPrioritasIcu) : prev.kriteriaPrioritasIcu,
     skorApacheSofa: body.skorApacheSofa !== undefined ? String(body.skorApacheSofa) : prev.skorApacheSofa,
+    isReadmissionIcu72j:
+      body.isReadmissionIcu72j !== undefined
+        ? Boolean(body.isReadmissionIcu72j)
+        : prev.isReadmissionIcu72j,
     kejadianJatuhCacat:
       body.kejadianJatuhCacat !== undefined ? Boolean(body.kejadianJatuhCacat) : prev.kejadianJatuhCacat,
     kondisiPindahRanap: body.kondisiPindahRanap !== undefined ? String(body.kondisiPindahRanap) : prev.kondisiPindahRanap,
+    isReadmissionPicu48j:
+      body.isReadmissionPicu48j !== undefined
+        ? Boolean(body.isReadmissionPicu48j)
+        : prev.isReadmissionPicu48j,
+    alasanMasukKembali:
+      body.alasanMasukKembali !== undefined ? String(body.alasanMasukKembali).trim() : prev.alasanMasukKembali,
+    dpjpSebelumnya:
+      body.dpjpSebelumnya !== undefined ? String(body.dpjpSebelumnya).trim() : prev.dpjpSebelumnya,
     beratLahirGram: beratGram,
     kategoriBbl: katBbl,
     keteranganBbl: body.keteranganBbl !== undefined ? String(body.keteranganBbl) : katBbl,
@@ -943,6 +965,11 @@ function buildMutasiPair(
     unitTujuanPindah: '',
     kategoriMeninggal: '',
     lamaDirawatLos: 0,
+    isReadmissionIcu72j: false,
+    isReadmissionPicu48j: false,
+    jamSejakKeluarSebelumnya: null,
+    alasanMasukKembali: '',
+    dpjpSebelumnya: '',
     catatanKlinis: String(body.catatanMutasi || `Mutasi lanjutan dari ${oldEp.kodeUnit} (${oldEp.noBed}).`),
     parentEpisodeId: oldEp.idEpisode,
   });
@@ -1192,7 +1219,9 @@ function handleIpiLocalFallback<T>(
     const oldIdx = state.episodes.findIndex((e) => e.idEpisode === id);
     if (oldIdx === -1) throw new Error('Episode pasien asal tidak ditemukan.');
     const oldEp = state.episodes[oldIdx];
-    const targetBed = state.beds.find((b) => b.idBed === String(body.targetBedId || '') && b.isActive);
+    const targetBed = state.beds.find(
+      (b) => b.idBed === String(body.targetIdBed || body.targetBedId || '') && b.isActive
+    );
     if (!targetBed) throw new Error('Bed tujuan mutasi tidak ditemukan atau belum aktif.');
     if (targetBed.statusBed !== 'READY') throw new Error(`Bed tujuan ${targetBed.noBed} belum berstatus READY.`);
 
@@ -1573,7 +1602,7 @@ export async function handleIpiSupabaseRequest<T>(
     const epMutasiMatch = rawPath.match(/^\/api\/ipi\/episodes\/([^/]+)\/mutasi$/);
     if (epMutasiMatch && method === 'POST') {
       const id = decodeURIComponent(epMutasiMatch[1]);
-      const targetBedId = String(body.targetBedId || '');
+      const targetBedId = String(body.targetIdBed || body.targetBedId || '');
       const [oldRes, targetRes] = await Promise.all([
         sb.from('ipi_episodes').select('*').eq('id_episode', id).maybeSingle(),
         sb.from('ipi_beds').select('*').eq('id_bed', targetBedId).maybeSingle(),

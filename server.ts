@@ -4826,6 +4826,10 @@ app.post('/api/ipi/episodes', requireAuth, (req: AuthedRequest, res) => {
     kejadianJatuhCacat: Boolean(b.kejadianJatuhCacat),
     kondisiPindahRanap: 'N/A',
     isReadmissionPicu48j,
+    alasanMasukKembali: String(b.alasanMasukKembali || '').trim(),
+    dpjpSebelumnya:
+      String(b.dpjpSebelumnya || '').trim() ||
+      (isReadmissionIcu72j || isReadmissionPicu48j ? readmCheck.dpjpSebelumnya || '' : ''),
     beratLahirGram,
     kategoriBbl,
     keteranganBbl,
@@ -4973,8 +4977,12 @@ app.put('/api/ipi/episodes/:id', requireAuth, (req: AuthedRequest, res) => {
     pakaiMonitor: b.pakaiMonitor !== undefined ? Boolean(b.pakaiMonitor) : old.pakaiMonitor,
     kriteriaPrioritasIcu: b.kriteriaPrioritasIcu !== undefined ? String(b.kriteriaPrioritasIcu) : old.kriteriaPrioritasIcu,
     skorApacheSofa: b.skorApacheSofa !== undefined ? String(b.skorApacheSofa) : old.skorApacheSofa,
+    isReadmissionIcu72j: b.isReadmissionIcu72j !== undefined ? Boolean(b.isReadmissionIcu72j) : old.isReadmissionIcu72j,
     kejadianJatuhCacat: b.kejadianJatuhCacat !== undefined ? Boolean(b.kejadianJatuhCacat) : old.kejadianJatuhCacat,
     kondisiPindahRanap: b.kondisiPindahRanap !== undefined ? String(b.kondisiPindahRanap) : old.kondisiPindahRanap,
+    isReadmissionPicu48j: b.isReadmissionPicu48j !== undefined ? Boolean(b.isReadmissionPicu48j) : old.isReadmissionPicu48j,
+    alasanMasukKembali: b.alasanMasukKembali !== undefined ? String(b.alasanMasukKembali).trim() : old.alasanMasukKembali,
+    dpjpSebelumnya: b.dpjpSebelumnya !== undefined ? String(b.dpjpSebelumnya).trim() : old.dpjpSebelumnya,
     kejadianVapHais: nextVapHais,
     beratLahirGram: nextBerat,
     kategoriBbl: nextKatBbl,
@@ -5083,7 +5091,7 @@ app.post('/api/ipi/episodes/:id/mutasi', requireAuth, (req: AuthedRequest, res) 
     return;
   }
   const b = (req.body || {}) as Record<string, unknown>;
-  const targetBed = ipi.beds.find((x) => x.idBed === String(b.targetIdBed || ''));
+  const targetBed = ipi.beds.find((x) => x.idBed === String(b.targetIdBed || b.targetBedId || ''));
   if (!targetBed || !targetBed.isActive || targetBed.statusBed !== 'READY') {
     res.status(409).json({ error: 'Bed tujuan tidak tersedia atau belum READY.' });
     return;
@@ -5154,6 +5162,7 @@ app.post('/api/ipi/episodes/:id/mutasi', requireAuth, (req: AuthedRequest, res) 
     asalMasuk: asalLabel,
     tglMasuk: tglMutasi,
     jamMasuk: jamMutasi,
+    dpjpUtama: b.dpjpUtama !== undefined && String(b.dpjpUtama).trim() ? String(b.dpjpUtama).trim() : oldEp.dpjpUtama,
     diagnosisKeluar: '',
     alatBantuNapas: newAlat,
     tglMulaiVentilator: pakaiVentBaru ? tglMutasi : '',
@@ -5166,6 +5175,8 @@ app.post('/api/ipi/episodes/:id/mutasi', requireAuth, (req: AuthedRequest, res) 
     kejadianJatuhCacat: false,
     kondisiPindahRanap: 'N/A',
     isReadmissionPicu48j: false,
+    alasanMasukKembali: '',
+    dpjpSebelumnya: '',
     beratLahirGram: isTargetNeo ? oldEp.beratLahirGram : null,
     kategoriBbl: isTargetNeo ? oldEp.kategoriBbl : 'N/A',
     keteranganBbl: isTargetNeo ? oldEp.keteranganBbl : 'N/A',

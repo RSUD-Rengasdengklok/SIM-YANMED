@@ -20,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import type {
+  DoctorMasterItem,
   IpiAnalyticsResult,
   IpiBed,
   IpiBootstrapBundle,
@@ -41,7 +42,7 @@ const SIGNATORIES_STORAGE_KEY = 'sim_yanmed_ipi_signatories_v1';
 
 const DEFAULT_SIGNATORIES: IpiReportSignatories = {
   jabatanPembuat: 'Kepala Instalasi Intensif & Perinatologi',
-  namaPembuat: 'dr. M. Husain, Sp.An',
+  namaPembuat: 'dr. Muhammad Husain, Sp.An',
   nipPembuat: 'NIP. 19840512 201101 1 006',
   jabatanMengetahui: 'Kepala Bidang Pelayanan Medik & Penunjang',
   namaMengetahui: 'dr. Hj. Ratna Kusuma, MARS',
@@ -77,6 +78,7 @@ interface IpiReportMasterPanelProps {
   mode: 'laporan' | 'master';
   user: UserProfile;
   bundle: IpiBootstrapBundle;
+  doctors: DoctorMasterItem[];
   lifeSupport: IpiLifeSupportSummary;
   analytics: IpiAnalyticsResult;
   cakupan: IpiScopeCode;
@@ -99,6 +101,7 @@ export function IpiReportMasterPanel({
   mode,
   user,
   bundle,
+  doctors,
   lifeSupport,
   analytics,
   cakupan,
@@ -1774,77 +1777,131 @@ export function IpiReportMasterPanel({
           </div>
         </div>
 
-        <form onSubmit={handleSaveRef} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-[#F6FAF7] dark:bg-[#0B1410] p-3.5 rounded-2xl border border-[#DCE7DF] dark:border-[#243B31]">
-          <input
-            value={refKode}
-            onChange={(e) => setRefKode(e.target.value)}
-            placeholder={activeRefMeta.codePlaceholder}
-            className="sm:col-span-3 px-3 py-2 rounded-xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] text-xs font-mono"
-          />
-          <input
-            value={refNilai}
-            onChange={(e) => setRefNilai(e.target.value)}
-            placeholder={activeRefMeta.valuePlaceholder}
-            className="sm:col-span-4 px-3 py-2 rounded-xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] text-xs"
-          />
-          <input
-            value={refSubInfo}
-            onChange={(e) => setRefSubInfo(e.target.value)}
-            placeholder={activeRefMeta.subPlaceholder}
-            className="sm:col-span-3 px-3 py-2 rounded-xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] text-xs"
-          />
-          <button
-            type="submit"
-            disabled={savingRef}
-            className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-          >
-            {editingRefId ? <Save className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-            {editingRefId ? 'Perbarui' : 'Simpan'}
-          </button>
-        </form>
+        {refTab === 'DPJP' ? (
+          <div className="space-y-3">
+            <div className="p-3.5 rounded-2xl bg-[#ECF6F0] dark:bg-[#102019] border border-[#C6E4D0] dark:border-[#214233] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-start gap-2.5 text-[#064E3B] dark:text-[#A7F3D0]">
+                <CheckCircle2 className="w-4 h-4 text-[#15803D] dark:text-[#34D399] shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Tersinkronisasi Otomatis dengan Master Data Dokter RSUD</p>
+                  <p className="text-[11px] text-[#1E3A2D] dark:text-[#9BB2A5] mt-0.5">
+                    Daftar DPJP Utama, DPJP Konsulen, DPJP Sebelumnya (Readmisi), dan Mutasi di modul Intensif &amp; Perinatologi diambil langsung dari menu <strong>Master Data</strong> terpusat agar seragam dengan IGD, Rawat Inap, BDRS, dan Rekam Medis. Untuk menambah atau mengubah dokter, kelola melalui menu <strong>Master Data</strong>.
+                  </p>
+                </div>
+              </div>
+              <span className="px-2.5 py-1 rounded-lg bg-[#064E3B] text-white font-mono font-bold text-[11px] shrink-0">
+                {doctors.filter((d) => d.statusAktif).length} Aktif / {doctors.length} Total
+              </span>
+            </div>
 
-        <div className="overflow-x-auto max-h-80 overflow-y-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-[#DCE7DF] dark:border-[#243B31] text-[11px] uppercase text-[#55695E] dark:text-[#9BB2A5]">
-                <th className="py-2 px-3">Kode</th>
-                <th className="py-2 px-3">{refTab === 'ALAT_KRITIS' ? 'Total Unit' : 'Nilai / Nama'}</th>
-                <th className="py-2 px-3">Keterangan</th>
-                <th className="py-2 px-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27]">
-              {filteredRefs.map((r) => (
-                <tr key={r.id} className="hover:bg-[#F6FAF7] dark:hover:bg-[#15241D]">
-                  <td className="py-2 px-3 font-mono font-bold text-[#064E3B] dark:text-[#34D399]">{r.kode}</td>
-                  <td className="py-2 px-3 font-semibold text-[#0F1E17] dark:text-white">{r.nilai}</td>
-                  <td className="py-2 px-3 text-[#55695E] dark:text-[#9BB2A5]">{r.subInfo || '-'}</td>
-                  <td className="py-2 px-3 text-right whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingRefId(r.id);
-                        setRefKode(r.kode);
-                        setRefNilai(r.nilai);
-                        setRefSubInfo(r.subInfo);
-                      }}
-                      className="p-1.5 rounded-lg text-[#55695E] hover:text-[#15803D] cursor-pointer mr-1"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteRef(r)}
-                      className="p-1.5 rounded-lg text-[#55695E] hover:text-red-600 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+            <div className="overflow-x-auto max-h-80 overflow-y-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-[#DCE7DF] dark:border-[#243B31] text-[11px] uppercase text-[#55695E] dark:text-[#9BB2A5]">
+                    <th className="py-2 px-3">Kode</th>
+                    <th className="py-2 px-3">Nama Dokter / DPJP</th>
+                    <th className="py-2 px-3">Spesialisasi</th>
+                    <th className="py-2 px-3">NIP / SIP</th>
+                    <th className="py-2 px-3 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27]">
+                  {doctors.map((doc) => (
+                    <tr key={doc.id} className="hover:bg-[#F6FAF7] dark:hover:bg-[#15241D]">
+                      <td className="py-2 px-3 font-mono font-bold text-[#064E3B] dark:text-[#34D399]">{doc.id}</td>
+                      <td className="py-2 px-3 font-semibold text-[#0F1E17] dark:text-white">{doc.nama}</td>
+                      <td className="py-2 px-3 text-[#55695E] dark:text-[#9BB2A5]">{doc.spesialisasi || '-'}</td>
+                      <td className="py-2 px-3 font-mono text-[#55695E] dark:text-[#9BB2A5]">{doc.nipSip || '-'}</td>
+                      <td className="py-2 px-3 text-right">
+                        {doc.statusAktif ? (
+                          <span className="inline-flex items-center gap-1 text-[#15803D] dark:text-[#34D399] font-bold">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> Aktif
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 font-semibold">Non-Aktif</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ) : (
+          <>
+            <form onSubmit={handleSaveRef} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-[#F6FAF7] dark:bg-[#0B1410] p-3.5 rounded-2xl border border-[#DCE7DF] dark:border-[#243B31]">
+              <input
+                value={refKode}
+                onChange={(e) => setRefKode(e.target.value)}
+                placeholder={activeRefMeta.codePlaceholder}
+                className="sm:col-span-3 px-3 py-2 rounded-xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] text-xs font-mono"
+              />
+              <input
+                value={refNilai}
+                onChange={(e) => setRefNilai(e.target.value)}
+                placeholder={activeRefMeta.valuePlaceholder}
+                className="sm:col-span-4 px-3 py-2 rounded-xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] text-xs"
+              />
+              <input
+                value={refSubInfo}
+                onChange={(e) => setRefSubInfo(e.target.value)}
+                placeholder={activeRefMeta.subPlaceholder}
+                className="sm:col-span-3 px-3 py-2 rounded-xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] text-xs"
+              />
+              <button
+                type="submit"
+                disabled={savingRef}
+                className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                {editingRefId ? <Save className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                {editingRefId ? 'Perbarui' : 'Simpan'}
+              </button>
+            </form>
+
+            <div className="overflow-x-auto max-h-80 overflow-y-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-[#DCE7DF] dark:border-[#243B31] text-[11px] uppercase text-[#55695E] dark:text-[#9BB2A5]">
+                    <th className="py-2 px-3">Kode</th>
+                    <th className="py-2 px-3">{refTab === 'ALAT_KRITIS' ? 'Total Unit' : 'Nilai / Nama'}</th>
+                    <th className="py-2 px-3">Keterangan</th>
+                    <th className="py-2 px-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27]">
+                  {filteredRefs.map((r) => (
+                    <tr key={r.id} className="hover:bg-[#F6FAF7] dark:hover:bg-[#15241D]">
+                      <td className="py-2 px-3 font-mono font-bold text-[#064E3B] dark:text-[#34D399]">{r.kode}</td>
+                      <td className="py-2 px-3 font-semibold text-[#0F1E17] dark:text-white">{r.nilai}</td>
+                      <td className="py-2 px-3 text-[#55695E] dark:text-[#9BB2A5]">{r.subInfo || '-'}</td>
+                      <td className="py-2 px-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingRefId(r.id);
+                            setRefKode(r.kode);
+                            setRefNilai(r.nilai);
+                            setRefSubInfo(r.subInfo);
+                          }}
+                          className="p-1.5 rounded-lg text-[#55695E] hover:text-[#15803D] cursor-pointer mr-1"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteRef(r)}
+                          className="p-1.5 rounded-lg text-[#55695E] hover:text-red-600 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Confirm Delete Bed Modal */}

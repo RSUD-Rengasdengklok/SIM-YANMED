@@ -1380,6 +1380,7 @@ export default function App() {
             {activeTab === 'ipi' && canIpi && (
               <IpiView
                 user={user}
+                master={master}
                 refreshTrigger={ipiRefreshTick}
                 onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ipi' })}
                 onToast={pushToast}

@@ -1438,6 +1438,8 @@ export interface IpiEpisode {
   // PICU fields
   kondisiPindahRanap: string; // 'Stabil' | 'Belum Stabil' | 'N/A'
   isReadmissionPicu48j: boolean;
+  alasanMasukKembali: string;
+  dpjpSebelumnya: string;
   // NICU & Perina fields (14 parameter neonatal lengkap)
   beratLahirGram: number | null;
   kategoriBbl: string; // 'Makrosomia (>4000gr)' | 'BBL Normal (2500 gr s/d 4000 gr)' | 'BBLR (< 2500 gr)' | 'BBLSR (1000 gr - 1500 gr)' | 'N/A'
@@ -1549,6 +1551,37 @@ export interface IpiReadmissionCheck {
   idEpisodeSebelumnya?: string;
   tglKeluarSebelumnya?: string;
   diagnosisSebelumnya?: string;
+  dpjpSebelumnya?: string;
+}
+
+export interface IpiReadmissionDetailItem {
+  idEpisode: string;
+  monthIndex: number; // 0..11
+  bulanLabel: string;
+  unit: 'ICU (<72j)' | 'PICU (<48j)';
+  kodeUnit: 'ICU' | 'PICU';
+  tglMasuk: string;
+  jamMasuk: string;
+  namaPasien: string;
+  noRm: string;
+  alasanMasukKembali: string;
+  jamSelisih: number | null;
+  kodeIcd10: string;
+  diagnosis: string;
+  dpjpUtama: string;
+  dpjpSebelumnya: string;
+}
+
+export interface IpiReadmissionAnnualSummary {
+  year: number;
+  months: string[];
+  icuCounts: number[];
+  picuCounts: number[];
+  totalCounts: number[];
+  totalIcu: number;
+  totalPicu: number;
+  grandTotal: number;
+  details: IpiReadmissionDetailItem[];
 }
 
 export interface IpiLifeSupportItem {
@@ -1698,8 +1731,13 @@ export interface IpiAnalyticsResult {
     nama: string;
     tglMasuk: string;
     jamSelisih: number | null;
+    kodeIcd10: string;
     diagnosis: string;
+    dpjpUtama: string;
+    dpjpSebelumnya: string;
+    alasanMasukKembali: string;
   }>;
+  readmissionAnnual: IpiReadmissionAnnualSummary;
   skpSummary: IpiSkpSummaryItem[];
   trends: {
     labels: string[];
@@ -1736,6 +1774,7 @@ export interface IpiAnalyticsResult {
       bbl: IpiAnnualSeriesMatrix;
       apgar1: IpiAnnualSeriesMatrix;
       apgar5: IpiAnnualSeriesMatrix;
+      readmission: IpiAnnualSeriesMatrix;
     };
     mutuPelayanan: Array<{
       bor: number;

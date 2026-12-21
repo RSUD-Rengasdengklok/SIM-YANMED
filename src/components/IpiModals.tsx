@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  DoctorMasterItem,
   IpiBed,
   IpiBootstrapBundle,
   IpiEpisode,
@@ -51,6 +52,25 @@ function getNowHm(): string {
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 }
 
+function buildDpjpOptions(doctors: DoctorMasterItem[] | undefined, references: IpiRefItem[] = []): string[] {
+  const active = (doctors || [])
+    .filter((d) => d.statusAktif && d.nama.trim())
+    .map((d) => d.nama.trim());
+  if (active.length > 0) return Array.from(new Set(active));
+  const fallback = references
+    .filter((r) => r.kategori === 'DPJP' && r.nilai.trim())
+    .map((r) => r.nilai.trim());
+  return Array.from(new Set(fallback));
+}
+
+function withPreservedOption(options: string[], currentValue: string): string[] {
+  const clean = currentValue.trim();
+  if (clean && !options.includes(clean)) {
+    return [clean, ...options];
+  }
+  return options;
+}
+
 /* ============================================================================
  * 1. MODAL ADMISI ADAPTIF + DETEKTOR READMISSION OTOMATIS
  * ============================================================================ */
@@ -58,6 +78,7 @@ interface IpiAdmissionModalProps {
   open: boolean;
   beds: IpiBed[];
   references: IpiRefItem[];
+  doctors?: DoctorMasterItem[];
   preselectedBedId?: string;
   onClose: () => void;
   onSuccess: (bundle: IpiBootstrapBundle, message: string) => void;
@@ -68,6 +89,7 @@ export function IpiAdmissionModal({
   open,
   beds,
   references,
+  doctors,
   preselectedBedId,
   onClose,
   onSuccess,
@@ -78,7 +100,7 @@ export function IpiAdmissionModal({
     [beds]
   );
 
-  const dpjpList = useMemo(() => references.filter((r) => r.kategori === 'DPJP'), [references]);
+  const dpjpOptions = useMemo(() => buildDpjpOptions(doctors, references), [doctors, references]);
   const jaminanList = useMemo(() => references.filter((r) => r.kategori === 'JAMINAN'), [references]);
   const asalList = useMemo(() => references.filter((r) => r.kategori === 'ASAL_MASUK'), [references]);
   const icdList = useMemo(() => references.filter((r) => r.kategori === 'ICD10'), [references]);
@@ -134,6 +156,8 @@ export function IpiAdmissionModal({
   // Auto-readmission detector state
   const [readmCheck, setReadmCheck] = useState<IpiReadmissionCheck | null>(null);
   const [konfirmasiKasusSama, setKonfirmasiKasusSama] = useState(true);
+  const [alasanMasukKembali, setAlasanMasukKembali] = useState('');
+  const [dpjpSebelumnya, setDpjpSebelumnya] = useState('');
   const [checkingReadm, setCheckingReadm] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -151,7 +175,7 @@ export function IpiAdmissionModal({
     setTglMasukDmy(getTodayDmy());
     setJamMasuk(getNowHm());
     setSifMasuk(detectActiveShift());
-    setDpjpUtama(dpjpList[0]?.nilai || '');
+    setDpjpUtama(dpjpOptions[0] || '');
     setDpjpKonsulen('');
     setKodeIcd10('');
     setDiagnosisMasuk('');
@@ -185,7 +209,9 @@ export function IpiAdmissionModal({
     setCatatanKlinis('');
     setReadmCheck(null);
     setKonfirmasiKasusSama(true);
-  }, [open, preselectedBedId, readyBeds, dpjpList, jaminanList]);
+    setAlasanMasukKembali('');
+    setDpjpSebelumnya('');
+  }, [open, preselectedBedId, readyBeds, dpjpOptions, jaminanList]);
 
   const selectedBed = useMemo(() => readyBeds.find((b) => b.idBed === idBed) || null, [readyBeds, idBed]);
   const kodeUnit = selectedBed?.kodeUnit || 'ICU';
@@ -232,6 +258,9 @@ export function IpiAdmissionModal({
         });
         const res = await apiFetch<IpiReadmissionCheck>(`/api/ipi/check-readmission?${qs.toString()}`);
         setReadmCheck(res);
+        if (res.isReadmission && res.dpjpSebelumnya) {
+          setDpjpSebelumnya(res.dpjpSebelumnya);
+        }
       } catch {
         setReadmCheck(null);
       } finally {
@@ -335,6 +364,11 @@ export function IpiAdmissionModal({
           kriteriaPrioritasIcu,
           skorApacheSofa,
           konfirmasiKasusSama,
+          alasanMasukKembali: readmCheck?.isReadmission && konfirmasiKasusSama ? alasanMasukKembali.trim() : '',
+          dpjpSebelumnya:
+            readmCheck?.isReadmission && konfirmasiKasusSama
+              ? dpjpSebelumnya.trim() || readmCheck.dpjpSebelumnya || ''
+              : '',
           beratLahirGram: isNeo && beratLahirGram ? Number(beratLahirGram) : null,
           keteranganBbl: isNeo ? keteranganBbl || bblBadge || 'N/A' : 'N/A',
           kriteriaInklusiBblr: isNeo ? kriteriaInklusiBblr : 'N/A',
@@ -471,7 +505,7 @@ export function IpiAdmissionModal({
           {readmCheck?.isReadmission && (
             <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-              <div className="flex-1 text-xs space-y-1.5">
+              <div className="flex-1 text-xs space-y-2">
                 <p className="font-bold text-amber-900 dark:text-amber-200">
                   DETEKSI READMISSION OTOMATIS ({kodeUnit} &lt;{readmCheck.thresholdHours} JAM)
                 </p>
@@ -479,7 +513,14 @@ export function IpiAdmissionModal({
                   No. RM <span className="font-mono font-bold">{noRm.toUpperCase()}</span> tercatat keluar hidup dari {kodeUnit} pada{' '}
                   <span className="font-mono font-semibold">{formatDmy(readmCheck.tglKeluarSebelumnya || '')}</span> (selisih{' '}
                   <span className="font-mono font-bold">{readmCheck.jamSelisih} jam</span>) · Diagnosis sebelumnya:{' '}
-                  <span className="font-semibold">{readmCheck.diagnosisSebelumnya}</span>.
+                  <span className="font-semibold">{readmCheck.diagnosisSebelumnya}</span>
+                  {readmCheck.dpjpSebelumnya ? (
+                    <>
+                      {' '}
+                      · DPJP sebelumnya: <span className="font-semibold">{readmCheck.dpjpSebelumnya}</span>
+                    </>
+                  ) : null}
+                  .
                 </p>
                 <label className="inline-flex items-center gap-2 font-semibold text-amber-950 dark:text-amber-100 cursor-pointer pt-0.5">
                   <input
@@ -490,6 +531,40 @@ export function IpiAdmissionModal({
                   />
                   Konfirmasi kasus / diagnosis sama (masuk numerator IMU Readmission {kodeUnit})
                 </label>
+
+                {konfirmasiKasusSama && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1.5 border-t border-amber-200/80 dark:border-amber-800/60">
+                    <div>
+                      <label className="block text-[11px] font-bold text-amber-900 dark:text-amber-200 mb-1">
+                        Alasan Masuk Kembali (Readmisi)
+                      </label>
+                      <input
+                        type="text"
+                        value={alasanMasukKembali}
+                        onChange={(e) => setAlasanMasukKembali(e.target.value)}
+                        placeholder="Contoh: Sesak napas memberat / kejang berulang pasca step-down"
+                        className="w-full px-3 py-1.5 text-xs bg-white dark:bg-[#0F1E17] border border-amber-300 dark:border-amber-700/70 rounded-xl text-[#0F1E17] dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-amber-900 dark:text-amber-200 mb-1">
+                        DPJP Sebelumnya
+                      </label>
+                      <select
+                        value={dpjpSebelumnya}
+                        onChange={(e) => setDpjpSebelumnya(e.target.value)}
+                        className="w-full px-3 py-1.5 text-xs bg-white dark:bg-[#0F1E17] border border-amber-300 dark:border-amber-700/70 rounded-xl text-[#0F1E17] dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                      >
+                        <option value="">-- Pilih DPJP Sebelumnya --</option>
+                        {withPreservedOption(dpjpOptions, dpjpSebelumnya).map((name) => (
+                          <option key={name} value={name}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -570,8 +645,8 @@ export function IpiAdmissionModal({
                 onChange={(e) => setDpjpUtama(e.target.value)}
                 className="w-full px-3.5 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
               >
-                {dpjpList.map((d) => (
-                  <option key={d.id} value={d.nilai}>{d.nilai}</option>
+                {withPreservedOption(dpjpOptions, dpjpUtama).map((name) => (
+                  <option key={name} value={name}>{name}</option>
                 ))}
               </select>
             </div>
@@ -585,8 +660,8 @@ export function IpiAdmissionModal({
                 className="w-full px-3.5 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
               >
                 <option value="">-- Tidak Ada --</option>
-                {dpjpList.map((d) => (
-                  <option key={d.id} value={d.nilai}>{d.nilai}</option>
+                {withPreservedOption(dpjpOptions, dpjpKonsulen).map((name) => (
+                  <option key={name} value={name}>{name}</option>
                 ))}
               </select>
             </div>
@@ -1081,6 +1156,7 @@ export function IpiAdmissionModal({
 interface IpiEditEpisodeModalProps {
   episode: IpiEpisode | null;
   references: IpiRefItem[];
+  doctors?: DoctorMasterItem[];
   onClose: () => void;
   onSuccess: (bundle: IpiBootstrapBundle, message: string) => void;
   onError: (msg: string) => void;
@@ -1089,11 +1165,12 @@ interface IpiEditEpisodeModalProps {
 export function IpiEditEpisodeModal({
   episode,
   references,
+  doctors,
   onClose,
   onSuccess,
   onError,
 }: IpiEditEpisodeModalProps) {
-  const dpjpList = useMemo(() => references.filter((r) => r.kategori === 'DPJP'), [references]);
+  const dpjpOptions = useMemo(() => buildDpjpOptions(doctors, references), [doctors, references]);
   const jaminanList = useMemo(() => references.filter((r) => r.kategori === 'JAMINAN'), [references]);
   const asalList = useMemo(() => references.filter((r) => r.kategori === 'ASAL_MASUK'), [references]);
   const icdList = useMemo(() => references.filter((r) => r.kategori === 'ICD10'), [references]);
@@ -1120,12 +1197,15 @@ export function IpiEditEpisodeModal({
   const [tglLepasVentDmy, setTglLepasVentDmy] = useState('');
   const [pakaiInkubator, setPakaiInkubator] = useState(false);
   const [pakaiMonitor, setPakaiMonitor] = useState(true);
-  // ICU / PICU
+  // ICU / PICU & Readmisi
   const [kriteriaPrioritasIcu, setKriteriaPrioritasIcu] = useState('Prioritas 1');
   const [skorApacheSofa, setSkorApacheSofa] = useState('');
   const [kejadianJatuhCacat, setKejadianJatuhCacat] = useState(false);
   const [kondisiPindahRanap, setKondisiPindahRanap] = useState('N/A');
   const [kejadianVapHais, setKejadianVapHais] = useState(false);
+  const [isReadmission, setIsReadmission] = useState(false);
+  const [alasanMasukKembali, setAlasanMasukKembali] = useState('');
+  const [dpjpSebelumnya, setDpjpSebelumnya] = useState('');
   // Neonatal (14 Parameter)
   const [beratLahirGram, setBeratLahirGram] = useState('');
   const [keteranganBbl, setKeteranganBbl] = useState('');
@@ -1188,6 +1268,15 @@ export function IpiEditEpisodeModal({
     setKejadianJatuhCacat(episode.kejadianJatuhCacat);
     setKondisiPindahRanap(episode.kondisiPindahRanap || 'N/A');
     setKejadianVapHais(episode.kejadianVapHais);
+    setIsReadmission(
+      episode.kodeUnit === 'ICU'
+        ? Boolean(episode.isReadmissionIcu72j)
+        : episode.kodeUnit === 'PICU'
+          ? Boolean(episode.isReadmissionPicu48j)
+          : false
+    );
+    setAlasanMasukKembali(episode.alasanMasukKembali || '');
+    setDpjpSebelumnya(episode.dpjpSebelumnya || '');
     setBeratLahirGram(episode.beratLahirGram !== null && episode.beratLahirGram !== undefined ? String(episode.beratLahirGram) : '');
     setKeteranganBbl(episode.keteranganBbl && episode.keteranganBbl !== 'N/A' ? episode.keteranganBbl : episode.kategoriBbl !== 'N/A' ? episode.kategoriBbl : '');
     setKriteriaInklusiBblr(episode.kriteriaInklusiBblr || 'N/A');
@@ -1297,6 +1386,16 @@ export function IpiEditEpisodeModal({
           kejadianJatuhCacat,
           kondisiPindahRanap,
           kejadianVapHais: kejadianVapHais || surveilansPpi === 'Ventilator Acquired Pneumonia',
+          isReadmissionIcu72j: episode.kodeUnit === 'ICU' ? isReadmission : episode.isReadmissionIcu72j,
+          isReadmissionPicu48j: episode.kodeUnit === 'PICU' ? isReadmission : episode.isReadmissionPicu48j,
+          alasanMasukKembali:
+            episode.kodeUnit === 'ICU' || episode.kodeUnit === 'PICU'
+              ? alasanMasukKembali.trim()
+              : episode.alasanMasukKembali || '',
+          dpjpSebelumnya:
+            episode.kodeUnit === 'ICU' || episode.kodeUnit === 'PICU'
+              ? dpjpSebelumnya.trim()
+              : episode.dpjpSebelumnya || '',
           beratLahirGram: isNeo && beratLahirGram ? Number(beratLahirGram) : null,
           keteranganBbl: isNeo ? keteranganBbl || liveBblBadge || 'N/A' : 'N/A',
           kriteriaInklusiBblr: isNeo ? kriteriaInklusiBblr : 'N/A',
@@ -1432,8 +1531,8 @@ export function IpiEditEpisodeModal({
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">DPJP Utama</label>
                 <select value={dpjpUtama} onChange={(e) => setDpjpUtama(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
-                  {dpjpList.map((d) => (
-                    <option key={d.id} value={d.nilai}>{d.nilai}</option>
+                  {withPreservedOption(dpjpOptions, dpjpUtama).map((name) => (
+                    <option key={name} value={name}>{name}</option>
                   ))}
                 </select>
               </div>
@@ -1441,8 +1540,8 @@ export function IpiEditEpisodeModal({
                 <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">DPJP Konsulen</label>
                 <select value={dpjpKonsulen} onChange={(e) => setDpjpKonsulen(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
                   <option value="">-- Tidak Ada --</option>
-                  {dpjpList.map((d) => (
-                    <option key={d.id} value={d.nilai}>{d.nilai}</option>
+                  {withPreservedOption(dpjpOptions, dpjpKonsulen).map((name) => (
+                    <option key={name} value={name}>{name}</option>
                   ))}
                 </select>
               </div>
@@ -1612,6 +1711,64 @@ export function IpiEditEpisodeModal({
                 <option value="Stabil">Stabil</option>
                 <option value="Belum Stabil">Belum Stabil</option>
               </select>
+            </div>
+          )}
+
+          {(episode.kodeUnit === 'ICU' || episode.kodeUnit === 'PICU') && (
+            <div className="p-4 rounded-xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-300/80 dark:border-amber-800/60 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-300 flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  Status &amp; Detail Readmisi ({episode.kodeUnit === 'ICU' ? 'ICU <72 Jam' : 'PICU <48 Jam'})
+                </p>
+                {episode.jamSejakKeluarSebelumnya !== null && episode.jamSejakKeluarSebelumnya !== undefined && (
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200">
+                    Selisih: {episode.jamSejakKeluarSebelumnya} jam
+                  </span>
+                )}
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-amber-950 dark:text-amber-100 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isReadmission}
+                  onChange={(e) => setIsReadmission(e.target.checked)}
+                  className="rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                />
+                Tandai Kasus Readmisi (Masuk Numerator IMU Readmission {episode.kodeUnit})
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-amber-900 dark:text-amber-200 mb-1">
+                    Alasan Masuk Kembali
+                  </label>
+                  <input
+                    type="text"
+                    value={alasanMasukKembali}
+                    onChange={(e) => setAlasanMasukKembali(e.target.value)}
+                    placeholder="Contoh: Perburukan gagal napas / kejang berulang"
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-amber-300 dark:border-amber-700/70 rounded-xl text-[#0F1E17] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-amber-900 dark:text-amber-200 mb-1">
+                    DPJP Sebelumnya
+                  </label>
+                  <select
+                    value={dpjpSebelumnya}
+                    onChange={(e) => setDpjpSebelumnya(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-amber-300 dark:border-amber-700/70 rounded-xl text-[#0F1E17] dark:text-white"
+                  >
+                    <option value="">-- Pilih DPJP Sebelumnya --</option>
+                    {withPreservedOption(dpjpOptions, dpjpSebelumnya).map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
           )}
 
@@ -1809,6 +1966,8 @@ export function IpiEditEpisodeModal({
 interface IpiMutasiModalProps {
   episode: IpiEpisode | null;
   beds: IpiBed[];
+  references?: IpiRefItem[];
+  doctors?: DoctorMasterItem[];
   onClose: () => void;
   onSuccess: (bundle: IpiBootstrapBundle, message: string) => void;
   onError: (msg: string) => void;
@@ -1817,6 +1976,8 @@ interface IpiMutasiModalProps {
 export function IpiMutasiModal({
   episode,
   beds,
+  references,
+  doctors,
   onClose,
   onSuccess,
   onError,
@@ -1825,10 +1986,12 @@ export function IpiMutasiModal({
     () => beds.filter((b) => b.isActive && b.statusBed === 'READY' && b.idBed !== episode?.idBed),
     [beds, episode]
   );
+  const dpjpOptions = useMemo(() => buildDpjpOptions(doctors, references || []), [doctors, references]);
 
   const [targetIdBed, setTargetIdBed] = useState('');
   const [tglMutasiDmy, setTglMutasiDmy] = useState(getTodayDmy());
   const [jamMutasi, setJamMutasi] = useState(getNowHm());
+  const [dpjpUtama, setDpjpUtama] = useState('');
   const [alasan, setAlasan] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -1847,6 +2010,7 @@ export function IpiMutasiModal({
     setTargetIdBed(pref?.idBed || readyTargets[0]?.idBed || '');
     setTglMutasiDmy(getTodayDmy());
     setJamMutasi(getNowHm());
+    setDpjpUtama(episode.dpjpUtama || dpjpOptions[0] || '');
     setAlasan(
       episode.kodeUnit === 'NICU'
         ? 'Kondisi stabil, Step-Down ke Perinatologi'
@@ -1854,7 +2018,7 @@ export function IpiMutasiModal({
           ? 'Perburukan klinis, Step-Up ke NICU'
           : 'Penyesuaian intensitas perawatan'
     );
-  }, [episode, readyTargets]);
+  }, [episode, readyTargets, dpjpOptions]);
 
   if (!episode) return null;
 
@@ -1872,6 +2036,7 @@ export function IpiMutasiModal({
           targetIdBed,
           tglMutasi: normalizeIsoDate(tglMutasiDmy),
           jamMutasi,
+          dpjpUtama: dpjpUtama.trim() || episode.dpjpUtama,
           alasan,
         }),
       });
@@ -1940,6 +2105,23 @@ export function IpiMutasiModal({
               </label>
               <Time24Input value={jamMutasi} onChange={setJamMutasi} />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+              DPJP Utama Unit Tujuan (Opsional)
+            </label>
+            <select
+              value={dpjpUtama}
+              onChange={(e) => setDpjpUtama(e.target.value)}
+              className="w-full px-3.5 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+            >
+              {withPreservedOption(dpjpOptions, dpjpUtama).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>

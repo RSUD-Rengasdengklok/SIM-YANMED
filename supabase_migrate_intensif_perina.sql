@@ -105,6 +105,8 @@ create table if not exists public.ipi_episodes (
   kejadian_jatuh_cacat boolean not null default false,
   kondisi_pindah_ranap text not null default 'N/A',
   is_readmission_picu_48j boolean not null default false,
+  alasan_masuk_kembali text not null default '',
+  dpjp_sebelumnya text not null default '',
   berat_lahir_gram integer,
   kategori_bbl text not null default 'N/A',
   keterangan_bbl text not null default 'N/A',
@@ -159,6 +161,8 @@ alter table public.ipi_episodes add column if not exists jenis_insiden text not 
 alter table public.ipi_episodes add column if not exists sasaran_keselamatan text not null default 'Tidak Ada';
 alter table public.ipi_episodes add column if not exists status_infeksius text not null default 'Non Infeksius';
 alter table public.ipi_episodes add column if not exists surveilans_ppi text not null default 'Tidak Ada';
+alter table public.ipi_episodes add column if not exists alasan_masuk_kembali text not null default '';
+alter table public.ipi_episodes add column if not exists dpjp_sebelumnya text not null default '';
 
 create index if not exists idx_ipi_episodes_norm on public.ipi_episodes(no_rm);
 create index if not exists idx_ipi_episodes_unit_status on public.ipi_episodes(kode_unit, status_rawat);

@@ -4,12 +4,14 @@ import * as XLSX from 'xlsx';
 import {
   Activity,
   AlertTriangle,
+  ArrowDown,
   Baby,
   BarChart3,
   CheckCircle2,
   Download,
   FileSpreadsheet,
   Info,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   TrendingUp,
@@ -183,7 +185,8 @@ type RekapTabKey =
   | 'surveilansPpi'
   | 'bbl'
   | 'apgar1'
-  | 'apgar5';
+  | 'apgar5'
+  | 'readmission';
 
 const REKAP_TABS: Array<{ key: RekapTabKey; label: string }> = [
   { key: 'sif', label: 'Sif Masuk' },
@@ -200,6 +203,7 @@ const REKAP_TABS: Array<{ key: RekapTabKey; label: string }> = [
   { key: 'bbl', label: 'Keterangan Bayi (BBL)' },
   { key: 'apgar1', label: 'APGAR Menit 1' },
   { key: 'apgar5', label: 'APGAR Menit 5' },
+  { key: 'readmission', label: 'Readmisi ICU/PICU' },
 ];
 
 type ImuUnitFilter = 'ALL' | 'ICU' | 'PICU' | 'NICU' | 'PERINA' | 'KESELAMATAN';
@@ -499,6 +503,11 @@ export function IpiAnalyticsPanel({
   const [rekapTab, setRekapTab] = useState<RekapTabKey>('unit');
   const [imuUnitFilter, setImuUnitFilter] = useState<ImuUnitFilter>('ALL');
   const [dashboardImuView, setDashboardImuView] = useState<'cards' | 'matrix'>('cards');
+  const [readmMonthFilter, setReadmMonthFilter] = useState<'ALL' | number>('ALL');
+
+  useEffect(() => {
+    setReadmMonthFilter('ALL');
+  }, [analytics.annualBreakdown.year]);
 
   const trendCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const borCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -896,7 +905,9 @@ export function IpiAnalyticsPanel({
   }, [mode, analytics, monthShortLabels]);
 
   const currentYear = new Date().getFullYear();
-  const yearOptions = [currentYear - 1, currentYear, currentYear + 1];
+  const startYear = Math.min(2023, currentYear - 2, tahun);
+  const endYear = Math.max(currentYear + 3, tahun + 1);
+  const yearOptions = Array.from({ length: endYear - startYear + 1 }, (_, i) => startYear + i);
 
   const handleExportRekapCsv = () => {
     const matrix = analytics.annualBreakdown.series[rekapTab];
@@ -966,11 +977,327 @@ export function IpiAnalyticsPanel({
     });
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(imuRows), '10_IMU_PMKP');
 
-    XLSX.writeFile(wb, `Rekap_Tahunan_IPI_14Tab_10IMU_${analytics.annualBreakdown.year}.xlsx`);
-    onToast('Workbook Rekap 14 Tab + Mutu Pelayanan + 10 IMU (.xlsx) berhasil diunduh.', 'success');
+    const readmDetails = analytics.readmissionAnnual?.details || [];
+    const readmRows =
+      readmDetails.length > 0
+        ? readmDetails.map((d, idx) => ({
+            No: idx + 1,
+            Bulan: d.bulanLabel,
+            Unit: d.unit,
+            'Tanggal Masuk': `${formatDmy(d.tglMasuk)} ${d.jamMasuk || '00:00'} WIB`,
+            'Nama Pasien': d.namaPasien,
+            'No. RM': d.noRm,
+            'Alasan Masuk Kembali': d.alasanMasukKembali || '-',
+            'Selisih (Jam)': d.jamSelisih !== null ? d.jamSelisih : '-',
+            'Kode ICD': d.kodeIcd10 || '-',
+            Diagnosa: d.diagnosis || '-',
+            'DPJP Sekarang': d.dpjpUtama || '-',
+            'DPJP Sebelumnya': d.dpjpSebelumnya || '-',
+          }))
+        : [
+            {
+              No: '-',
+              Bulan: '-',
+              Unit: '-',
+              'Tanggal Masuk': '-',
+              'Nama Pasien': 'Tidak ada kasus readmisi pada tahun ini',
+              'No. RM': '-',
+              'Alasan Masuk Kembali': '-',
+              'Selisih (Jam)': '-',
+              'Kode ICD': '-',
+              Diagnosa: '-',
+              'DPJP Sekarang': '-',
+              'DPJP Sebelumnya': '-',
+            },
+          ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(readmRows), 'DETAIL_READMISI');
+
+    XLSX.writeFile(wb, `Rekap_Tahunan_IPI_15Tab_10IMU_${analytics.annualBreakdown.year}.xlsx`);
+    onToast('Workbook Rekap 15 Tab + Detail Readmisi + Mutu Pelayanan + 10 IMU (.xlsx) berhasil diunduh.', 'success');
   };
 
-  const { summary, neonatalAnalytics } = analytics;
+  const { summary, neonatalAnalytics, readmissionAnnual } = analytics;
+
+  const scrollToReadmissionRecap = () => {
+    document.getElementById('card-readmission-recap')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const renderReadmissionRecapCard = () => {
+    const rec = readmissionAnnual || {
+      year: analytics.annualBreakdown.year,
+      months: monthShortLabels,
+      icuCounts: Array(12).fill(0) as number[],
+      picuCounts: Array(12).fill(0) as number[],
+      totalCounts: Array(12).fill(0) as number[],
+      totalIcu: 0,
+      totalPicu: 0,
+      grandTotal: 0,
+      details: [],
+    };
+    const filteredDetails =
+      readmMonthFilter === 'ALL'
+        ? rec.details
+        : rec.details.filter((d) => d.monthIndex === readmMonthFilter);
+
+    return (
+      <div
+        id="card-readmission-recap"
+        className="p-5 rounded-2xl bg-white dark:bg-[#11221B] border border-[#D8E6DD] dark:border-[#1F352A] space-y-4 scroll-mt-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-0.5">
+            <h3 className="font-bold text-base text-[#0F1E17] dark:text-white flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+              Rekapan Pasien Readmisi per Bulan (ICU &lt;72 Jam &amp; PICU &lt;48 Jam)
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-emerald-200/70">
+              Klik bulan pada tabel matriks atau pilih bulan di kanan untuk menyaring tabel detail kasus readmisi.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <select
+              value={readmMonthFilter === 'ALL' ? 'ALL' : String(readmMonthFilter)}
+              onChange={(e) =>
+                setReadmMonthFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))
+              }
+              aria-label="Filter bulan rekapan readmisi"
+              className="px-3 py-1.5 text-xs font-semibold bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+            >
+              <option value="ALL">Semua Bulan (Jan – Des)</option>
+              {MONTH_OPTIONS.map((m, idx) => (
+                <option key={m.val} value={String(idx)}>
+                  {m.label} ({rec.totalCounts[idx] || 0})
+                </option>
+              ))}
+            </select>
+
+            <span
+              className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold ${
+                rec.grandTotal > 0
+                  ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200 border border-amber-300 dark:border-amber-700/60'
+                  : 'bg-emerald-100 text-[#064E3B] dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60'
+              }`}
+            >
+              TAHUN {rec.year} · {rec.grandTotal} Kasus
+            </span>
+          </div>
+        </div>
+
+        {/* Sub-tabel 1: Matriks 12 Bulan Readmisi */}
+        <div className="overflow-x-auto rounded-xl border border-[#DCE8E0] dark:border-[#243B31]">
+          <table className="w-full text-xs border-collapse">
+            <thead>
+              <tr className="bg-[#064E3B] text-white">
+                <th className="text-left px-3 py-2.5 min-w-[175px]">Kategori Readmisi</th>
+                {monthShortLabels.map((m, idx) => {
+                  const active = readmMonthFilter === idx;
+                  return (
+                    <th key={m} className="p-0 font-mono">
+                      <button
+                        type="button"
+                        onClick={() => setReadmMonthFilter((prev) => (prev === idx ? 'ALL' : idx))}
+                        title={`Filter detail bulan ${MONTH_OPTIONS[idx]?.label || m}`}
+                        className={`w-full px-2 py-2.5 text-right font-bold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-amber-500 text-slate-950'
+                            : 'hover:bg-white/15 text-white'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    </th>
+                  );
+                })}
+                <th className="p-0 font-mono bg-[#053D2E]">
+                  <button
+                    type="button"
+                    onClick={() => setReadmMonthFilter('ALL')}
+                    title="Tampilkan seluruh bulan"
+                    className={`w-full px-3 py-2.5 text-right font-extrabold transition-colors cursor-pointer ${
+                      readmMonthFilter === 'ALL' ? 'text-emerald-200 underline underline-offset-4' : 'hover:bg-white/15 text-white'
+                    }`}
+                  >
+                    TOTAL
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E4EFE8] dark:divide-[#1F352A] font-mono tabular-nums">
+              {[
+                { label: 'ICU (<72 Jam)', counts: rec.icuCounts, total: rec.totalIcu, isTotal: false },
+                { label: 'PICU (<48 Jam)', counts: rec.picuCounts, total: rec.totalPicu, isTotal: false },
+                { label: 'TOTAL READMISI', counts: rec.totalCounts, total: rec.grandTotal, isTotal: true },
+              ].map((row) => (
+                <tr
+                  key={row.label}
+                  className={
+                    row.isTotal
+                      ? 'bg-[#EEF5F0] dark:bg-[#162920] font-bold'
+                      : 'hover:bg-[#F6FAF7] dark:hover:bg-[#162920]/60'
+                  }
+                >
+                  <td
+                    className={`px-3 py-2 font-sans ${
+                      row.isTotal
+                        ? 'font-extrabold text-[#064E3B] dark:text-emerald-300'
+                        : 'font-semibold text-[#0F1E17] dark:text-white'
+                    }`}
+                  >
+                    {row.label}
+                  </td>
+                  {row.counts.map((v, idx) => {
+                    const active = readmMonthFilter === idx;
+                    return (
+                      <td
+                        key={idx}
+                        onClick={() => setReadmMonthFilter((prev) => (prev === idx ? 'ALL' : idx))}
+                        className={`px-2 py-2 text-right cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-amber-100/90 dark:bg-amber-900/45 text-amber-950 dark:text-amber-100 font-extrabold'
+                            : v > 0
+                              ? row.isTotal
+                                ? 'text-amber-800 dark:text-amber-300 font-extrabold'
+                                : 'text-[#0F1E17] dark:text-white font-bold'
+                              : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                      >
+                        {v}
+                      </td>
+                    );
+                  })}
+                  <td
+                    onClick={() => setReadmMonthFilter('ALL')}
+                    className={`px-3 py-2 text-right cursor-pointer font-extrabold ${
+                      row.isTotal
+                        ? 'bg-[#E3F2E8] dark:bg-[#1B3529] text-[#064E3B] dark:text-emerald-300'
+                        : 'bg-[#F2F8F4] dark:bg-[#14251D] text-[#064E3B] dark:text-emerald-300'
+                    }`}
+                  >
+                    {row.total}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Active filter bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <p className="font-semibold text-[#0F1E17] dark:text-emerald-100">
+            Detail Kasus Readmisi:{' '}
+            <span className="font-bold text-[#064E3B] dark:text-emerald-300">
+              {readmMonthFilter === 'ALL'
+                ? `Semua Bulan (${rec.year})`
+                : `${MONTH_OPTIONS[readmMonthFilter]?.label || ''} ${rec.year}`}
+            </span>{' '}
+            <span className="font-mono text-slate-500 dark:text-emerald-200/70">
+              ({filteredDetails.length} kasus)
+            </span>
+          </p>
+          {readmMonthFilter !== 'ALL' && (
+            <button
+              type="button"
+              onClick={() => setReadmMonthFilter('ALL')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EEF5F0] dark:bg-[#162920] text-[#064E3B] dark:text-emerald-300 font-bold text-[11px] hover:bg-[#DCECE2] dark:hover:bg-[#1E372B] cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" /> Tampilkan Semua Bulan
+            </button>
+          )}
+        </div>
+
+        {/* Sub-tabel 2: Tabel Detail Kasus Readmisi (11 Kolom) */}
+        <div className="overflow-x-auto rounded-xl border border-[#DCE8E0] dark:border-[#243B31]">
+          <table className="w-full text-left text-xs border-collapse min-w-[1040px]">
+            <thead>
+              <tr className="bg-[#EEF5F0] dark:bg-[#162920] text-[#064E3B] dark:text-emerald-300 text-[11px] uppercase">
+                <th className="px-3 py-2.5 text-center w-10">No</th>
+                <th className="px-3 py-2.5">Bulan</th>
+                <th className="px-3 py-2.5">Unit</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">Tanggal Masuk</th>
+                <th className="px-3 py-2.5">Nama Pasien</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">No. RM</th>
+                <th className="px-3 py-2.5 min-w-[190px]">Alasan Masuk Kembali</th>
+                <th className="px-3 py-2.5 whitespace-nowrap">Kode ICD</th>
+                <th className="px-3 py-2.5 min-w-[160px]">Diagnosa</th>
+                <th className="px-3 py-2.5">DPJP Sekarang</th>
+                <th className="px-3 py-2.5">DPJP Sebelumnya</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E4EFE8] dark:divide-[#1F352A]">
+              {filteredDetails.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={11}
+                    className="px-4 py-8 text-center text-slate-500 dark:text-emerald-200/70"
+                  >
+                    Tidak ada kasus readmisi ICU/PICU tercatat untuk filter bulan terpilih.
+                  </td>
+                </tr>
+              ) : (
+                filteredDetails.map((item, idx) => (
+                  <tr
+                    key={item.idEpisode}
+                    className="hover:bg-[#F6FAF7] dark:hover:bg-[#162920]/60 align-top"
+                  >
+                    <td className="px-3 py-2.5 text-center font-mono text-slate-500 dark:text-emerald-200/70">
+                      {idx + 1}
+                    </td>
+                    <td className="px-3 py-2.5 font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">
+                      {item.bulanLabel}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded-md font-mono text-[10px] font-bold ${
+                          item.kodeUnit === 'ICU'
+                            ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
+                            : 'bg-sky-100 text-sky-900 dark:bg-sky-950/60 dark:text-sky-200'
+                        }`}
+                      >
+                        {item.unit}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2.5 font-mono whitespace-nowrap text-[#0F1E17] dark:text-white">
+                      <div>{formatDmy(item.tglMasuk)}</div>
+                      <div className="text-[10px] text-slate-500 dark:text-emerald-200/65">
+                        {item.jamMasuk || '00:00'} WIB
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 font-bold text-[#0F1E17] dark:text-white">
+                      {item.namaPasien}
+                    </td>
+                    <td className="px-3 py-2.5 font-mono text-[#064E3B] dark:text-emerald-300 whitespace-nowrap">
+                      {item.noRm}
+                    </td>
+                    <td className="px-3 py-2.5 text-[#0F1E17] dark:text-emerald-100">
+                      <div className="leading-snug">{item.alasanMasukKembali || '-'}</div>
+                      {item.jamSelisih !== null && item.jamSelisih !== undefined && (
+                        <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200 font-mono text-[10px] font-bold">
+                          Selisih {item.jamSelisih} jam
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 font-mono font-bold text-[#064E3B] dark:text-emerald-300 whitespace-nowrap">
+                      {item.kodeIcd10 || '-'}
+                    </td>
+                    <td className="px-3 py-2.5 text-[#0F1E17] dark:text-emerald-100 leading-snug">
+                      {item.diagnosis || '-'}
+                    </td>
+                    <td className="px-3 py-2.5 text-[#0F1E17] dark:text-white">
+                      {item.dpjpUtama || '-'}
+                    </td>
+                    <td className="px-3 py-2.5 text-slate-600 dark:text-emerald-200/80">
+                      {item.dpjpSebelumnya || '-'}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
 
   const renderAnnualImuSection = () => (
     <div className="p-5 rounded-2xl bg-white dark:bg-[#11221B] border border-[#D8E6DD] dark:border-[#1F352A] space-y-4">
@@ -1395,21 +1722,39 @@ export function IpiAnalyticsPanel({
 
             {/* Always-Visible Readmission Status Banner */}
             {analytics.readmissionCases.length > 0 ? (
-              <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60">
-                <div className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-200 mb-2">
-                  <AlertTriangle className="w-4 h-4" /> Kasus Readmission Terdeteksi ({analytics.readmissionCases.length} Kasus · ICU &lt;72 Jam / PICU &lt;48 Jam)
+              <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-900 dark:text-amber-200">
+                    <AlertTriangle className="w-4 h-4 shrink-0" /> Kasus Readmission Terdeteksi ({analytics.readmissionCases.length} Kasus · ICU &lt;72 Jam / PICU &lt;48 Jam)
+                  </div>
+                  <button
+                    type="button"
+                    onClick={scrollToReadmissionRecap}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                  >
+                    Lihat Rekapan Readmisi <ArrowDown className="w-3 h-3" />
+                  </button>
                 </div>
-                <div className="space-y-1 text-xs text-amber-900/90 dark:text-amber-200/90">
+                <div className="space-y-1.5 text-xs text-amber-900/90 dark:text-amber-200/90">
                   {analytics.readmissionCases.map((c) => (
                     <div
                       key={c.idEpisode}
-                      className="flex flex-wrap items-center justify-between gap-2 py-1 border-b border-amber-200/60 dark:border-amber-800/40 last:border-0"
+                      className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 py-1.5 border-b border-amber-200/60 dark:border-amber-800/40 last:border-0"
                     >
-                      <span className="font-mono font-semibold">
-                        [{c.unit}] {c.noRm} · {c.nama}
-                      </span>
-                      <span className="font-mono">
-                        Masuk {formatDmy(c.tglMasuk)} · Selisih {c.jamSelisih ?? '-'} jam · {c.diagnosis}
+                      <div>
+                        <span className="font-mono font-semibold">
+                          [{c.unit}] {c.noRm} · {c.nama}
+                        </span>
+                        {c.alasanMasukKembali && (
+                          <p className="text-[11px] text-amber-800 dark:text-amber-300/90">
+                            Alasan: {c.alasanMasukKembali}
+                            {c.dpjpSebelumnya ? ` · DPJP Sblm: ${c.dpjpSebelumnya}` : ''}
+                          </p>
+                        )}
+                      </div>
+                      <span className="font-mono text-[11px] shrink-0">
+                        Masuk {formatDmy(c.tglMasuk)} · Selisih {c.jamSelisih ?? '-'} jam · {c.kodeIcd10 ? `${c.kodeIcd10} ` : ''}
+                        {c.diagnosis}
                       </span>
                     </div>
                   ))}
@@ -1418,15 +1763,27 @@ export function IpiAnalyticsPanel({
             ) : (
               <div className="p-3.5 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-bold text-[#064E3B] dark:text-emerald-300">
-                  <CheckCircle2 className="w-4 h-4 text-[#15803D] dark:text-emerald-400" />
+                  <CheckCircle2 className="w-4 h-4 text-[#15803D] dark:text-emerald-400 shrink-0" />
                   Monitoring Readmission Otomatis (ICU &lt;72 Jam &amp; PICU &lt;48 Jam): 0 Kasus Terdeteksi · Terkendali
                 </div>
-                <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300/80">
-                  Periode {analytics.meta.periodeLabel}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-mono text-emerald-700 dark:text-emerald-300/80">
+                    Periode {analytics.meta.periodeLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={scrollToReadmissionRecap}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#064E3B] hover:bg-[#053D2E] text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Lihat Rekapan Readmisi <ArrowDown className="w-3 h-3" />
+                  </button>
+                </div>
               </div>
             )}
           </div>
+
+          {/* Kartu Rekapan Readmisi 12 Bulan & Tabel Detail 11 Kolom */}
+          {renderReadmissionRecapCard()}
 
           {/* Unit Comparison Table */}
           <div className="p-5 rounded-2xl bg-white dark:bg-[#11221B] border border-[#D8E6DD] dark:border-[#1F352A]">
@@ -1474,17 +1831,17 @@ export function IpiAnalyticsPanel({
           </div>
         </>
       ) : (
-        /* REKAP 12 BULAN (JAN-DES · 14 TAB + BBL/APGAR + 10 IMU PMKP) MODE */
+        /* REKAP 12 BULAN (JAN-DES · 15 TAB + READMISI + BBL/APGAR + 10 IMU PMKP) MODE */
         <div className="space-y-5">
-          {/* 14-Tab Rekap 12 Bulan */}
+          {/* 15-Tab Rekap 12 Bulan */}
           <div className="p-5 rounded-2xl bg-white dark:bg-[#11221B] border border-[#D8E6DD] dark:border-[#1F352A] space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h3 className="font-bold text-base text-[#0F1E17] dark:text-white">
-                  Rekapitulasi 12 Bulan ({analytics.annualBreakdown.year}) — 14 Dimensi Klinis, Keselamatan &amp; Neonatal
+                  Rekapitulasi 12 Bulan ({analytics.annualBreakdown.year}) — 15 Dimensi Klinis, Keselamatan, Neonatal &amp; Readmisi
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-emerald-200/70">
-                  Pilih dimensi rekap di bawah atau ekspor seluruh 14 tab, mutu pelayanan, dan 10 IMU ke Excel (.xlsx)
+                  Pilih dimensi rekap di bawah atau ekspor seluruh 15 tab, detail readmisi, mutu pelayanan, dan 10 IMU ke Excel (.xlsx)
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -1500,7 +1857,7 @@ export function IpiAnalyticsPanel({
                   onClick={handleExportRekapExcel}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-[#064E3B] hover:bg-[#065F46] text-white cursor-pointer"
                 >
-                  <FileSpreadsheet className="w-3.5 h-3.5" /> Excel 14 Tab (.xlsx)
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> Excel 15 Tab (.xlsx)
                 </button>
               </div>
             </div>
@@ -1583,6 +1940,9 @@ export function IpiAnalyticsPanel({
               );
             })()}
           </div>
+
+          {/* Kartu Rekapan Readmisi 12 Bulan & Tabel Detail 11 Kolom */}
+          {renderReadmissionRecapCard()}
 
           {/* Tabel Rekapan Khusus Keterangan Bayi (BBL) & APGAR Skor Menit 1 / Menit 5 (Jan-Des) */}
           {neonatalAnalytics && (

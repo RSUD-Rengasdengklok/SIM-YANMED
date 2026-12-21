@@ -12,6 +12,7 @@ import type {
   IpiPeriodType,
   IpiPublicTvPayload,
   IpiReadmissionCheck,
+  IpiReadmissionDetailItem,
   IpiRefItem,
   IpiScopeCode,
   IpiShiftCensus,
@@ -125,15 +126,17 @@ export const IPI_DEFAULT_BEDS: IpiBed[] = [
 ];
 
 export const IPI_DEFAULT_REFERENCES: IpiRefItem[] = [
-  // DPJP
-  { id: 'REF-DPJP-01', kategori: 'DPJP', kode: 'DPJP-01', nilai: 'dr. M. Husain, Sp.An', subInfo: 'Anestesi & Intensivis' },
-  { id: 'REF-DPJP-02', kategori: 'DPJP', kode: 'DPJP-02', nilai: 'dr. Nia Kaniasari Definingsih, Sp.A', subInfo: 'Anak / PICU-NICU' },
+  // DPJP (diselaraskan dengan Master Dokter Terpusat RSUD Rengasdengklok)
+  { id: 'REF-DPJP-01', kategori: 'DPJP', kode: 'DPJP-01', nilai: 'dr. Muhammad Husain, Sp.An', subInfo: 'Anestesi & Intensivis' },
+  { id: 'REF-DPJP-02', kategori: 'DPJP', kode: 'DPJP-02', nilai: 'dr. Fuad Nashrullhaq Mulyana, Sp.An-TI', subInfo: 'Anestesi & Terapi Intensif' },
   { id: 'REF-DPJP-03', kategori: 'DPJP', kode: 'DPJP-03', nilai: 'dr. Erick Kristianto Adityatama, Sp.A', subInfo: 'Anak / PICU-NICU' },
   { id: 'REF-DPJP-04', kategori: 'DPJP', kode: 'DPJP-04', nilai: 'dr. Ryan Tresna Putra, Sp.PD', subInfo: 'Penyakit Dalam' },
-  { id: 'REF-DPJP-05', kategori: 'DPJP', kode: 'DPJP-05', nilai: 'dr. Ditto Rudifar Pribadi, Sp.B', subInfo: 'Bedah' },
-  { id: 'REF-DPJP-06', kategori: 'DPJP', kode: 'DPJP-06', nilai: 'dr. Yandi Jayaprana, Sp.OG', subInfo: 'Kebidanan & Kandungan' },
-  { id: 'REF-DPJP-07', kategori: 'DPJP', kode: 'DPJP-07', nilai: 'dr. Jeffri Syahputra, Sp.OG', subInfo: 'Kebidanan & Kandungan' },
-  { id: 'REF-DPJP-08', kategori: 'DPJP', kode: 'DPJP-08', nilai: 'dr. Pasca Alfajra, Sp.OG', subInfo: 'Kebidanan & Kandungan' },
+  { id: 'REF-DPJP-05', kategori: 'DPJP', kode: 'DPJP-05', nilai: 'dr. Rury Maharani Adna, Sp.PD', subInfo: 'Penyakit Dalam' },
+  { id: 'REF-DPJP-06', kategori: 'DPJP', kode: 'DPJP-06', nilai: 'dr. Ditto Ruldifar Pribadi, Sp.B', subInfo: 'Bedah' },
+  { id: 'REF-DPJP-07', kategori: 'DPJP', kode: 'DPJP-07', nilai: 'dr. Yandi Jayaprana, Sp.OG', subInfo: 'Kebidanan & Kandungan' },
+  { id: 'REF-DPJP-08', kategori: 'DPJP', kode: 'DPJP-08', nilai: 'dr. Jeffri Syahputra, Sp.OG', subInfo: 'Kebidanan & Kandungan' },
+  { id: 'REF-DPJP-09', kategori: 'DPJP', kode: 'DPJP-09', nilai: 'dr. Pasca Alfajra, Sp.OG', subInfo: 'Kebidanan & Kandungan' },
+  { id: 'REF-DPJP-10', kategori: 'DPJP', kode: 'DPJP-10', nilai: 'dr. Fitriani Tri Rahayu, Sp.N', subInfo: 'Saraf' },
   // Alat Kritis
   { id: 'REF-ALAT-01', kategori: 'ALAT_KRITIS', kode: 'VENTILATOR', nilai: '8', subInfo: 'Ventilator Mekanik' },
   { id: 'REF-ALAT-02', kategori: 'ALAT_KRITIS', kode: 'INCUBATOR', nilai: '7', subInfo: 'Baby Incubator' },
@@ -221,11 +224,11 @@ export const IPI_MENU_GUIDES: Record<string, { title: string; steps: string[] }>
     ],
   },
   rekap: {
-    title: 'Panduan Rekapitulasi 12 Bulan (Jan-Des)',
+    title: 'Panduan Rekapitulasi 12 Bulan (15 Tab Jan-Des)',
     steps: [
-      'Pilih tahun laporan dan tab dimensi (SIF, Unit, Gender, Jaminan, Asal Masuk, atau Cara Keluar) untuk membandingkan tren Januari-Desember.',
-      'Tabel Mutu Pelayanan Tahunan menampilkan rekap BOR, ALOS, TOI, BTO, NDR, dan GDR bulanan secara otomatis.',
-      'Gunakan tombol Export CSV atau Export Excel (.xlsx) untuk pelaporan ke Bidang Yanmed / Rekam Medis.',
+      'Pilih tahun laporan dan salah satu dari 15 tab dimensi (termasuk Keselamatan, Neonatal, dan Readmisi ICU/PICU) untuk membandingkan tren Januari-Desember.',
+      'Klik angka bulan pada Kartu Rekapan Readmisi 12 Bulan untuk memfilter tabel detail 11 kolom kasus readmisi secara instan.',
+      'Gunakan tombol Export CSV atau Export Excel (.xlsx) 15 Tab + Detail Readmisi + 10 IMU untuk pelaporan Bidang Yanmed / Rekam Medis.',
     ],
   },
   sensus: {
@@ -256,7 +259,7 @@ export const IPI_MENU_GUIDES: Record<string, { title: string; steps: string[] }>
     steps: [
       'Aktifkan saklar 5 Bed HCU Lantai 4 kapan saja saat ekspansi layanan; HCU otomatis masuk Bed Board, Layar TV, dan pembagi BOR.',
       'Sistem melindungi data pasien: HCU tidak dapat dinonaktifkan apabila masih ada bed HCU berstatus OCCUPIED.',
-      'Kelola daftar Bed, DPJP, Alat Kritis (total unit), Jaminan, Asal Masuk, Cara Keluar, dan ICD-10 Kritis/Neonatal.',
+      'Daftar DPJP tersinkron otomatis dari Master Data Dokter RSUD; kelola Bed, Alat Kritis, Jaminan, Asal Masuk, Cara Keluar, dan ICD-10 di sini.',
     ],
   },
 };
@@ -415,6 +418,8 @@ export function normalizeIpiEpisode(ep: Partial<IpiEpisode> & Pick<IpiEpisode, '
     statusInfeksius: ep.statusInfeksius || 'Non Infeksius',
     surveilansPpi,
     kejadianVapHais,
+    alasanMasukKembali: ep.alasanMasukKembali || '',
+    dpjpSebelumnya: ep.dpjpSebelumnya || '',
   };
 }
 
@@ -498,6 +503,7 @@ export function detectIpiReadmission(
       idEpisodeSebelumnya: found.idEpisode,
       tglKeluarSebelumnya: found.tglKeluar,
       diagnosisSebelumnya: `${found.kodeIcd10 ? `${found.kodeIcd10} - ` : ''}${found.diagnosisKeluar || found.diagnosisMasuk || '-'}`,
+      dpjpSebelumnya: found.dpjpUtama || '',
     };
   }
   return { isReadmission: false, thresholdHours, jamSelisih: null };
@@ -964,7 +970,11 @@ export function computeIpiAnalytics(params: {
         nama: c.namaPasien,
         tglMasuk: c.tglMasuk,
         jamSelisih: c.jamSejakKeluarSebelumnya,
-        diagnosis: c.diagnosisMasuk,
+        kodeIcd10: c.kodeIcd10 || '',
+        diagnosis: c.diagnosisMasuk || c.diagnosisKeluar || '-',
+        dpjpUtama: c.dpjpUtama || '-',
+        dpjpSebelumnya: c.dpjpSebelumnya || '',
+        alasanMasukKembali: c.alasanMasukKembali || '',
       });
     });
     const icuJatuh = icuTrx.filter((r) => r.kejadianJatuhCacat);
@@ -1000,7 +1010,11 @@ export function computeIpiAnalytics(params: {
         nama: c.namaPasien,
         tglMasuk: c.tglMasuk,
         jamSelisih: c.jamSejakKeluarSebelumnya,
-        diagnosis: c.diagnosisMasuk,
+        kodeIcd10: c.kodeIcd10 || '',
+        diagnosis: c.diagnosisMasuk || c.diagnosisKeluar || '-',
+        dpjpUtama: c.dpjpUtama || '-',
+        dpjpSebelumnya: c.dpjpSebelumnya || '',
+        alasanMasukKembali: c.alasanMasukKembali || '',
       });
     });
     imuList.push(buildImuItem('PICU_STABIL', 'PICU', 'Pasien PICU Pindah ke Ranap dalam Keadaan Stabil', picuStabil.length, picuPindahRanap.length, '>=', 85, '>= 85%'));
@@ -1538,6 +1552,55 @@ export function computeIpiAnalytics(params: {
     )
   );
 
+  const readmMonthLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
+  const readmIcuCounts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const readmPicuCounts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const readmDetails: IpiReadmissionDetailItem[] = [];
+
+  yearScopeTrx.forEach((r) => {
+    const isIcuR = r.kodeUnit === 'ICU' && Boolean(r.isReadmissionIcu72j);
+    const isPicuR = r.kodeUnit === 'PICU' && Boolean(r.isReadmissionPicu48j);
+    if (!isIcuR && !isPicuR) return;
+    const mi = Number(r.periodeBulan) - 1;
+    if (mi < 0 || mi > 11) return;
+    if (isIcuR) readmIcuCounts[mi]++;
+    if (isPicuR) readmPicuCounts[mi]++;
+    readmDetails.push({
+      idEpisode: r.idEpisode,
+      monthIndex: mi,
+      bulanLabel: mNamesFull[mi] ? mNamesFull[mi][0] + mNamesFull[mi].slice(1).toLowerCase() : readmMonthLabels[mi],
+      unit: isIcuR ? 'ICU (<72j)' : 'PICU (<48j)',
+      kodeUnit: isIcuR ? 'ICU' : 'PICU',
+      tglMasuk: r.tglMasuk,
+      jamMasuk: r.jamMasuk || '',
+      namaPasien: r.namaPasien,
+      noRm: r.noRm,
+      alasanMasukKembali: r.alasanMasukKembali || '',
+      jamSelisih: r.jamSejakKeluarSebelumnya,
+      kodeIcd10: r.kodeIcd10 || '',
+      diagnosis: r.diagnosisMasuk || r.diagnosisKeluar || '-',
+      dpjpUtama: r.dpjpUtama || '-',
+      dpjpSebelumnya: r.dpjpSebelumnya || '',
+    });
+  });
+
+  readmDetails.sort((a, b) => {
+    const cmpDate = b.tglMasuk.localeCompare(a.tglMasuk);
+    if (cmpDate !== 0) return cmpDate;
+    return b.jamMasuk.localeCompare(a.jamMasuk);
+  });
+
+  const readmTotalCounts = readmIcuCounts.map((c, idx) => c + readmPicuCounts[idx]);
+  const readmTotalIcu = readmIcuCounts.reduce((a, b) => a + b, 0);
+  const readmTotalPicu = readmPicuCounts.reduce((a, b) => a + b, 0);
+  const readmissionSeries12: IpiAnnualSeriesMatrix = {
+    keys: ['ICU (<72 Jam)', 'PICU (<48 Jam)'],
+    counts: {
+      'ICU (<72 Jam)': [...readmIcuCounts],
+      'PICU (<48 Jam)': [...readmPicuCounts],
+    },
+  };
+
   return {
     meta: {
       cakupan,
@@ -1558,6 +1621,17 @@ export function computeIpiAnalytics(params: {
     imuList,
     annualImuReports,
     readmissionCases,
+    readmissionAnnual: {
+      year: period.tahun,
+      months: readmMonthLabels,
+      icuCounts: readmIcuCounts,
+      picuCounts: readmPicuCounts,
+      totalCounts: readmTotalCounts,
+      totalIcu: readmTotalIcu,
+      totalPicu: readmTotalPicu,
+      grandTotal: readmTotalIcu + readmTotalPicu,
+      details: readmDetails,
+    },
     skpSummary,
     trends: { labels: trendLabels, masuk: trendMasuk, ventDays: trendVent },
     distributions: {
@@ -1602,6 +1676,7 @@ export function computeIpiAnalytics(params: {
         bbl: bblSeries12,
         apgar1: apgar1Series12,
         apgar5: apgar5Series12,
+        readmission: readmissionSeries12,
       },
       mutuPelayanan: annualMutuPelayanan,
     },
