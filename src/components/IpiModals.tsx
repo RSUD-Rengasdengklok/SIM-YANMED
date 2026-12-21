@@ -8,6 +8,7 @@ import {
   LogOut,
   Pencil,
   ShieldAlert,
+  ShieldCheck,
   Stethoscope,
   Wind,
   X,
@@ -24,7 +25,16 @@ import {
   calcIpiKategoriBbl,
   calcIpiUsia,
   IPI_ALAT_BANTU_OPTIONS,
+  IPI_BBL_KEYS,
+  IPI_IDENTIFIKASI_OPTIONS,
+  IPI_JENIS_INSIDEN_OPTIONS,
+  IPI_RISIKO_JATUH_OPTIONS,
+  IPI_SASARAN_KESELAMATAN_OPTIONS,
+  IPI_STATUS_INFEKSIUS_OPTIONS,
+  IPI_SURVEILANS_PPI_OPTIONS,
   IPI_UNIT_LABELS,
+  IPI_UPAYA_CEGAH_JATUH_OPTIONS,
+  parseIpiApgarScores,
 } from '../shared/ipi';
 import { detectActiveShift, formatDmy, normalizeIsoDate } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
@@ -94,16 +104,31 @@ export function IpiAdmissionModal({
   // ICU
   const [kriteriaPrioritasIcu, setKriteriaPrioritasIcu] = useState('Prioritas 1');
   const [skorApacheSofa, setSkorApacheSofa] = useState('');
-  // NICU / PERINA
+  // NICU / PERINA (14 parameter neonatal)
   const [beratLahirGram, setBeratLahirGram] = useState('');
+  const [keteranganBbl, setKeteranganBbl] = useState('');
+  const [kriteriaInklusiBblr, setKriteriaInklusiBblr] = useState('N/A');
+  const [statusPenangananBblr, setStatusPenangananBblr] = useState('N/A');
   const [usiaGestasiMinggu, setUsiaGestasiMinggu] = useState('37');
-  const [apgar15, setApgar15] = useState('7/9');
+  const [apgarMenit1, setApgarMenit1] = useState('8');
+  const [apgarMenit5, setApgarMenit5] = useState('9');
+  const [kriteriaAsfiksiaApgar, setKriteriaAsfiksiaApgar] = useState('Tidak');
+  const [terpasangAlatNapasAsf, setTerpasangAlatNapasAsf] = useState('N/A');
+  const [kriteriaInklusiAsfiksia, setKriteriaInklusiAsfiksia] = useState('N/A');
   const [tempatLahir, setTempatLahir] = useState('Dalam RSUD');
   const [eksklusiKongenitalFatal, setEksklusiKongenitalFatal] = useState(false);
   const [kasusAsfiksia, setKasusAsfiksia] = useState('Tidak');
   const [pelaksanaanImd1Jam, setPelaksanaanImd1Jam] = useState('Ya');
   const [pelaksanaanPmk, setPelaksanaanPmk] = useState('Eksklusi');
   const [edukasiAsiEksklusif, setEdukasiAsiEksklusif] = useState('Ya');
+  // Keselamatan Pasien (IKP, SKP, Risiko Jatuh) & Surveilans PPI (7 field)
+  const [risikoJatuh, setRisikoJatuh] = useState('Tinggi');
+  const [upayaCegahJatuh, setUpayaCegahJatuh] = useState('Patuh');
+  const [identifikasiPasien, setIdentifikasiPasien] = useState('Patuh');
+  const [jenisInsiden, setJenisInsiden] = useState('Tidak Cedera');
+  const [sasaranKeselamatan, setSasaranKeselamatan] = useState('Tidak Ada');
+  const [statusInfeksius, setStatusInfeksius] = useState('Non Infeksius');
+  const [surveilansPpi, setSurveilansPpi] = useState('Tidak Ada');
   const [catatanKlinis, setCatatanKlinis] = useState('');
 
   // Auto-readmission detector state
@@ -135,14 +160,28 @@ export function IpiAdmissionModal({
     setKriteriaPrioritasIcu('Prioritas 1');
     setSkorApacheSofa('');
     setBeratLahirGram('');
+    setKeteranganBbl('');
+    setKriteriaInklusiBblr('N/A');
+    setStatusPenangananBblr('N/A');
     setUsiaGestasiMinggu('37');
-    setApgar15('7/9');
+    setApgarMenit1('8');
+    setApgarMenit5('9');
+    setKriteriaAsfiksiaApgar('Tidak');
+    setTerpasangAlatNapasAsf('N/A');
+    setKriteriaInklusiAsfiksia('N/A');
     setTempatLahir('Dalam RSUD');
     setEksklusiKongenitalFatal(false);
     setKasusAsfiksia('Tidak');
     setPelaksanaanImd1Jam('Ya');
     setPelaksanaanPmk('Eksklusi');
     setEdukasiAsiEksklusif('Ya');
+    setRisikoJatuh('Tinggi');
+    setUpayaCegahJatuh('Patuh');
+    setIdentifikasiPasien('Patuh');
+    setJenisInsiden('Tidak Cedera');
+    setSasaranKeselamatan('Tidak Ada');
+    setStatusInfeksius('Non Infeksius');
+    setSurveilansPpi('Tidak Ada');
     setCatatanKlinis('');
     setReadmCheck(null);
     setKonfirmasiKasusSama(true);
@@ -157,11 +196,17 @@ export function IpiAdmissionModal({
     if (selectedBed.kodeUnit === 'NICU') {
       setPakaiInkubator(true);
       setAsalMasuk('PONEK / VK');
+      setRisikoJatuh('Tinggi');
+      setUpayaCegahJatuh('Patuh');
     } else if (selectedBed.kodeUnit === 'PERINA') {
       setPakaiInkubator(false);
       setAsalMasuk('PONEK / VK');
+      setRisikoJatuh('Sedang');
+      setUpayaCegahJatuh('N/A');
     } else {
       setPakaiInkubator(false);
+      setRisikoJatuh('Tinggi');
+      setUpayaCegahJatuh('Patuh');
     }
   }, [selectedBed]);
 
@@ -215,6 +260,43 @@ export function IpiAdmissionModal({
     if (found) setDiagnosisMasuk(found.nilai);
   };
 
+  const handleBeratLahirChange = (val: string) => {
+    setBeratLahirGram(val);
+    const num = Number(val);
+    if (!val || isNaN(num) || num <= 0) {
+      setKeteranganBbl('');
+      setKriteriaInklusiBblr('N/A');
+      setStatusPenangananBblr('N/A');
+      return;
+    }
+    const kat = calcIpiKategoriBbl(num);
+    setKeteranganBbl(kat);
+    if (num < 2500) {
+      setKriteriaInklusiBblr(eksklusiKongenitalFatal ? 'Eksklusi' : 'Inklusi');
+      if (kodeUnit === 'PERINA') setPelaksanaanPmk('Ya');
+    } else {
+      setKriteriaInklusiBblr('N/A');
+      setStatusPenangananBblr('N/A');
+      if (kodeUnit === 'PERINA') setPelaksanaanPmk('Eksklusi');
+    }
+  };
+
+  const handleApgar1Change = (val: string) => {
+    setApgarMenit1(val);
+    const num = val === '' ? null : Number(val);
+    if (num !== null && !isNaN(num) && num < 7) {
+      setKriteriaAsfiksiaApgar('Iya');
+      setKasusAsfiksia('Ya');
+      setKriteriaInklusiAsfiksia('Inklusi');
+      setTerpasangAlatNapasAsf(alatBantuNapas !== 'Tanpa Alat' ? 'Iya' : 'Tidak');
+    } else if (num !== null && !isNaN(num) && num >= 7) {
+      setKriteriaAsfiksiaApgar('Tidak');
+      setKasusAsfiksia('Tidak');
+      setKriteriaInklusiAsfiksia('N/A');
+      setTerpasangAlatNapasAsf('N/A');
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!idBed) {
@@ -227,6 +309,8 @@ export function IpiAdmissionModal({
     }
     setSaving(true);
     try {
+      const m1Num = isNeo && apgarMenit1 !== '' ? Number(apgarMenit1) : null;
+      const m5Num = isNeo && apgarMenit5 !== '' ? Number(apgarMenit5) : null;
       const res = await apiFetch<IpiBootstrapBundle & { message?: string }>('/api/ipi/episodes', {
         method: 'POST',
         body: JSON.stringify({
@@ -252,14 +336,30 @@ export function IpiAdmissionModal({
           skorApacheSofa,
           konfirmasiKasusSama,
           beratLahirGram: isNeo && beratLahirGram ? Number(beratLahirGram) : null,
+          keteranganBbl: isNeo ? keteranganBbl || bblBadge || 'N/A' : 'N/A',
+          kriteriaInklusiBblr: isNeo ? kriteriaInklusiBblr : 'N/A',
+          statusPenangananBblr: isNeo ? statusPenangananBblr : 'N/A',
           usiaGestasiMinggu,
-          apgar15,
+          apgarMenit1: m1Num,
+          apgarMenit5: m5Num,
+          apgar15: isNeo ? `${m1Num ?? '-'}/${m5Num ?? '-'}` : 'N/A',
+          kriteriaAsfiksiaApgar: isNeo ? kriteriaAsfiksiaApgar : 'N/A',
+          terpasangAlatNapasAsf: isNeo ? terpasangAlatNapasAsf : 'N/A',
+          kriteriaInklusiAsfiksia: isNeo ? kriteriaInklusiAsfiksia : 'N/A',
           tempatLahir,
           eksklusiKongenitalFatal,
           kasusAsfiksia,
           pelaksanaanImd1Jam,
           pelaksanaanPmk,
           edukasiAsiEksklusif,
+          risikoJatuh,
+          upayaCegahJatuh,
+          identifikasiPasien,
+          jenisInsiden,
+          sasaranKeselamatan,
+          statusInfeksius,
+          surveilansPpi,
+          kejadianVapHais: surveilansPpi === 'Ventilator Acquired Pneumonia',
           catatanKlinis,
         }),
       });
@@ -600,17 +700,18 @@ export function IpiAdmissionModal({
           )}
 
           {isNeo && (
-            <div className="p-4 rounded-xl bg-teal-50/60 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800/60 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-teal-800 dark:text-teal-300">
-                  <Baby className="w-4 h-4" /> Parameter Neonatal ({kodeUnit})
+            <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-[#12261E] border border-[#C6E2D1] dark:border-[#244537] space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#064E3B] dark:text-emerald-300">
+                  <Baby className="w-4 h-4" /> Parameter Neonatal Lengkap ({kodeUnit} · 14 Indikator)
                 </div>
                 {bblBadge && (
-                  <span className="px-2.5 py-0.5 rounded-md text-xs font-mono font-bold bg-teal-600 text-white">
+                  <span className="px-2.5 py-0.5 rounded-md text-xs font-mono font-bold bg-[#064E3B] text-white">
                     {bblBadge}
                   </span>
                 )}
               </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
@@ -619,12 +720,27 @@ export function IpiAdmissionModal({
                   <input
                     type="number"
                     min={300}
-                    max={6000}
+                    max={6500}
                     value={beratLahirGram}
-                    onChange={(e) => setBeratLahirGram(e.target.value)}
+                    onChange={(e) => handleBeratLahirChange(e.target.value)}
                     placeholder="Contoh: 1850"
                     className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
                   />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                    Keterangan BBL
+                  </label>
+                  <select
+                    value={keteranganBbl || bblBadge || ''}
+                    onChange={(e) => setKeteranganBbl(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                  >
+                    <option value="">-- Otomatis dari Gram --</option>
+                    {IPI_BBL_KEYS.map((k) => (
+                      <option key={k} value={k}>{k}</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
@@ -635,18 +751,6 @@ export function IpiAdmissionModal({
                     value={usiaGestasiMinggu}
                     onChange={(e) => setUsiaGestasiMinggu(e.target.value)}
                     placeholder="34"
-                    className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
-                    APGAR (1&apos;/5&apos;)
-                  </label>
-                  <input
-                    type="text"
-                    value={apgar15}
-                    onChange={(e) => setApgar15(e.target.value)}
-                    placeholder="6/8"
                     className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
                   />
                 </div>
@@ -665,35 +769,124 @@ export function IpiAdmissionModal({
                 </div>
               </div>
 
-              {kodeUnit === 'NICU' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 items-center">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
-                      Kasus Asfiksia Neonatorum (IMU NICU)
-                    </label>
-                    <select
-                      value={kasusAsfiksia}
-                      onChange={(e) => setKasusAsfiksia(e.target.value)}
-                      className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
-                    >
-                      <option value="Tidak">Tidak</option>
-                      <option value="Ya">Ya (Masuk Pemantauan Asfiksia)</option>
-                    </select>
-                  </div>
-                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 pt-4 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={eksklusiKongenitalFatal}
-                      onChange={(e) => setEksklusiKongenitalFatal(e.target.checked)}
-                      className="rounded text-[#15803D]"
-                    />
-                    Eksklusi Kelainan Kongenital Mayor / Fatal (BBLR)
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                    APGAR Menit 1 (0–10)
                   </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    value={apgarMenit1}
+                    onChange={(e) => handleApgar1Change(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                  />
                 </div>
-              )}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                    APGAR Menit 5 (0–10)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    value={apgarMenit5}
+                    onChange={(e) => setApgarMenit5(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                    Kriteria Asfiksia (APGAR &lt;7)
+                  </label>
+                  <select
+                    value={kriteriaAsfiksiaApgar}
+                    onChange={(e) => {
+                      setKriteriaAsfiksiaApgar(e.target.value);
+                      setKasusAsfiksia(e.target.value === 'Iya' ? 'Ya' : 'Tidak');
+                    }}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                  >
+                    <option value="Tidak">Tidak</option>
+                    <option value="Iya">Iya (Asfiksia)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                    Terpasang Alat Napas Asf.
+                  </label>
+                  <select
+                    value={terpasangAlatNapasAsf}
+                    onChange={(e) => setTerpasangAlatNapasAsf(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                  >
+                    <option value="N/A">N/A</option>
+                    <option value="Iya">Iya</option>
+                    <option value="Tidak">Tidak</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-center">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                    Kriteria Inklusi BBLR
+                  </label>
+                  <select
+                    value={kriteriaInklusiBblr}
+                    onChange={(e) => setKriteriaInklusiBblr(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                  >
+                    <option value="N/A">N/A</option>
+                    <option value="Inklusi">Inklusi</option>
+                    <option value="Eksklusi">Eksklusi</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                    Penanganan BBLR
+                  </label>
+                  <select
+                    value={statusPenangananBblr}
+                    onChange={(e) => setStatusPenangananBblr(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                  >
+                    <option value="N/A">Belum Ditentukan</option>
+                    <option value="Berhasil">Berhasil</option>
+                    <option value="Tidak Berhasil">Tidak Berhasil</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                    Kriteria Inklusi Asfiksia
+                  </label>
+                  <select
+                    value={kriteriaInklusiAsfiksia}
+                    onChange={(e) => setKriteriaInklusiAsfiksia(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                  >
+                    <option value="N/A">N/A</option>
+                    <option value="Inklusi">Inklusi</option>
+                    <option value="Eksklusi">Eksklusi</option>
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 pt-4 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={eksklusiKongenitalFatal}
+                    onChange={(e) => {
+                      setEksklusiKongenitalFatal(e.target.checked);
+                      if (e.target.checked) setKriteriaInklusiBblr('Eksklusi');
+                    }}
+                    className="rounded text-[#15803D]"
+                  />
+                  Eksklusi Kongenital Fatal
+                </label>
+              </div>
 
               {kodeUnit === 'PERINA' && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 border-t border-[#C6E2D1] dark:border-[#244537]">
                   <div>
                     <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
                       Pelaksanaan IMD 1 Jam
@@ -740,6 +933,113 @@ export function IpiAdmissionModal({
             </div>
           )}
 
+          {/* Pemantauan Keselamatan Pasien (IKP, SKP, Risiko Jatuh) & Surveilans PPI */}
+          <div className="p-4 rounded-xl bg-[#F3F8F5] dark:bg-[#13261E] border border-[#D4E6DB] dark:border-[#233F32] space-y-3">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#064E3B] dark:text-emerald-300">
+              <ShieldCheck className="w-4 h-4" /> Keselamatan Pasien (IKP, SKP, Risiko Jatuh) & Surveilans PPI
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                  Risiko Jatuh
+                </label>
+                <select
+                  value={risikoJatuh}
+                  onChange={(e) => {
+                    setRisikoJatuh(e.target.value);
+                    setUpayaCegahJatuh(e.target.value === 'Tinggi' ? 'Patuh' : 'N/A');
+                  }}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                >
+                  {IPI_RISIKO_JATUH_OPTIONS.map((o) => (
+                    <option key={o} value={o}>{o}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                  Upaya Cegah Jatuh (IMU SKP)
+                </label>
+                <select
+                  value={upayaCegahJatuh}
+                  onChange={(e) => setUpayaCegahJatuh(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                >
+                  {IPI_UPAYA_CEGAH_JATUH_OPTIONS.map((o) => (
+                    <option key={o} value={o}>{o}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                  Identifikasi Pasien (SKP 1)
+                </label>
+                <select
+                  value={identifikasiPasien}
+                  onChange={(e) => setIdentifikasiPasien(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                >
+                  {IPI_IDENTIFIKASI_OPTIONS.map((o) => (
+                    <option key={o} value={o}>{o}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                  Jenis Insiden (IKP)
+                </label>
+                <select
+                  value={jenisInsiden}
+                  onChange={(e) => setJenisInsiden(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                >
+                  {IPI_JENIS_INSIDEN_OPTIONS.map((o) => (
+                    <option key={o} value={o}>{o}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                  Sasaran Keselamatan (SKP)
+                </label>
+                <select
+                  value={sasaranKeselamatan}
+                  onChange={(e) => setSasaranKeselamatan(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                >
+                  {IPI_SASARAN_KESELAMATAN_OPTIONS.map((o) => (
+                    <option key={o} value={o}>{o}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
+                  Status Pasien / Surveilans PPI
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <select
+                    value={statusInfeksius}
+                    onChange={(e) => setStatusInfeksius(e.target.value)}
+                    className="w-full px-2 py-2 text-xs bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                  >
+                    {IPI_STATUS_INFEKSIUS_OPTIONS.map((o) => (
+                      <option key={o} value={o}>{o}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={surveilansPpi}
+                    onChange={(e) => setSurveilansPpi(e.target.value)}
+                    className="w-full px-2 py-2 text-xs bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                  >
+                    {IPI_SURVEILANS_PPI_OPTIONS.map((o) => (
+                      <option key={o} value={o}>{o}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div>
             <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
               Catatan Klinis Awal
@@ -776,7 +1076,7 @@ export function IpiAdmissionModal({
 }
 
 /* ============================================================================
- * 2. MODAL EDIT PERAWATAN & MUTU KLINIS
+ * 2. MODAL EDIT LENGKAP EPISODE PASIEN (AKTIF & RIWAYAT KELUAR)
  * ============================================================================ */
 interface IpiEditEpisodeModalProps {
   episode: IpiEpisode | null;
@@ -794,54 +1094,199 @@ export function IpiEditEpisodeModal({
   onError,
 }: IpiEditEpisodeModalProps) {
   const dpjpList = useMemo(() => references.filter((r) => r.kategori === 'DPJP'), [references]);
+  const jaminanList = useMemo(() => references.filter((r) => r.kategori === 'JAMINAN'), [references]);
+  const asalList = useMemo(() => references.filter((r) => r.kategori === 'ASAL_MASUK'), [references]);
+  const icdList = useMemo(() => references.filter((r) => r.kategori === 'ICD10'), [references]);
+  const caraKeluarList = useMemo(() => references.filter((r) => r.kategori === 'CARA_KELUAR'), [references]);
+
+  // Identitas & Admisi
+  const [tglMasukDmy, setTglMasukDmy] = useState('');
+  const [jamMasuk, setJamMasuk] = useState('08:00');
+  const [sifMasuk, setSifMasuk] = useState<ShiftCode>('SIF 1');
+  const [noRm, setNoRm] = useState('');
+  const [namaPasien, setNamaPasien] = useState('');
+  const [nik, setNik] = useState('');
+  const [jenisKelamin, setJenisKelamin] = useState<'L' | 'P'>('L');
+  const [tglLahirDmy, setTglLahirDmy] = useState('');
+  const [jenisJaminan, setJenisJaminan] = useState('BPJS Kesehatan');
+  const [asalMasuk, setAsalMasuk] = useState('IGD');
   const [dpjpUtama, setDpjpUtama] = useState('');
+  const [dpjpKonsulen, setDpjpKonsulen] = useState('');
+  const [kodeIcd10, setKodeIcd10] = useState('');
+  const [diagnosisMasuk, setDiagnosisMasuk] = useState('');
+  // Alat Bantu Hidup
   const [alatBantuNapas, setAlatBantuNapas] = useState('O2 Kanul/NRM');
   const [tglMulaiVentDmy, setTglMulaiVentDmy] = useState('');
   const [tglLepasVentDmy, setTglLepasVentDmy] = useState('');
   const [pakaiInkubator, setPakaiInkubator] = useState(false);
   const [pakaiMonitor, setPakaiMonitor] = useState(true);
+  // ICU / PICU
   const [kriteriaPrioritasIcu, setKriteriaPrioritasIcu] = useState('Prioritas 1');
   const [skorApacheSofa, setSkorApacheSofa] = useState('');
   const [kejadianJatuhCacat, setKejadianJatuhCacat] = useState(false);
+  const [kondisiPindahRanap, setKondisiPindahRanap] = useState('N/A');
   const [kejadianVapHais, setKejadianVapHais] = useState(false);
+  // Neonatal (14 Parameter)
+  const [beratLahirGram, setBeratLahirGram] = useState('');
+  const [keteranganBbl, setKeteranganBbl] = useState('');
+  const [kriteriaInklusiBblr, setKriteriaInklusiBblr] = useState('N/A');
+  const [statusPenangananBblr, setStatusPenangananBblr] = useState('N/A');
+  const [usiaGestasiMinggu, setUsiaGestasiMinggu] = useState('');
+  const [apgarMenit1, setApgarMenit1] = useState('');
+  const [apgarMenit5, setApgarMenit5] = useState('');
+  const [kriteriaAsfiksiaApgar, setKriteriaAsfiksiaApgar] = useState('Tidak');
+  const [terpasangAlatNapasAsf, setTerpasangAlatNapasAsf] = useState('N/A');
+  const [kriteriaInklusiAsfiksia, setKriteriaInklusiAsfiksia] = useState('N/A');
+  const [tempatLahir, setTempatLahir] = useState('Dalam RSUD');
+  const [eksklusiKongenitalFatal, setEksklusiKongenitalFatal] = useState(false);
   const [kasusAsfiksia, setKasusAsfiksia] = useState('Tidak');
   const [outcomeAsfiksia, setOutcomeAsfiksia] = useState('N/A');
   const [pelaksanaanImd1Jam, setPelaksanaanImd1Jam] = useState('Ya');
   const [pelaksanaanPmk, setPelaksanaanPmk] = useState('Eksklusi');
   const [edukasiAsiEksklusif, setEdukasiAsiEksklusif] = useState('Ya');
+  // Keselamatan Pasien & Surveilans PPI (7 field)
+  const [risikoJatuh, setRisikoJatuh] = useState('Sedang');
+  const [upayaCegahJatuh, setUpayaCegahJatuh] = useState('N/A');
+  const [identifikasiPasien, setIdentifikasiPasien] = useState('Patuh');
+  const [jenisInsiden, setJenisInsiden] = useState('Tidak Cedera');
+  const [sasaranKeselamatan, setSasaranKeselamatan] = useState('Tidak Ada');
+  const [statusInfeksius, setStatusInfeksius] = useState('Non Infeksius');
+  const [surveilansPpi, setSurveilansPpi] = useState('Tidak Ada');
+  // Data Kepulangan (untuk Riwayat / Non-DIRAWAT)
+  const [tglKeluarDmy, setTglKeluarDmy] = useState('');
+  const [jamKeluar, setJamKeluar] = useState('');
+  const [caraKeluar, setCaraKeluar] = useState('');
+  const [diagnosisKeluar, setDiagnosisKeluar] = useState('');
+  const [unitTujuanPindah, setUnitTujuanPindah] = useState('');
   const [catatanKlinis, setCatatanKlinis] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!episode) return;
-    setDpjpUtama(episode.dpjpUtama);
-    setAlatBantuNapas(episode.alatBantuNapas);
+    const parsedApgar = parseIpiApgarScores(episode.apgar15);
+    setTglMasukDmy(episode.tglMasuk ? formatDmy(episode.tglMasuk) : getTodayDmy());
+    setJamMasuk(episode.jamMasuk || '08:00');
+    setSifMasuk(episode.sifMasuk || 'SIF 1');
+    setNoRm(episode.noRm);
+    setNamaPasien(episode.namaPasien);
+    setNik(episode.nik || '');
+    setJenisKelamin(episode.jenisKelamin || 'L');
+    setTglLahirDmy(episode.tanggalLahir ? formatDmy(episode.tanggalLahir) : '');
+    setJenisJaminan(episode.jenisJaminan || 'BPJS Kesehatan');
+    setAsalMasuk(episode.asalMasuk || 'IGD');
+    setDpjpUtama(episode.dpjpUtama || '');
+    setDpjpKonsulen(episode.dpjpKonsulen || '');
+    setKodeIcd10(episode.kodeIcd10 || '');
+    setDiagnosisMasuk(episode.diagnosisMasuk || '');
+    setAlatBantuNapas(episode.alatBantuNapas || 'Tanpa Alat');
     setTglMulaiVentDmy(episode.tglMulaiVentilator ? formatDmy(episode.tglMulaiVentilator) : '');
     setTglLepasVentDmy(episode.tglLepasVentilator ? formatDmy(episode.tglLepasVentilator) : '');
     setPakaiInkubator(episode.pakaiInkubator);
     setPakaiMonitor(episode.pakaiMonitor);
-    setKriteriaPrioritasIcu(episode.kriteriaPrioritasIcu);
+    setKriteriaPrioritasIcu(episode.kriteriaPrioritasIcu || 'Prioritas 1');
     setSkorApacheSofa(episode.skorApacheSofa === 'N/A' ? '' : episode.skorApacheSofa);
     setKejadianJatuhCacat(episode.kejadianJatuhCacat);
+    setKondisiPindahRanap(episode.kondisiPindahRanap || 'N/A');
     setKejadianVapHais(episode.kejadianVapHais);
-    setKasusAsfiksia(episode.kasusAsfiksia);
-    setOutcomeAsfiksia(episode.outcomeAsfiksia);
-    setPelaksanaanImd1Jam(episode.pelaksanaanImd1Jam);
-    setPelaksanaanPmk(episode.pelaksanaanPmk);
-    setEdukasiAsiEksklusif(episode.edukasiAsiEksklusif);
-    setCatatanKlinis(episode.catatanKlinis);
+    setBeratLahirGram(episode.beratLahirGram !== null && episode.beratLahirGram !== undefined ? String(episode.beratLahirGram) : '');
+    setKeteranganBbl(episode.keteranganBbl && episode.keteranganBbl !== 'N/A' ? episode.keteranganBbl : episode.kategoriBbl !== 'N/A' ? episode.kategoriBbl : '');
+    setKriteriaInklusiBblr(episode.kriteriaInklusiBblr || 'N/A');
+    setStatusPenangananBblr(episode.statusPenangananBblr || 'N/A');
+    setUsiaGestasiMinggu(episode.usiaGestasiMinggu === 'N/A' ? '' : episode.usiaGestasiMinggu);
+    const m1 = episode.apgarMenit1 !== null && episode.apgarMenit1 !== undefined ? episode.apgarMenit1 : parsedApgar.m1;
+    const m5 = episode.apgarMenit5 !== null && episode.apgarMenit5 !== undefined ? episode.apgarMenit5 : parsedApgar.m5;
+    setApgarMenit1(m1 !== null ? String(m1) : '');
+    setApgarMenit5(m5 !== null ? String(m5) : '');
+    setKriteriaAsfiksiaApgar(episode.kriteriaAsfiksiaApgar && episode.kriteriaAsfiksiaApgar !== 'N/A' ? episode.kriteriaAsfiksiaApgar : episode.kasusAsfiksia === 'Ya' ? 'Iya' : 'Tidak');
+    setTerpasangAlatNapasAsf(episode.terpasangAlatNapasAsf || 'N/A');
+    setKriteriaInklusiAsfiksia(episode.kriteriaInklusiAsfiksia || 'N/A');
+    setTempatLahir(episode.tempatLahir === 'N/A' ? 'Dalam RSUD' : episode.tempatLahir);
+    setEksklusiKongenitalFatal(episode.eksklusiKongenitalFatal);
+    setKasusAsfiksia(episode.kasusAsfiksia || 'Tidak');
+    setOutcomeAsfiksia(episode.outcomeAsfiksia || 'N/A');
+    setPelaksanaanImd1Jam(episode.pelaksanaanImd1Jam || 'Ya');
+    setPelaksanaanPmk(episode.pelaksanaanPmk || 'Eksklusi');
+    setEdukasiAsiEksklusif(episode.edukasiAsiEksklusif || 'Ya');
+    setRisikoJatuh(episode.risikoJatuh || 'Sedang');
+    setUpayaCegahJatuh(episode.upayaCegahJatuh || 'N/A');
+    setIdentifikasiPasien(episode.identifikasiPasien || 'Patuh');
+    setJenisInsiden(episode.jenisInsiden || 'Tidak Cedera');
+    setSasaranKeselamatan(episode.sasaranKeselamatan || 'Tidak Ada');
+    setStatusInfeksius(episode.statusInfeksius || 'Non Infeksius');
+    setSurveilansPpi(episode.surveilansPpi || (episode.kejadianVapHais ? 'Ventilator Acquired Pneumonia' : 'Tidak Ada'));
+    setTglKeluarDmy(episode.tglKeluar ? formatDmy(episode.tglKeluar) : '');
+    setJamKeluar(episode.jamKeluar || '');
+    setCaraKeluar(episode.caraKeluar || '');
+    setDiagnosisKeluar(episode.diagnosisKeluar || '');
+    setUnitTujuanPindah(episode.unitTujuanPindah || '');
+    setCatatanKlinis(episode.catatanKlinis || '');
   }, [episode]);
 
   if (!episode) return null;
 
+  const isNeo = episode.kodeUnit === 'NICU' || episode.kodeUnit === 'PERINA';
+  const isHistory = episode.statusRawat !== 'DIRAWAT';
+  const liveBblBadge = isNeo && beratLahirGram ? calcIpiKategoriBbl(Number(beratLahirGram)) : '';
+
+  const handleBeratChange = (val: string) => {
+    setBeratLahirGram(val);
+    const num = Number(val);
+    if (!val || isNaN(num) || num <= 0) return;
+    const kat = calcIpiKategoriBbl(num);
+    setKeteranganBbl(kat);
+    if (num < 2500) {
+      setKriteriaInklusiBblr(eksklusiKongenitalFatal ? 'Eksklusi' : 'Inklusi');
+    } else {
+      setKriteriaInklusiBblr('N/A');
+    }
+  };
+
+  const handleApgar1Change = (val: string) => {
+    setApgarMenit1(val);
+    const num = val === '' ? null : Number(val);
+    if (num !== null && !isNaN(num) && num < 7) {
+      setKriteriaAsfiksiaApgar('Iya');
+      setKasusAsfiksia('Ya');
+      if (kriteriaInklusiAsfiksia === 'N/A') setKriteriaInklusiAsfiksia('Inklusi');
+    } else if (num !== null && !isNaN(num) && num >= 7) {
+      setKriteriaAsfiksiaApgar('Tidak');
+      setKasusAsfiksia('Tidak');
+    }
+  };
+
+  const handleIcdPick = (kode: string) => {
+    setKodeIcd10(kode);
+    const found = icdList.find((x) => x.kode === kode);
+    if (found) setDiagnosisMasuk(found.nilai);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!noRm.trim() || !namaPasien.trim()) {
+      onError('No. RM dan Nama Pasien tidak boleh kosong.');
+      return;
+    }
     setSaving(true);
     try {
+      const m1Num = isNeo && apgarMenit1 !== '' ? Number(apgarMenit1) : null;
+      const m5Num = isNeo && apgarMenit5 !== '' ? Number(apgarMenit5) : null;
       const res = await apiFetch<IpiBootstrapBundle & { message?: string }>(`/api/ipi/episodes/${episode.idEpisode}`, {
         method: 'PUT',
         body: JSON.stringify({
+          tglMasuk: tglMasukDmy.length === 10 ? normalizeIsoDate(tglMasukDmy) : episode.tglMasuk,
+          jamMasuk,
+          sifMasuk,
+          noRm: noRm.trim(),
+          namaPasien: namaPasien.trim(),
+          nik: nik.trim(),
+          jenisKelamin,
+          tanggalLahir: tglLahirDmy.length === 10 ? normalizeIsoDate(tglLahirDmy) : '',
+          jenisJaminan,
+          asalMasuk,
           dpjpUtama,
+          dpjpKonsulen,
+          kodeIcd10,
+          diagnosisMasuk,
           alatBantuNapas,
           tglMulaiVentilator: tglMulaiVentDmy.length === 10 ? normalizeIsoDate(tglMulaiVentDmy) : '',
           tglLepasVentilator: tglLepasVentDmy.length === 10 ? normalizeIsoDate(tglLepasVentDmy) : '',
@@ -850,19 +1295,49 @@ export function IpiEditEpisodeModal({
           kriteriaPrioritasIcu,
           skorApacheSofa,
           kejadianJatuhCacat,
-          kejadianVapHais,
-          kasusAsfiksia,
-          outcomeAsfiksia,
-          pelaksanaanImd1Jam,
-          pelaksanaanPmk,
-          edukasiAsiEksklusif,
+          kondisiPindahRanap,
+          kejadianVapHais: kejadianVapHais || surveilansPpi === 'Ventilator Acquired Pneumonia',
+          beratLahirGram: isNeo && beratLahirGram ? Number(beratLahirGram) : null,
+          keteranganBbl: isNeo ? keteranganBbl || liveBblBadge || 'N/A' : 'N/A',
+          kriteriaInklusiBblr: isNeo ? kriteriaInklusiBblr : 'N/A',
+          statusPenangananBblr: isNeo ? statusPenangananBblr : 'N/A',
+          usiaGestasiMinggu: isNeo ? usiaGestasiMinggu : 'N/A',
+          apgarMenit1: m1Num,
+          apgarMenit5: m5Num,
+          apgar15: isNeo ? `${m1Num ?? '-'}/${m5Num ?? '-'}` : 'N/A',
+          kriteriaAsfiksiaApgar: isNeo ? kriteriaAsfiksiaApgar : 'N/A',
+          terpasangAlatNapasAsf: isNeo ? terpasangAlatNapasAsf : 'N/A',
+          kriteriaInklusiAsfiksia: isNeo ? kriteriaInklusiAsfiksia : 'N/A',
+          tempatLahir: isNeo ? tempatLahir : 'N/A',
+          eksklusiKongenitalFatal: isNeo ? eksklusiKongenitalFatal : false,
+          kasusAsfiksia: isNeo ? kasusAsfiksia : 'N/A',
+          outcomeAsfiksia: isNeo ? outcomeAsfiksia : 'N/A',
+          pelaksanaanImd1Jam: episode.kodeUnit === 'PERINA' ? pelaksanaanImd1Jam : 'N/A',
+          pelaksanaanPmk: episode.kodeUnit === 'PERINA' ? pelaksanaanPmk : 'N/A',
+          edukasiAsiEksklusif: episode.kodeUnit === 'PERINA' ? edukasiAsiEksklusif : 'N/A',
+          risikoJatuh,
+          upayaCegahJatuh,
+          identifikasiPasien,
+          jenisInsiden,
+          sasaranKeselamatan,
+          statusInfeksius,
+          surveilansPpi,
+          ...(isHistory
+            ? {
+                tglKeluar: tglKeluarDmy.length === 10 ? normalizeIsoDate(tglKeluarDmy) : episode.tglKeluar,
+                jamKeluar,
+                caraKeluar,
+                diagnosisKeluar,
+                unitTujuanPindah,
+              }
+            : {}),
           catatanKlinis,
         }),
       });
-      onSuccess(res, res.message || 'Data perawatan berhasil diperbarui.');
+      onSuccess(res, res.message || 'Data episode berhasil diperbarui.');
       onClose();
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Gagal memperbarui data perawatan.');
+      onError(err instanceof Error ? err.message : 'Gagal memperbarui data episode.');
     } finally {
       setSaving(false);
     }
@@ -870,92 +1345,253 @@ export function IpiEditEpisodeModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-white dark:bg-[#0F1E17] border border-[#D8E6DD] dark:border-[#1F352A] rounded-2xl shadow-2xl overflow-hidden">
+      <div className="w-full max-w-4xl max-h-[92vh] flex flex-col bg-white dark:bg-[#0F1E17] border border-[#D8E6DD] dark:border-[#1F352A] rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 bg-[#064E3B] text-white">
           <div className="flex items-center gap-3">
-            <Pencil className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
+              <Pencil className="w-4 h-4" />
+            </div>
             <div>
-              <h3 className="font-bold text-base">Update Perawatan & Mutu · {episode.noBed}</h3>
+              <h3 className="font-bold text-base">
+                Edit Data Lengkap Pasien ({isHistory ? 'Riwayat Keluar' : 'Pasien Aktif'}) · {episode.noBed}
+              </h3>
               <p className="text-xs text-emerald-100/90">
-                {episode.namaPasien} ({episode.noRm}) · {episode.kodeUnit}
+                {episode.idEpisode} · {episode.kodeUnit} · Status: {episode.statusRawat}
               </p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/15">
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/15" aria-label="Tutup modal edit">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">DPJP Utama</label>
-              <select
-                value={dpjpUtama}
-                onChange={(e) => setDpjpUtama(e.target.value)}
-                className="w-full px-3.5 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
-              >
-                {dpjpList.map((d) => (
-                  <option key={d.id} value={d.nilai}>{d.nilai}</option>
-                ))}
-              </select>
+        <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-5">
+          {/* 1. Identitas & Waktu Admisi */}
+          <div className="space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#064E3B] dark:text-emerald-300">
+              1. Identitas Pasien, Waktu Admisi & Diagnosis
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Tgl Masuk</label>
+                <IndoDateInput value={tglMasukDmy} onChange={setTglMasukDmy} required />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Jam Masuk (24J)</label>
+                <Time24Input value={jamMasuk} onChange={setJamMasuk} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Shift Masuk</label>
+                <select value={sifMasuk} onChange={(e) => setSifMasuk(e.target.value as ShiftCode)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  <option value="SIF 1">SIF 1</option>
+                  <option value="SIF 2">SIF 2</option>
+                  <option value="SIF 3">SIF 3</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">No. RM *</label>
+                <input type="text" required value={noRm} onChange={(e) => setNoRm(e.target.value)} className="w-full px-3 py-2 text-sm font-mono bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white" />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Alat Bantu Napas</label>
-              <select
-                value={alatBantuNapas}
-                onChange={(e) => setAlatBantuNapas(e.target.value)}
-                className="w-full px-3.5 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
-              >
-                {IPI_ALAT_BANTU_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>{opt}</option>
-                ))}
-              </select>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Nama Pasien *</label>
+                <input type="text" required value={namaPasien} onChange={(e) => setNamaPasien(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Jenis Kelamin</label>
+                <select value={jenisKelamin} onChange={(e) => setJenisKelamin(e.target.value as 'L' | 'P')} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  <option value="L">Laki-laki</option>
+                  <option value="P">Perempuan</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Tgl Lahir</label>
+                <IndoDateInput value={tglLahirDmy} onChange={setTglLahirDmy} />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
-                Tgl Mulai Ventilator (dd/mm/yyyy)
-              </label>
-              <IndoDateInput value={tglMulaiVentDmy} onChange={setTglMulaiVentDmy} />
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Jaminan</label>
+                <select value={jenisJaminan} onChange={(e) => setJenisJaminan(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  {jaminanList.map((j) => (
+                    <option key={j.id} value={j.nilai}>{j.nilai}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Asal Masuk</label>
+                <select value={asalMasuk} onChange={(e) => setAsalMasuk(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  {asalList.map((a) => (
+                    <option key={a.id} value={a.nilai}>{a.nilai}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">DPJP Utama</label>
+                <select value={dpjpUtama} onChange={(e) => setDpjpUtama(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  {dpjpList.map((d) => (
+                    <option key={d.id} value={d.nilai}>{d.nilai}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">DPJP Konsulen</label>
+                <select value={dpjpKonsulen} onChange={(e) => setDpjpKonsulen(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  <option value="">-- Tidak Ada --</option>
+                  {dpjpList.map((d) => (
+                    <option key={d.id} value={d.nilai}>{d.nilai}</option>
+                  ))}
+                </select>
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
-                Tgl Lepas Ventilator (Opsional)
-              </label>
-              <IndoDateInput value={tglLepasVentDmy} onChange={setTglLepasVentDmy} />
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">ICD-10</label>
+                <select value={kodeIcd10} onChange={(e) => handleIcdPick(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  <option value="">-- Pilih / Tetap ({kodeIcd10 || '-'}) --</option>
+                  {icdList.map((ic) => (
+                    <option key={ic.id} value={ic.kode}>{ic.kode} — {ic.nilai}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Diagnosis Masuk</label>
+                <input type="text" value={diagnosisMasuk} onChange={(e) => setDiagnosisMasuk(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white" />
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-5 pt-1">
-            <label className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
-              <input type="checkbox" checked={pakaiInkubator} onChange={(e) => setPakaiInkubator(e.target.checked)} className="rounded text-[#15803D]" />
-              Pakai Inkubator
-            </label>
-            <label className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
-              <input type="checkbox" checked={pakaiMonitor} onChange={(e) => setPakaiMonitor(e.target.checked)} className="rounded text-[#15803D]" />
-              Pakai Monitor
-            </label>
-            <label className="flex items-center gap-2 text-sm font-medium text-rose-700 dark:text-rose-300 cursor-pointer">
-              <input type="checkbox" checked={kejadianVapHais} onChange={(e) => setKejadianVapHais(e.target.checked)} className="rounded text-rose-600" />
-              Kejadian VAP / HAIs
-            </label>
-            {episode.kodeUnit === 'ICU' && (
-              <label className="flex items-center gap-2 text-sm font-medium text-rose-700 dark:text-rose-300 cursor-pointer">
-                <input type="checkbox" checked={kejadianJatuhCacat} onChange={(e) => setKejadianJatuhCacat(e.target.checked)} className="rounded text-rose-600" />
-                Kejadian Jatuh Cacat/Mati (IMU)
+          {/* 2. Life Support & Ventilator */}
+          <div className="p-4 rounded-xl bg-[#F3F8F5] dark:bg-[#13261E] border border-[#D4E6DB] dark:border-[#233F32] space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#064E3B] dark:text-emerald-300 flex items-center gap-2">
+              <Wind className="w-4 h-4" /> 2. Alat Bantu Hidup & Pemantauan Ventilator
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Alat Bantu Napas</label>
+                <select value={alatBantuNapas} onChange={(e) => setAlatBantuNapas(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  {IPI_ALAT_BANTU_OPTIONS.map((opt) => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Tgl Mulai Ventilator</label>
+                <IndoDateInput value={tglMulaiVentDmy} onChange={setTglMulaiVentDmy} />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Tgl Lepas Ventilator</label>
+                <IndoDateInput value={tglLepasVentDmy} onChange={setTglLepasVentDmy} />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-5 pt-1">
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                <input type="checkbox" checked={pakaiInkubator} onChange={(e) => setPakaiInkubator(e.target.checked)} className="rounded text-[#15803D]" />
+                Pakai Inkubator
               </label>
-            )}
+              <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
+                <input type="checkbox" checked={pakaiMonitor} onChange={(e) => setPakaiMonitor(e.target.checked)} className="rounded text-[#15803D]" />
+                Pakai Monitor
+              </label>
+              <label className="flex items-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={kejadianVapHais}
+                  onChange={(e) => {
+                    setKejadianVapHais(e.target.checked);
+                    if (e.target.checked) setSurveilansPpi('Ventilator Acquired Pneumonia');
+                    else if (surveilansPpi === 'Ventilator Acquired Pneumonia') setSurveilansPpi('Tidak Ada');
+                  }}
+                  className="rounded text-rose-600"
+                />
+                Kejadian VAP / HAIs
+              </label>
+              {episode.kodeUnit === 'ICU' && (
+                <label className="flex items-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300 cursor-pointer">
+                  <input type="checkbox" checked={kejadianJatuhCacat} onChange={(e) => setKejadianJatuhCacat(e.target.checked)} className="rounded text-rose-600" />
+                  Kejadian Jatuh Cacat/Mati (IMU ICU)
+                </label>
+              )}
+            </div>
           </div>
 
+          {/* 3. Keselamatan Pasien & Surveilans PPI (7 Field) */}
+          <div className="p-4 rounded-xl bg-[#F3F8F5] dark:bg-[#13261E] border border-[#D4E6DB] dark:border-[#233F32] space-y-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-[#064E3B] dark:text-emerald-300 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4" /> 3. Keselamatan Pasien (IKP, SKP, Risiko Jatuh) & Surveilans PPI
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Risiko Jatuh</label>
+                <select
+                  value={risikoJatuh}
+                  onChange={(e) => {
+                    setRisikoJatuh(e.target.value);
+                    if (e.target.value === 'Tinggi' && upayaCegahJatuh === 'N/A') setUpayaCegahJatuh('Patuh');
+                  }}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                >
+                  {IPI_RISIKO_JATUH_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Upaya Cegah Jatuh</label>
+                <select value={upayaCegahJatuh} onChange={(e) => setUpayaCegahJatuh(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  {IPI_UPAYA_CEGAH_JATUH_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Identifikasi Pasien</label>
+                <select value={identifikasiPasien} onChange={(e) => setIdentifikasiPasien(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  {IPI_IDENTIFIKASI_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Status Infeksius</label>
+                <select value={statusInfeksius} onChange={(e) => setStatusInfeksius(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  {IPI_STATUS_INFEKSIUS_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Jenis Insiden (IKP)</label>
+                <select value={jenisInsiden} onChange={(e) => setJenisInsiden(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  {IPI_JENIS_INSIDEN_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Sasaran Keselamatan (SKP)</label>
+                <select value={sasaranKeselamatan} onChange={(e) => setSasaranKeselamatan(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                  {IPI_SASARAN_KESELAMATAN_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Surveilans PPI / HAIs</label>
+                <select
+                  value={surveilansPpi}
+                  onChange={(e) => {
+                    setSurveilansPpi(e.target.value);
+                    setKejadianVapHais(e.target.value === 'Ventilator Acquired Pneumonia');
+                  }}
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
+                >
+                  {IPI_SURVEILANS_PPI_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* 4. Parameter Khusus Unit (ICU / PICU / NICU & PERINA 14 Parameter) */}
           {episode.kodeUnit === 'ICU' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Prioritas ICU</label>
-                <select
-                  value={kriteriaPrioritasIcu}
-                  onChange={(e) => setKriteriaPrioritasIcu(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
-                >
+                <select value={kriteriaPrioritasIcu} onChange={(e) => setKriteriaPrioritasIcu(e.target.value)} className="w-full px-3.5 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
                   <option value="Prioritas 1">Prioritas 1</option>
                   <option value="Prioritas 2">Prioritas 2</option>
                   <option value="Prioritas 3">Prioritas 3</option>
@@ -963,68 +1599,182 @@ export function IpiEditEpisodeModal({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Skor APACHE II / SOFA</label>
-                <input
-                  type="text"
-                  value={skorApacheSofa}
-                  onChange={(e) => setSkorApacheSofa(e.target.value)}
-                  className="w-full px-3.5 py-2 text-sm font-mono bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
-                />
+                <input type="text" value={skorApacheSofa} onChange={(e) => setSkorApacheSofa(e.target.value)} className="w-full px-3.5 py-2 text-sm font-mono bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white" />
               </div>
             </div>
           )}
 
-          {episode.kodeUnit === 'NICU' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Kasus Asfiksia</label>
-                <select
-                  value={kasusAsfiksia}
-                  onChange={(e) => setKasusAsfiksia(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
-                >
-                  <option value="Tidak">Tidak</option>
-                  <option value="Ya">Ya</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Outcome Asfiksia</label>
-                <select
-                  value={outcomeAsfiksia}
-                  onChange={(e) => setOutcomeAsfiksia(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
-                >
-                  <option value="N/A">Belum Ditentukan</option>
-                  <option value="Berhasil">Berhasil</option>
-                  <option value="Gagal">Gagal</option>
-                </select>
-              </div>
+          {episode.kodeUnit === 'PICU' && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Kondisi Pindah Ranap (IMU PICU)</label>
+              <select value={kondisiPindahRanap} onChange={(e) => setKondisiPindahRanap(e.target.value)} className="w-full sm:w-1/2 px-3.5 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                <option value="N/A">N/A (Belum Pindah)</option>
+                <option value="Stabil">Stabil</option>
+                <option value="Belum Stabil">Belum Stabil</option>
+              </select>
             </div>
           )}
 
-          {episode.kodeUnit === 'PERINA' && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">IMD 1 Jam</label>
-                <select value={pelaksanaanImd1Jam} onChange={(e) => setPelaksanaanImd1Jam(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
-                  <option value="Ya">Ya</option>
-                  <option value="Tidak">Tidak</option>
-                  <option value="Eksklusi">Eksklusi</option>
-                </select>
+          {isNeo && (
+            <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-[#12261E] border border-[#C6E2D1] dark:border-[#244537] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#064E3B] dark:text-emerald-300 flex items-center gap-2">
+                  <Baby className="w-4 h-4" /> 4. Parameter Neonatal Lengkap ({episode.kodeUnit} · BBL, BBLR, Asfiksia & APGAR 1&apos;/5&apos;)
+                </p>
+                {liveBblBadge && (
+                  <span className="px-2.5 py-0.5 rounded-md text-xs font-mono font-bold bg-[#064E3B] text-white">
+                    {liveBblBadge}
+                  </span>
+                )}
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">PMK / Kanguru</label>
-                <select value={pelaksanaanPmk} onChange={(e) => setPelaksanaanPmk(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
-                  <option value="Ya">Ya</option>
-                  <option value="Tidak">Tidak</option>
-                  <option value="Eksklusi">Eksklusi</option>
-                </select>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Berat Lahir (gram)</label>
+                  <input type="number" min={300} max={6500} value={beratLahirGram} onChange={(e) => handleBeratChange(e.target.value)} className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Keterangan BBL</label>
+                  <select value={keteranganBbl} onChange={(e) => setKeteranganBbl(e.target.value)} className="w-full px-2.5 py-2 text-xs bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                    <option value="">-- Otomatis --</option>
+                    {IPI_BBL_KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Gestasi (Minggu)</label>
+                  <input type="text" value={usiaGestasiMinggu} onChange={(e) => setUsiaGestasiMinggu(e.target.value)} className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Tempat Lahir</label>
+                  <select value={tempatLahir} onChange={(e) => setTempatLahir(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                    <option value="Dalam RSUD">Dalam RSUD</option>
+                    <option value="Luar RSUD / Rujukan">Luar RSUD / Rujukan</option>
+                  </select>
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Edukasi ASI</label>
-                <select value={edukasiAsiEksklusif} onChange={(e) => setEdukasiAsiEksklusif(e.target.value)} className="w-full px-3 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
-                  <option value="Ya">Ya</option>
-                  <option value="Tidak">Tidak</option>
-                </select>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">APGAR Menit 1</label>
+                  <input type="number" min={0} max={10} value={apgarMenit1} onChange={(e) => handleApgar1Change(e.target.value)} className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">APGAR Menit 5</label>
+                  <input type="number" min={0} max={10} value={apgarMenit5} onChange={(e) => setApgarMenit5(e.target.value)} className="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Kriteria Asfiksia</label>
+                  <select value={kriteriaAsfiksiaApgar} onChange={(e) => { setKriteriaAsfiksiaApgar(e.target.value); setKasusAsfiksia(e.target.value === 'Iya' ? 'Ya' : 'Tidak'); }} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                    <option value="Tidak">Tidak</option>
+                    <option value="Iya">Iya</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Alat Napas Asfiksia</label>
+                  <select value={terpasangAlatNapasAsf} onChange={(e) => setTerpasangAlatNapasAsf(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                    <option value="N/A">N/A</option>
+                    <option value="Iya">Iya</option>
+                    <option value="Tidak">Tidak</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Inklusi BBLR</label>
+                  <select value={kriteriaInklusiBblr} onChange={(e) => setKriteriaInklusiBblr(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                    <option value="N/A">N/A</option>
+                    <option value="Inklusi">Inklusi</option>
+                    <option value="Eksklusi">Eksklusi</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Penanganan BBLR</label>
+                  <select value={statusPenangananBblr} onChange={(e) => setStatusPenangananBblr(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                    <option value="N/A">N/A</option>
+                    <option value="Berhasil">Berhasil</option>
+                    <option value="Tidak Berhasil">Tidak Berhasil</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Inklusi Asfiksia</label>
+                  <select value={kriteriaInklusiAsfiksia} onChange={(e) => setKriteriaInklusiAsfiksia(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                    <option value="N/A">N/A</option>
+                    <option value="Inklusi">Inklusi</option>
+                    <option value="Eksklusi">Eksklusi</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Outcome Asfiksia</label>
+                  <select value={outcomeAsfiksia} onChange={(e) => setOutcomeAsfiksia(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                    <option value="N/A">N/A</option>
+                    <option value="Berhasil">Berhasil</option>
+                    <option value="Gagal">Gagal</option>
+                  </select>
+                </div>
+              </div>
+
+              {episode.kodeUnit === 'PERINA' && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 border-t border-[#C6E2D1] dark:border-[#244537]">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">IMD 1 Jam</label>
+                    <select value={pelaksanaanImd1Jam} onChange={(e) => setPelaksanaanImd1Jam(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                      <option value="Ya">Ya</option>
+                      <option value="Tidak">Tidak</option>
+                      <option value="Eksklusi">Eksklusi</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">PMK / Kanguru</label>
+                    <select value={pelaksanaanPmk} onChange={(e) => setPelaksanaanPmk(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                      <option value="Ya">Ya</option>
+                      <option value="Tidak">Tidak</option>
+                      <option value="Eksklusi">Eksklusi</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Edukasi ASI</label>
+                    <select value={edukasiAsiEksklusif} onChange={(e) => setEdukasiAsiEksklusif(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                      <option value="Ya">Ya</option>
+                      <option value="Tidak">Tidak</option>
+                    </select>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 5. Data Kepulangan (Khusus Pasien Riwayat / Sudah Keluar) */}
+          {isHistory && (
+            <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-800/50 space-y-3">
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-300">
+                5. Koreksi Data Kepulangan / Resume Keluar (Riwayat)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Tgl Keluar</label>
+                  <IndoDateInput value={tglKeluarDmy} onChange={setTglKeluarDmy} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Jam Keluar</label>
+                  <Time24Input value={jamKeluar} onChange={setJamKeluar} />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Cara Keluar</label>
+                  <select value={caraKeluar} onChange={(e) => setCaraKeluar(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                    {caraKeluarList.map((c) => <option key={c.id} value={c.nilai}>{c.nilai}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Diagnosis Keluar</label>
+                  <input type="text" value={diagnosisKeluar} onChange={(e) => setDiagnosisKeluar(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Ruang / RS Tujuan</label>
+                  <input type="text" value={unitTujuanPindah} onChange={(e) => setUnitTujuanPindah(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white" />
+                </div>
               </div>
             </div>
           )}
@@ -1032,7 +1782,7 @@ export function IpiEditEpisodeModal({
           <div>
             <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Catatan Klinis</label>
             <textarea
-              rows={3}
+              rows={2}
               value={catatanKlinis}
               onChange={(e) => setCatatanKlinis(e.target.value)}
               className="w-full px-3.5 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white"
@@ -1044,7 +1794,7 @@ export function IpiEditEpisodeModal({
               Batal
             </button>
             <button type="submit" disabled={saving} className="px-5 py-2 text-sm font-bold rounded-xl bg-[#064E3B] hover:bg-[#065F46] text-white disabled:opacity-50">
-              {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+              {saving ? 'Menyimpan...' : 'Simpan Perubahan Episode'}
             </button>
           </div>
         </form>
@@ -1252,6 +2002,12 @@ export function IpiDischargeModal({
   const [unitTujuanPindah, setUnitTujuanPindah] = useState('');
   const [kondisiPindahRanap, setKondisiPindahRanap] = useState('Stabil');
   const [outcomeAsfiksia, setOutcomeAsfiksia] = useState('Berhasil');
+  const [statusPenangananBblr, setStatusPenangananBblr] = useState('Berhasil');
+  const [kriteriaInklusiBblr, setKriteriaInklusiBblr] = useState('N/A');
+  const [kriteriaInklusiAsfiksia, setKriteriaInklusiAsfiksia] = useState('N/A');
+  const [pelaksanaanImd1Jam, setPelaksanaanImd1Jam] = useState('Ya');
+  const [pelaksanaanPmk, setPelaksanaanPmk] = useState('Eksklusi');
+  const [edukasiAsiEksklusif, setEdukasiAsiEksklusif] = useState('Ya');
   const [catatanKlinis, setCatatanKlinis] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -1263,14 +2019,23 @@ export function IpiDischargeModal({
     setDiagnosisKeluar(episode.diagnosisMasuk);
     setUnitTujuanPindah('');
     setKondisiPindahRanap('Stabil');
-    setOutcomeAsfiksia('Berhasil');
+    setOutcomeAsfiksia(episode.outcomeAsfiksia && episode.outcomeAsfiksia !== 'N/A' ? episode.outcomeAsfiksia : 'Berhasil');
+    const isBblr = episode.beratLahirGram !== null && episode.beratLahirGram < 2500;
+    setStatusPenangananBblr(episode.statusPenangananBblr && episode.statusPenangananBblr !== 'N/A' ? episode.statusPenangananBblr : isBblr ? 'Berhasil' : 'N/A');
+    setKriteriaInklusiBblr(episode.kriteriaInklusiBblr || (isBblr ? 'Inklusi' : 'N/A'));
+    setKriteriaInklusiAsfiksia(episode.kriteriaInklusiAsfiksia || (episode.kasusAsfiksia === 'Ya' ? 'Inklusi' : 'N/A'));
+    setPelaksanaanImd1Jam(episode.pelaksanaanImd1Jam || 'Ya');
+    setPelaksanaanPmk(episode.pelaksanaanPmk || (isBblr ? 'Ya' : 'Eksklusi'));
+    setEdukasiAsiEksklusif(episode.edukasiAsiEksklusif || 'Ya');
     setCatatanKlinis('');
   }, [episode]);
 
   if (!episode) return null;
 
+  const isNeo = episode.kodeUnit === 'NICU' || episode.kodeUnit === 'PERINA';
+  const isBblrCase = isNeo && episode.beratLahirGram !== null && episode.beratLahirGram < 2500;
   const needPicuCheck = episode.kodeUnit === 'PICU' && caraKeluar === 'Pindah Ruang Rawat Inap';
-  const needNicuAsfiksiaCheck = episode.kodeUnit === 'NICU' && episode.kasusAsfiksia === 'Ya';
+  const needNicuAsfiksiaCheck = episode.kodeUnit === 'NICU' && (episode.kasusAsfiksia === 'Ya' || episode.kriteriaAsfiksiaApgar === 'Iya');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1287,7 +2052,17 @@ export function IpiDischargeModal({
             diagnosisKeluar,
             unitTujuanPindah,
             kondisiPindahRanap: needPicuCheck ? kondisiPindahRanap : 'N/A',
-            outcomeAsfiksia: needNicuAsfiksiaCheck ? outcomeAsfiksia : 'N/A',
+            outcomeAsfiksia: needNicuAsfiksiaCheck ? outcomeAsfiksia : episode.outcomeAsfiksia,
+            ...(isNeo
+              ? {
+                  statusPenangananBblr: isBblrCase ? statusPenangananBblr : 'N/A',
+                  kriteriaInklusiBblr: isBblrCase ? kriteriaInklusiBblr : 'N/A',
+                  kriteriaInklusiAsfiksia: needNicuAsfiksiaCheck ? kriteriaInklusiAsfiksia : episode.kriteriaInklusiAsfiksia,
+                  pelaksanaanImd1Jam: episode.kodeUnit === 'PERINA' ? pelaksanaanImd1Jam : 'N/A',
+                  pelaksanaanPmk: episode.kodeUnit === 'PERINA' ? pelaksanaanPmk : 'N/A',
+                  edukasiAsiEksklusif: episode.kodeUnit === 'PERINA' ? edukasiAsiEksklusif : 'N/A',
+                }
+              : {}),
             catatanKlinis,
           }),
         }
@@ -1303,7 +2078,7 @@ export function IpiDischargeModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-      <div className="w-full max-w-xl bg-white dark:bg-[#0F1E17] border border-[#D8E6DD] dark:border-[#1F352A] rounded-2xl shadow-2xl overflow-hidden">
+      <div className="w-full max-w-xl max-h-[92vh] flex flex-col bg-white dark:bg-[#0F1E17] border border-[#D8E6DD] dark:border-[#1F352A] rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 bg-[#064E3B] text-white">
           <div className="flex items-center gap-3">
             <LogOut className="w-5 h-5" />
@@ -1319,7 +2094,7 @@ export function IpiDischargeModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="overflow-y-auto p-6 space-y-4">
           <div className="grid grid-cols-2 gap-3.5">
             <div>
               <label className="block text-xs font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">
@@ -1369,19 +2144,90 @@ export function IpiDischargeModal({
           )}
 
           {needNicuAsfiksiaCheck && (
-            <div className="p-3.5 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-300 dark:border-teal-700/60 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold text-teal-900 dark:text-teal-200">
-                <Stethoscope className="w-4 h-4" /> Wajib Konfirmasi IMU NICU (Outcome Kasus Asfiksia)
+            <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/60 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                <Stethoscope className="w-4 h-4" /> Konfirmasi IMU NICU (Outcome Kasus Asfiksia)
               </div>
-              <select
-                value={outcomeAsfiksia}
-                onChange={(e) => setOutcomeAsfiksia(e.target.value)}
-                required
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-teal-300 dark:border-teal-700 rounded-xl text-[#0F1E17] dark:text-white"
-              >
-                <option value="Berhasil">Berhasil Ditangani (Hidup / Membaik)</option>
-                <option value="Gagal">Gagal / Meninggal</option>
-              </select>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Outcome Asfiksia</label>
+                  <select
+                    value={outcomeAsfiksia}
+                    onChange={(e) => setOutcomeAsfiksia(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-emerald-300 dark:border-emerald-700 rounded-xl text-[#0F1E17] dark:text-white"
+                  >
+                    <option value="Berhasil">Berhasil Ditangani</option>
+                    <option value="Gagal">Gagal / Meninggal</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Inklusi Asfiksia</label>
+                  <select
+                    value={kriteriaInklusiAsfiksia}
+                    onChange={(e) => setKriteriaInklusiAsfiksia(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-emerald-300 dark:border-emerald-700 rounded-xl text-[#0F1E17] dark:text-white"
+                  >
+                    <option value="Inklusi">Inklusi</option>
+                    <option value="Eksklusi">Eksklusi</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {isBblrCase && (
+            <div className="p-3.5 rounded-xl bg-emerald-50/70 dark:bg-[#12261E] border border-[#C6E2D1] dark:border-[#244537] space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#064E3B] dark:text-emerald-300">
+                <Baby className="w-4 h-4" /> Konfirmasi Outcome Penanganan BBLR ({episode.beratLahirGram} gr)
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Status Penanganan BBLR</label>
+                  <select value={statusPenangananBblr} onChange={(e) => setStatusPenangananBblr(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                    <option value="Berhasil">Berhasil</option>
+                    <option value="Tidak Berhasil">Tidak Berhasil</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Kriteria Inklusi BBLR</label>
+                  <select value={kriteriaInklusiBblr} onChange={(e) => setKriteriaInklusiBblr(e.target.value)} className="w-full px-3 py-2 text-sm bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl text-[#0F1E17] dark:text-white">
+                    <option value="Inklusi">Inklusi</option>
+                    <option value="Eksklusi">Eksklusi</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {episode.kodeUnit === 'PERINA' && (
+            <div className="p-3.5 rounded-xl bg-[#F3F8F5] dark:bg-[#13261E] border border-[#D4E6DB] dark:border-[#233F32] space-y-2">
+              <p className="text-xs font-bold text-[#064E3B] dark:text-emerald-300">Konfirmasi IMU Perinatologi (IMD, PMK & ASI)</p>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">IMD 1 Jam</label>
+                  <select value={pelaksanaanImd1Jam} onChange={(e) => setPelaksanaanImd1Jam(e.target.value)} className="w-full px-2 py-1.5 text-xs bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-lg text-[#0F1E17] dark:text-white">
+                    <option value="Ya">Ya</option>
+                    <option value="Tidak">Tidak</option>
+                    <option value="Eksklusi">Eksklusi</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">PMK</label>
+                  <select value={pelaksanaanPmk} onChange={(e) => setPelaksanaanPmk(e.target.value)} className="w-full px-2 py-1.5 text-xs bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-lg text-[#0F1E17] dark:text-white">
+                    <option value="Ya">Ya</option>
+                    <option value="Tidak">Tidak</option>
+                    <option value="Eksklusi">Eksklusi</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-emerald-200/80 mb-1">Edukasi ASI</label>
+                  <select value={edukasiAsiEksklusif} onChange={(e) => setEdukasiAsiEksklusif(e.target.value)} className="w-full px-2 py-1.5 text-xs bg-white dark:bg-[#0F1E17] border border-[#DCE5DF] dark:border-[#243B31] rounded-lg text-[#0F1E17] dark:text-white">
+                    <option value="Ya">Ya</option>
+                    <option value="Tidak">Tidak</option>
+                  </select>
+                </div>
+              </div>
             </div>
           )}
 

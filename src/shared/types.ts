@@ -1438,10 +1438,18 @@ export interface IpiEpisode {
   // PICU fields
   kondisiPindahRanap: string; // 'Stabil' | 'Belum Stabil' | 'N/A'
   isReadmissionPicu48j: boolean;
-  // NICU & Perina fields
+  // NICU & Perina fields (14 parameter neonatal lengkap)
   beratLahirGram: number | null;
-  kategoriBbl: string; // 'BBLSR (<1500g)' | 'BBLR (1500-2500g)' | 'Normal (>2500g)' | 'N/A'
+  kategoriBbl: string; // 'Makrosomia (>4000gr)' | 'BBL Normal (2500 gr s/d 4000 gr)' | 'BBLR (< 2500 gr)' | 'BBLSR (1000 gr - 1500 gr)' | 'N/A'
+  keteranganBbl: string;
+  statusPenangananBblr: string; // 'N/A' | 'Berhasil' | 'Tidak Berhasil'
+  kriteriaInklusiBblr: string; // 'N/A' | 'Inklusi' | 'Eksklusi'
   usiaGestasiMinggu: string;
+  apgarMenit1: number | null;
+  kriteriaAsfiksiaApgar: string; // 'Iya' | 'Tidak' | 'N/A'
+  terpasangAlatNapasAsf: string; // 'Iya' | 'Tidak' | 'N/A'
+  apgarMenit5: number | null;
+  kriteriaInklusiAsfiksia: string; // 'N/A' | 'Inklusi' | 'Eksklusi'
   apgar15: string;
   tempatLahir: string; // 'Dalam RSUD' | 'Luar RSUD / Rujukan' | 'N/A'
   eksklusiKongenitalFatal: boolean;
@@ -1450,6 +1458,14 @@ export interface IpiEpisode {
   pelaksanaanImd1Jam: string; // 'Ya' | 'Tidak' | 'Eksklusi' | 'N/A'
   pelaksanaanPmk: string; // 'Ya' | 'Tidak' | 'Eksklusi' | 'N/A'
   edukasiAsiEksklusif: string; // 'Ya' | 'Tidak' | 'N/A'
+  // Keselamatan Pasien (IKP, SKP, Risiko Jatuh) & Surveilans PPI
+  risikoJatuh: string; // 'Rendah' | 'Sedang' | 'Tinggi'
+  upayaCegahJatuh: string; // 'Patuh' | 'Tidak Patuh' | 'N/A'
+  identifikasiPasien: string; // 'Patuh' | 'Tidak Patuh'
+  jenisInsiden: string; // 'Tidak Cedera' | 'Kondisi Potensial Cedera' | 'Kejadian Nyaris Cedera' | 'Kejadian Tidak Cedera' | 'Kejadian Tidak Diharapkan' | 'Sentinel'
+  sasaranKeselamatan: string; // 'Tidak Ada' | 'Identitas Pasien' | 'Komunikasi Efektif' | 'Keamanan Obat' | 'Tepat Operasi' | 'Risiko Infeksi' | 'Pasien Jatuh'
+  statusInfeksius: string; // 'Non Infeksius' | 'Infeksius'
+  surveilansPpi: string; // 'Tidak Ada' | 'Phlebitis' | 'Infeksi Saluran Darah' | 'Infeksi Saluran Kemih' | 'Infeksi Daerah Operasi' | 'Hospital Acquired Pneumonia' | 'Ventilator Acquired Pneumonia'
   // Discharge & Mutasi fields
   tglKeluar: string;
   jamKeluar: string;
@@ -1610,6 +1626,37 @@ export interface IpiAnnualSeriesMatrix {
   counts: Record<string, number[]>;
 }
 
+export interface IpiAnnualImuMonthPoint {
+  num: number;
+  den: number;
+  pct: number | null;
+  status: IpiImuStatus;
+}
+
+export interface IpiAnnualImuReport {
+  kode: string;
+  unit: IpiUnitCode | 'KESELAMATAN';
+  nama: string;
+  numLabel: string;
+  denLabel: string;
+  targetOp: '>=' | '<' | '<=' | '==';
+  targetVal: number;
+  targetText: string;
+  months: IpiAnnualImuMonthPoint[];
+  total: IpiAnnualImuMonthPoint;
+}
+
+export interface IpiNeonatalAnalytics {
+  bblKeys: string[];
+  bblTotals: Record<string, number>;
+  bblSeries12: Record<string, number[]>;
+  apgarKeys: string[];
+  apgar1Totals: Record<string, number>;
+  apgar5Totals: Record<string, number>;
+  apgar1Series12: Record<string, number[]>;
+  apgar5Series12: Record<string, number[]>;
+}
+
 export interface IpiAnalyticsResult {
   meta: {
     cakupan: IpiScopeCode;
@@ -1643,6 +1690,7 @@ export interface IpiAnalyticsResult {
   };
   unitComparison: IpiUnitMetrics[];
   imuList: IpiImuItem[];
+  annualImuReports: IpiAnnualImuReport[];
   readmissionCases: Array<{
     unit: string;
     idEpisode: string;
@@ -1669,6 +1717,7 @@ export interface IpiAnalyticsResult {
   sdmList: IpiLogRecord[];
   kendalaList: IpiLogRecord[];
   pdsaNarrative: string;
+  neonatalAnalytics: IpiNeonatalAnalytics;
   annualBreakdown: {
     year: number;
     months: Array<{ label: string; shortLabel: string }>;
@@ -1679,6 +1728,14 @@ export interface IpiAnalyticsResult {
       jaminan: IpiAnnualSeriesMatrix;
       asal: IpiAnnualSeriesMatrix;
       caraKeluar: IpiAnnualSeriesMatrix;
+      jenisInsiden: IpiAnnualSeriesMatrix;
+      sasaranKeselamatan: IpiAnnualSeriesMatrix;
+      risikoJatuh: IpiAnnualSeriesMatrix;
+      statusPasien: IpiAnnualSeriesMatrix;
+      surveilansPpi: IpiAnnualSeriesMatrix;
+      bbl: IpiAnnualSeriesMatrix;
+      apgar1: IpiAnnualSeriesMatrix;
+      apgar5: IpiAnnualSeriesMatrix;
     };
     mutuPelayanan: Array<{
       bor: number;

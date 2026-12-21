@@ -275,14 +275,10 @@ export function IpiReportMasterPanel({
 
       cursorY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || cursorY + 35;
 
-      // 3. 9 IMU PMKP
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9.5);
-      doc.text('2. Capaian 9 Indikator Mutu Unit (IMU) PMKP & Logika TDD', 14, cursorY + 7);
-      autoTable(doc, {
-        startY: cursorY + 9.5,
-        head: [['Unit', 'Indikator Mutu Unit', 'Num / Den', 'Capaian', 'Target', 'Status']],
-        body: analytics.imuList.map((m) => [
+      // 3. 10 IMU PMKP (9 Unit + SKP Pencegahan Jatuh)
+      const tenthImu = analytics.annualImuReports?.find((r) => r.kode === 'SKP_CEGAH_JATUH');
+      const imuRowsForReport = [
+        ...analytics.imuList.map((m) => [
           m.unit,
           m.nama,
           `${m.numerator} / ${m.denominator}`,
@@ -290,8 +286,29 @@ export function IpiReportMasterPanel({
           m.targetText,
           m.status,
         ]),
+        ...(tenthImu
+          ? [
+              [
+                'SKP',
+                tenthImu.nama,
+                `${tenthImu.total.num} / ${tenthImu.total.den}`,
+                tenthImu.total.pct === null ? 'TDD' : `${tenthImu.total.pct.toFixed(1)}%`,
+                tenthImu.targetText,
+                tenthImu.total.status,
+              ],
+            ]
+          : []),
+      ];
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9.5);
+      doc.text('2. Capaian 10 Indikator Mutu Unit (IMU) PMKP & Logika TDD', 14, cursorY + 7);
+      autoTable(doc, {
+        startY: cursorY + 9.5,
+        head: [['Unit', 'Indikator Mutu Unit', 'Num / Den', 'Capaian', 'Target', 'Status']],
+        body: imuRowsForReport,
         headStyles: { fillColor: [6, 78, 59], textColor: 255, fontSize: 7.5 },
-        bodyStyles: { fontSize: 7.5 },
+        bodyStyles: { fontSize: 7.2 },
         theme: 'grid',
       });
 
@@ -343,6 +360,36 @@ export function IpiReportMasterPanel({
       });
 
       y2 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || y2 + 45;
+
+      // Ringkasan Neonatal BBL & APGAR
+      if (analytics.neonatalAnalytics) {
+        if (y2 > 225) {
+          doc.addPage();
+          y2 = 16;
+        }
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.text('4B. Ringkasan Neonatal: Klasifikasi BBL (4 Kategori) & APGAR Menit 1 / Menit 5', 14, y2 + 7);
+        autoTable(doc, {
+          startY: y2 + 9.5,
+          head: [['Kategori Berat Badan Lahir (BBL)', 'Jumlah', 'Kategori APGAR Skor', 'Menit 1', 'Menit 5']],
+          body: [0, 1, 2, 3].map((idx) => {
+            const bblKey = analytics.neonatalAnalytics.bblKeys[idx] || '';
+            const apgarKey = analytics.neonatalAnalytics.apgarKeys[idx] || '';
+            return [
+              bblKey || '-',
+              bblKey ? String(analytics.neonatalAnalytics.bblTotals[bblKey] || 0) : '-',
+              apgarKey || '-',
+              apgarKey ? String(analytics.neonatalAnalytics.apgar1Totals[apgarKey] || 0) : '-',
+              apgarKey ? String(analytics.neonatalAnalytics.apgar5Totals[apgarKey] || 0) : '-',
+            ];
+          }),
+          headStyles: { fillColor: [21, 128, 61], textColor: 255, fontSize: 7.5 },
+          bodyStyles: { fontSize: 7.5 },
+          theme: 'grid',
+        });
+        y2 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY || y2 + 35;
+      }
 
       // Kendala & RTL
       if (y2 > 220) {
@@ -542,33 +589,59 @@ export function IpiReportMasterPanel({
         { x: 0.4, y: 1.05, w: 9.2, fontSize: 10, border: { pt: 0.5, color: 'CBD5E1' } }
       );
 
-      // Slide 5: 9 Indikator Mutu Unit (IMU)
+      // Slide 5: 10 Indikator Mutu Unit (IMU)
       const s5 = pptx.addSlide();
-      addHeader(s5, 'Capaian 9 Indikator Mutu Unit (IMU) PMKP & Status TDD', 5);
-      s5.addTable(
-        [
-          ['Unit', 'Indikator Mutu Unit', 'Num/Den', 'Capaian', 'Target', 'Status'].map((h) => ({
-            text: h,
-            options: { bold: true, fill: { color: EMERALD }, color: 'FFFFFF' },
-          })),
-          ...analytics.imuList.map((m) => [
-            { text: m.unit, options: { bold: true } },
-            { text: m.nama },
-            { text: `${m.numerator}/${m.denominator}`, options: { align: 'center' as const } },
-            { text: m.capaian === null ? 'TDD' : `${m.capaian}%`, options: { align: 'center' as const, bold: true } },
-            { text: m.targetText, options: { align: 'center' as const } },
-            {
-              text: m.status,
-              options: {
-                align: 'center' as const,
-                bold: true,
-                color: m.status === 'TERCAPAI' ? GREEN : m.status === 'EVALUASI' ? 'DC2626' : '64748B',
-              },
+      addHeader(s5, 'Capaian 10 Indikator Mutu Unit (IMU) PMKP & Status TDD', 5);
+      const tenthSlideImu = analytics.annualImuReports?.find((r) => r.kode === 'SKP_CEGAH_JATUH');
+      const s5Rows: PptxGenJS.TableRow[] = [
+        ['Unit', 'Indikator Mutu Unit', 'Num/Den', 'Capaian', 'Target', 'Status'].map((h) => ({
+          text: h,
+          options: { bold: true, fill: { color: EMERALD }, color: 'FFFFFF' },
+        })),
+        ...analytics.imuList.map((m) => [
+          { text: m.unit, options: { bold: true } },
+          { text: m.nama },
+          { text: `${m.numerator}/${m.denominator}`, options: { align: 'center' as const } },
+          { text: m.capaian === null ? 'TDD' : `${m.capaian}%`, options: { align: 'center' as const, bold: true } },
+          { text: m.targetText, options: { align: 'center' as const } },
+          {
+            text: m.status,
+            options: {
+              align: 'center' as const,
+              bold: true,
+              color: m.status === 'TERCAPAI' ? GREEN : m.status === 'EVALUASI' ? 'DC2626' : '64748B',
             },
-          ]),
-        ],
-        { x: 0.35, y: 0.92, w: 9.3, fontSize: 8.8, border: { pt: 0.5, color: 'CBD5E1' } }
-      );
+          },
+        ]),
+        ...(tenthSlideImu
+          ? [
+              [
+                { text: 'SKP', options: { bold: true } },
+                { text: tenthSlideImu.nama },
+                { text: `${tenthSlideImu.total.num}/${tenthSlideImu.total.den}`, options: { align: 'center' as const } },
+                {
+                  text: tenthSlideImu.total.pct === null ? 'TDD' : `${tenthSlideImu.total.pct.toFixed(1)}%`,
+                  options: { align: 'center' as const, bold: true },
+                },
+                { text: tenthSlideImu.targetText, options: { align: 'center' as const } },
+                {
+                  text: tenthSlideImu.total.status,
+                  options: {
+                    align: 'center' as const,
+                    bold: true,
+                    color:
+                      tenthSlideImu.total.status === 'TERCAPAI'
+                        ? GREEN
+                        : tenthSlideImu.total.status === 'EVALUASI'
+                          ? 'DC2626'
+                          : '64748B',
+                  },
+                },
+              ],
+            ]
+          : []),
+      ];
+      s5.addTable(s5Rows, { x: 0.35, y: 0.88, w: 9.3, fontSize: 8.2, border: { pt: 0.5, color: 'CBD5E1' } });
 
       // Slide 6: 6 SKP & Kepatuhan Sensus Shift
       const s6 = pptx.addSlide();
@@ -631,6 +704,26 @@ export function IpiReportMasterPanel({
         s7.addText(title, { x: x + 0.15, y: 1.25, w: 2.65, h: 0.35, fontSize: 12, bold: true, color: EMERALD });
         s7.addText(body, { x: x + 0.15, y: 1.7, w: 2.65, h: 3.1, fontSize: 10.5, color: TEXT, valign: 'top' });
       });
+      if (analytics.neonatalAnalytics) {
+        const bblLine = analytics.neonatalAnalytics.bblKeys
+          .map((k) => `${k.split(' ')[0]}: ${analytics.neonatalAnalytics.bblTotals[k] || 0}`)
+          .join(' · ');
+        const apgarLine = analytics.neonatalAnalytics.apgarKeys
+          .map(
+            (k) =>
+              `${k}: M1=${analytics.neonatalAnalytics.apgar1Totals[k] || 0}/M5=${analytics.neonatalAnalytics.apgar5Totals[k] || 0}`
+          )
+          .join(' · ');
+        s7.addText(`Neonatal BBL: ${bblLine}   |   APGAR: ${apgarLine}`, {
+          x: 0.4,
+          y: 5.05,
+          w: 9.2,
+          h: 0.35,
+          fontSize: 8.8,
+          bold: true,
+          color: EMERALD,
+        });
+      }
 
       // Slide 8: Top 10 ICD-10
       const s8 = pptx.addSlide();
@@ -825,9 +918,9 @@ export function IpiReportMasterPanel({
     '2. Bed & Alat Kritis',
     '3. Barber-Johnson & VUR',
     '4. Komparasi Unit',
-    '5. 9 IMU PMKP (TDD)',
+    '5. 10 IMU PMKP (TDD)',
     '6. 6 SKP & Sensus Shift',
-    '7. Distribusi Pasien',
+    '7. Distribusi & Neonatal',
     '8. Top 10 ICD-10',
     '9. SDM & Kendala Alkes',
     '10. Evaluasi & RTL PDSA',
@@ -1104,9 +1197,9 @@ export function IpiReportMasterPanel({
                 ))}
               </div>
 
-              {/* 9 IMU Table Preview */}
+              {/* 10 IMU Table Preview */}
               <div className="space-y-1.5">
-                <h5 className="text-xs font-bold text-[#064E3B]">Capaian Indikator Mutu Unit (IMU) PMKP</h5>
+                <h5 className="text-xs font-bold text-[#064E3B]">Capaian 10 Indikator Mutu Unit (IMU) PMKP</h5>
                 <div className="overflow-x-auto border border-[#DCE7DF] rounded-xl">
                   <table className="w-full text-[11px] border-collapse">
                     <thead className="bg-[#064E3B] text-white">
@@ -1144,10 +1237,58 @@ export function IpiReportMasterPanel({
                           </td>
                         </tr>
                       ))}
+                      {(() => {
+                        const tenth = analytics.annualImuReports?.find((r) => r.kode === 'SKP_CEGAH_JATUH');
+                        if (!tenth) return null;
+                        return (
+                          <tr key={tenth.kode}>
+                            <td className="py-1.5 px-2.5 font-bold">SKP</td>
+                            <td className="py-1.5 px-2.5">{tenth.nama}</td>
+                            <td className="py-1.5 px-2.5 text-center font-mono tabular-nums">
+                              {tenth.total.num}/{tenth.total.den}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-center font-mono font-bold tabular-nums">
+                              {tenth.total.pct === null ? 'TDD' : `${tenth.total.pct.toFixed(1)}%`}
+                            </td>
+                            <td className="py-1.5 px-2.5 text-center">
+                              <span
+                                className={`font-bold ${
+                                  tenth.total.status === 'TERCAPAI'
+                                    ? 'text-[#15803D]'
+                                    : tenth.total.status === 'EVALUASI'
+                                      ? 'text-red-600'
+                                      : 'text-slate-500'
+                                }`}
+                              >
+                                {tenth.total.status}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })()}
                     </tbody>
                   </table>
                 </div>
               </div>
+
+              {/* Ringkasan Neonatal BBL & APGAR */}
+              {analytics.neonatalAnalytics && (
+                <div className="space-y-1.5">
+                  <h5 className="text-xs font-bold text-[#064E3B]">
+                    Ringkasan Neonatal: Keterangan Bayi (BBL) &amp; APGAR Skor 1&apos; / 5&apos;
+                  </h5>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {analytics.neonatalAnalytics.bblKeys.map((k) => (
+                      <div key={k} className="rounded-xl bg-[#F6FAF7] border border-[#DCE7DF] p-2 text-center">
+                        <div className="text-[10px] font-semibold text-[#55695E] truncate">{k}</div>
+                        <div className="font-mono text-sm font-extrabold text-[#064E3B] tabular-nums">
+                          {analytics.neonatalAnalytics.bblTotals[k] || 0} bayi
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* 6 SKP Preview */}
               <div className="space-y-1.5">

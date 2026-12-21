@@ -92,6 +92,7 @@ import {
   IPI_DEFAULT_BEDS,
   IPI_DEFAULT_REFERENCES,
   IPI_UNIT_LABELS,
+  parseIpiApgarScores,
   toIpiQuarter,
 } from '../src/shared/ipi.ts';
 
@@ -1768,65 +1769,80 @@ export function createInitialIpiSeed(): IpiStateBundle {
     imd?: string;
     pmk?: string;
     asi?: string;
+    risikoJatuh?: string;
+    statusInfeksius?: string;
+    surveilansPpi?: string;
+    jenisInsiden?: string;
+    sasaranKeselamatan?: string;
   }> = [
     {
       bedId: 'BED-ICU-01', noRm: '00-28-41-01', nama: 'Tn. Ahmad Subarjo', jk: 'L', dob: '1964-05-12',
       jaminan: 'BPJS Kesehatan', asal: 'IGD', daysAgo: 3, jam: '08:20', dpjp: 'dr. M. Husain, Sp.An',
       icd: 'J96.0', diag: 'Gagal Napas Akut (Acute Respiratory Failure)', alat: 'Ventilator Mekanik',
       inc: false, prio: 'Prioritas 1', apache: 'APACHE II: 22',
+      risikoJatuh: 'Tinggi', statusInfeksius: 'Non Infeksius', surveilansPpi: 'Tidak Ada',
     },
     {
       bedId: 'BED-ICU-02', noRm: '00-28-41-19', nama: 'Ny. Siti Fatimah', jk: 'P', dob: '1971-11-03',
       jaminan: 'BPJS Kesehatan', asal: 'IBS / Kamar Operasi', daysAgo: 2, jam: '14:40', dpjp: 'dr. M. Husain, Sp.An',
       icd: 'R57.2', diag: 'Syok Septik (Septic Shock)', alat: 'Ventilator Mekanik',
       inc: false, prio: 'Prioritas 1', apache: 'SOFA: 9',
+      risikoJatuh: 'Tinggi', statusInfeksius: 'Infeksius', surveilansPpi: 'Tidak Ada',
     },
     {
       bedId: 'BED-ICU-03', noRm: '00-28-42-05', nama: 'Tn. Dedi Kurniawan', jk: 'L', dob: '1958-08-19',
       jaminan: 'UHC / Karawang Sehat', asal: 'IGD', daysAgo: 2, jam: '19:15', dpjp: 'dr. Ryan Tresna Putra, Sp.PD',
       icd: 'I50.0', diag: 'Gagal Jantung Kongestif (CHF)', alat: 'HFNC',
       inc: false, prio: 'Prioritas 2', apache: 'APACHE II: 15',
+      risikoJatuh: 'Tinggi', statusInfeksius: 'Non Infeksius', surveilansPpi: 'Tidak Ada',
     },
     {
       bedId: 'BED-ICU-04', noRm: '00-28-42-44', nama: 'Ny. Rina Wati', jk: 'P', dob: '1993-02-27',
       jaminan: 'BPJS Kesehatan', asal: 'PONEK / VK', daysAgo: 1, jam: '22:10', dpjp: 'dr. Yandi Jayaprana, Sp.OG',
       icd: 'O15.0', diag: 'Eklampsia / Preeklampsia Berat Pasca SC', alat: 'O2 Kanul/NRM',
       inc: false, prio: 'Prioritas 2', apache: 'SOFA: 5',
+      risikoJatuh: 'Sedang', statusInfeksius: 'Non Infeksius', surveilansPpi: 'Tidak Ada',
     },
     {
       bedId: 'BED-ISO-ICU-01', noRm: '00-28-43-02', nama: 'Tn. Slamet Riyadi', jk: 'L', dob: '1969-09-14',
       jaminan: 'BPJS Kesehatan', asal: 'Rawat Inap (Step-Up)', daysAgo: 4, jam: '10:05', dpjp: 'dr. M. Husain, Sp.An',
       icd: 'J18.0', diag: 'Bronkopneumonia Berat', alat: 'HFNC',
       inc: false, prio: 'Prioritas 1', apache: 'APACHE II: 19',
+      risikoJatuh: 'Tinggi', statusInfeksius: 'Infeksius', surveilansPpi: 'Hospital Acquired Pneumonia',
     },
     {
       bedId: 'BED-PICU-01', noRm: '00-28-43-18', nama: 'An. Rafa Pratama', jk: 'L', dob: `${yearNow - 6}-04-10`,
       jaminan: 'BPJS Kesehatan', asal: 'IGD', daysAgo: 2, jam: '11:30', dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A',
       icd: 'A91', diag: 'Dengue Shock Syndrome (DSS) / DHF Berat', alat: 'O2 Kanul/NRM', inc: false,
+      risikoJatuh: 'Tinggi', statusInfeksius: 'Non Infeksius', surveilansPpi: 'Tidak Ada',
     },
     {
       bedId: 'BED-NICU-01', noRm: '00-28-44-01', nama: 'By. Ny. Wulandari', jk: 'L', dob: shiftIso(3),
       jaminan: 'BPJS Kesehatan', asal: 'PONEK / VK', daysAgo: 3, jam: '03:45', dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A',
       icd: 'P22.0', diag: 'Respiratory Distress Syndrome (RDS / HMD)', alat: 'Ventilator Mekanik',
-      inc: true, berat: 1850, gestasi: '33', apgar: '5/7', asfiksia: 'Ya',
+      inc: true, berat: 1420, gestasi: '31', apgar: '4/7', asfiksia: 'Ya',
+      risikoJatuh: 'Tinggi', statusInfeksius: 'Non Infeksius', surveilansPpi: 'Tidak Ada',
     },
     {
       bedId: 'BED-NICU-02', noRm: '00-28-44-09', nama: 'By. Ny. Lilis Suryani', jk: 'P', dob: shiftIso(2),
       jaminan: 'UHC / Karawang Sehat', asal: 'PONEK / VK', daysAgo: 2, jam: '16:20', dpjp: 'dr. Erick Kristianto Adityatama, Sp.A',
       icd: 'P07.1', diag: 'Berat Badan Lahir Rendah (BBLR 1500-2500g)', alat: 'CPAP',
-      inc: true, berat: 1720, gestasi: '34', apgar: '6/8', asfiksia: 'Tidak',
+      inc: true, berat: 1720, gestasi: '34', apgar: '6/8', asfiksia: 'Ya',
+      risikoJatuh: 'Tinggi', statusInfeksius: 'Non Infeksius', surveilansPpi: 'Tidak Ada',
     },
     {
       bedId: 'BED-PERINA-01', noRm: '00-28-44-22', nama: 'By. Ny. Dewi Kartika', jk: 'P', dob: shiftIso(2),
       jaminan: 'BPJS Kesehatan', asal: 'PONEK / VK', daysAgo: 2, jam: '09:10', dpjp: 'dr. Erick Kristianto Adityatama, Sp.A',
       icd: 'P59.9', diag: 'Ikterus Neonatorum / Hiperbilirubinemia', alat: 'Tanpa Alat',
       inc: false, berat: 2850, gestasi: '38', apgar: '8/9', imd: 'Ya', pmk: 'Eksklusi', asi: 'Ya',
+      risikoJatuh: 'Sedang', statusInfeksius: 'Non Infeksius', surveilansPpi: 'Tidak Ada',
     },
     {
       bedId: 'BED-PERINA-02', noRm: '00-28-44-35', nama: 'By. Ny. Nurhayati', jk: 'L', dob: shiftIso(1),
       jaminan: 'Umum', asal: 'NICU (Step-Down)', daysAgo: 1, jam: '15:00', dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A',
       icd: 'P07.1', diag: 'Berat Badan Lahir Rendah (BBLR 1500-2500g)', alat: 'O2 Kanul/NRM',
       inc: false, berat: 2150, gestasi: '35', apgar: '7/9', imd: 'Ya', pmk: 'Ya', asi: 'Ya',
+      risikoJatuh: 'Sedang', statusInfeksius: 'Non Infeksius', surveilansPpi: 'Tidak Ada',
     },
   ];
 
@@ -1838,6 +1854,10 @@ export function createInitialIpiSeed(): IpiStateBundle {
     const usia = calcIpiUsia(s.dob, bed.kodeUnit, tglMasuk);
     const isNeo = bed.kodeUnit === 'NICU' || bed.kodeUnit === 'PERINA';
     const pakaiVent = s.alat === 'Ventilator Mekanik';
+    const apgarParsed = isNeo ? parseIpiApgarScores(s.apgar || '8/9') : { m1: null, m5: null };
+    const isAsf = isNeo && (s.asfiksia === 'Ya' || (apgarParsed.m1 !== null && apgarParsed.m1 < 7));
+    const isBblr = isNeo && s.berat !== undefined && s.berat < 2500;
+    const risikoJatuh = s.risikoJatuh || (bed.kodeUnit === 'ICU' || bed.kodeUnit === 'PICU' ? 'Tinggi' : 'Sedang');
 
     const ep: IpiEpisode = {
       idEpisode,
@@ -1884,22 +1904,37 @@ export function createInitialIpiSeed(): IpiStateBundle {
       isReadmissionPicu48j: false,
       beratLahirGram: isNeo ? s.berat || null : null,
       kategoriBbl: isNeo && s.berat ? calcIpiKategoriBbl(s.berat) : 'N/A',
+      keteranganBbl: isNeo && s.berat ? calcIpiKategoriBbl(s.berat) : 'N/A',
+      statusPenangananBblr: isBblr ? 'Berhasil' : 'N/A',
+      kriteriaInklusiBblr: isBblr ? 'Inklusi' : 'N/A',
       usiaGestasiMinggu: isNeo ? s.gestasi || '37' : 'N/A',
+      apgarMenit1: apgarParsed.m1,
+      kriteriaAsfiksiaApgar: isNeo ? (isAsf ? 'Iya' : 'Tidak') : 'N/A',
+      terpasangAlatNapasAsf: isAsf ? (s.alat !== 'Tanpa Alat' ? 'Iya' : 'Tidak') : 'N/A',
+      apgarMenit5: apgarParsed.m5,
+      kriteriaInklusiAsfiksia: isAsf ? 'Inklusi' : 'N/A',
       apgar15: isNeo ? s.apgar || '8/9' : 'N/A',
       tempatLahir: isNeo ? 'Dalam RSUD' : 'N/A',
       eksklusiKongenitalFatal: false,
-      kasusAsfiksia: bed.kodeUnit === 'NICU' ? s.asfiksia || 'Tidak' : 'N/A',
+      kasusAsfiksia: isNeo ? (isAsf ? 'Ya' : 'Tidak') : 'N/A',
       outcomeAsfiksia: 'N/A',
       pelaksanaanImd1Jam: bed.kodeUnit === 'PERINA' ? s.imd || 'Ya' : 'N/A',
       pelaksanaanPmk: bed.kodeUnit === 'PERINA' ? s.pmk || 'Eksklusi' : 'N/A',
       edukasiAsiEksklusif: bed.kodeUnit === 'PERINA' ? s.asi || 'Ya' : 'N/A',
+      risikoJatuh,
+      upayaCegahJatuh: risikoJatuh === 'Tinggi' ? 'Patuh' : 'N/A',
+      identifikasiPasien: 'Patuh',
+      jenisInsiden: s.jenisInsiden || 'Tidak Cedera',
+      sasaranKeselamatan: s.sasaranKeselamatan || 'Tidak Ada',
+      statusInfeksius: s.statusInfeksius || 'Non Infeksius',
+      surveilansPpi: s.surveilansPpi || 'Tidak Ada',
       tglKeluar: '',
       jamKeluar: '',
       caraKeluar: '',
       unitTujuanPindah: '',
       kategoriMeninggal: '',
       lamaDirawatLos: 0,
-      kejadianVapHais: false,
+      kejadianVapHais: s.surveilansPpi === 'Ventilator Acquired Pneumonia',
       catatanKlinis: 'Observasi hemodinamik & saturasi ketat.',
     };
 
@@ -1940,25 +1975,31 @@ export function createInitialIpiSeed(): IpiStateBundle {
     imd?: string;
     pmk?: string;
     asi?: string;
+    apgar?: string;
+    risikoJatuh?: string;
+    jenisInsiden?: string;
+    sasaranKeselamatan?: string;
+    statusInfeksius?: string;
+    surveilansPpi?: string;
   }> = [
-    { unit: 'ICU', bedId: 'BED-ICU-05', noBed: 'ICU-05', nama: 'Tn. Haryanto', jk: 'L', dob: '1962-03-11', dpjp: 'dr. M. Husain, Sp.An', icd: 'I21.9', diag: 'Infark Miokard Akut (STEMI/NSTEMI)', alat: 'O2 Kanul/NRM', caraKeluar: 'Pindah Ruang Rawat Inap', los: 4, daysAgoKeluar: 1, jaminan: 'BPJS Kesehatan', asal: 'IGD' },
-    { unit: 'ICU', bedId: 'BED-ICU-06', noBed: 'ICU-06', nama: 'Ny. Warsini', jk: 'P', dob: '1955-07-22', dpjp: 'dr. Ryan Tresna Putra, Sp.PD', icd: 'I61.9', diag: 'Stroke Hemoragik (Intracerebral Hemorrhage)', alat: 'Ventilator Mekanik', caraKeluar: 'Meninggal >= 48 Jam', los: 5, daysAgoKeluar: 4, jaminan: 'BPJS Kesehatan', asal: 'IGD' },
-    { unit: 'ICU', bedId: 'BED-ICU-07', noBed: 'ICU-07', nama: 'Tn. Mulyadi', jk: 'L', dob: '1970-12-01', dpjp: 'dr. Ditto Rudifar Pribadi, Sp.B', icd: 'K65.0', diag: 'Peritonitis Generalisata Pasca Laparotomi', alat: 'Ventilator Mekanik', caraKeluar: 'Pindah Ruang Rawat Inap', los: 4, daysAgoKeluar: 6, jaminan: 'UHC / Karawang Sehat', asal: 'IBS / Kamar Operasi' },
-    { unit: 'ICU', bedId: 'BED-ICU-01', noBed: 'ICU-01', nama: 'Tn. Endang Supriatna', jk: 'L', dob: '1967-04-18', dpjp: 'dr. M. Husain, Sp.An', icd: 'E10.1', diag: 'Ketoasidosis Diabetikum (KAD)', alat: 'HFNC', caraKeluar: 'Pindah Ruang Rawat Inap', los: 3, daysAgoKeluar: 9, jaminan: 'BPJS Kesehatan', asal: 'IGD' },
-    { unit: 'ICU', bedId: 'BED-ICU-02', noBed: 'ICU-02', nama: 'Tn. Endang Supriatna', jk: 'L', dob: '1967-04-18', dpjp: 'dr. M. Husain, Sp.An', icd: 'E10.1', diag: 'Ketoasidosis Diabetikum (KAD)', alat: 'Ventilator Mekanik', caraKeluar: 'Pindah Ruang Rawat Inap', los: 3, daysAgoKeluar: 5, jaminan: 'BPJS Kesehatan', asal: 'Rawat Inap (Step-Up)', readmIcu: true },
-    { unit: 'ICU', bedId: 'BED-ICU-03', noBed: 'ICU-03', nama: 'Ny. Sumarni', jk: 'P', dob: '1959-01-09', dpjp: 'dr. Ryan Tresna Putra, Sp.PD', icd: 'N17.9', diag: 'Acute Kidney Injury (AKI) Berat', alat: 'O2 Kanul/NRM', caraKeluar: 'Pindah Ruang Rawat Inap', los: 4, daysAgoKeluar: 13, jaminan: 'BPJS Kesehatan', asal: 'Rawat Inap (Step-Up)' },
-    { unit: 'ICU', bedId: 'BED-ICU-04', noBed: 'ICU-04', nama: 'Tn. Jajang Nurjaman', jk: 'L', dob: '1980-06-25', dpjp: 'dr. Ditto Rudifar Pribadi, Sp.B', icd: 'S06.9', diag: 'Cedera Kepala Berat (TBI)', alat: 'Ventilator Mekanik', caraKeluar: 'Dirujuk RS Lain', los: 2, daysAgoKeluar: 16, jaminan: 'Jasa Raharja', asal: 'IGD' },
-    { unit: 'ICU', bedId: 'BED-ISO-ICU-02', noBed: 'ISO-ICU-02', nama: 'Tn. Asep Saepudin', jk: 'L', dob: '1965-10-30', dpjp: 'dr. M. Husain, Sp.An', icd: 'R57.2', diag: 'Syok Septik (Septic Shock)', alat: 'Ventilator Mekanik', caraKeluar: 'Meninggal < 48 Jam', los: 1, daysAgoKeluar: 20, jaminan: 'BPJS Kesehatan', asal: 'IGD' },
-    { unit: 'PICU', bedId: 'BED-PICU-02', noBed: 'PICU-02', nama: 'An. Keyla Putri', jk: 'P', dob: `${yearNow - 4}-08-14`, dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'J18.0', diag: 'Bronkopneumonia Berat', alat: 'HFNC', caraKeluar: 'Pindah Ruang Rawat Inap', los: 4, daysAgoKeluar: 3, jaminan: 'BPJS Kesehatan', asal: 'IGD', kondisiPicu: 'Stabil' },
-    { unit: 'PICU', bedId: 'BED-PICU-01', noBed: 'PICU-01', nama: 'An. Bima Sakti', jk: 'L', dob: `${yearNow - 7}-02-19`, dpjp: 'dr. Erick Kristianto Adityatama, Sp.A', icd: 'G41.9', diag: 'Status Epileptikus', alat: 'O2 Kanul/NRM', caraKeluar: 'Pindah Ruang Rawat Inap', los: 3, daysAgoKeluar: 8, jaminan: 'UHC / Karawang Sehat', asal: 'IGD', kondisiPicu: 'Stabil' },
-    { unit: 'PICU', bedId: 'BED-PICU-02', noBed: 'PICU-02', nama: 'An. Nabila Azahra', jk: 'P', dob: `${yearNow - 3}-11-05`, dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'A91', diag: 'Dengue Shock Syndrome (DSS) / DHF Berat', alat: 'O2 Kanul/NRM', caraKeluar: 'Pindah Ruang Rawat Inap', los: 3, daysAgoKeluar: 14, jaminan: 'BPJS Kesehatan', asal: 'IGD', kondisiPicu: 'Stabil' },
-    { unit: 'NICU', bedId: 'BED-NICU-01', noBed: 'NICU-01', nama: 'By. Ny. Rahma', jk: 'L', dob: shiftIso(11), dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'P07.1', diag: 'Berat Badan Lahir Rendah (BBLR 1500-2500g)', alat: 'CPAP', caraKeluar: 'Pindah NICU / Perinatologi', los: 5, daysAgoKeluar: 6, jaminan: 'BPJS Kesehatan', asal: 'PONEK / VK', berat: 1920, asfiksia: 'Ya', outAsfiksia: 'Berhasil' },
-    { unit: 'NICU', bedId: 'BED-NICU-02', noBed: 'NICU-02', nama: 'By. Ny. Tuti Alawiyah', jk: 'P', dob: shiftIso(17), dpjp: 'dr. Erick Kristianto Adityatama, Sp.A', icd: 'P21.0', diag: 'Asfiksia Neonatorum Berat', alat: 'Ventilator Mekanik', caraKeluar: 'Pindah NICU / Perinatologi', los: 6, daysAgoKeluar: 11, jaminan: 'UHC / Karawang Sehat', asal: 'PONEK / VK', berat: 2250, asfiksia: 'Ya', outAsfiksia: 'Berhasil' },
-    { unit: 'NICU', bedId: 'BED-NICU-01', noBed: 'NICU-01', nama: 'By. Ny. Yulianti', jk: 'L', dob: shiftIso(24), dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'P07.1', diag: 'Berat Badan Lahir Rendah (BBLR 1500-2500g)', alat: 'CPAP', caraKeluar: 'Pulang Sembuh / Perbaikan', los: 7, daysAgoKeluar: 17, jaminan: 'BPJS Kesehatan', asal: 'PONEK / VK', berat: 2100, asfiksia: 'Tidak' },
-    { unit: 'PERINA', bedId: 'BED-PERINA-03', noBed: 'PERINA-03', nama: 'By. Ny. Nengsih', jk: 'P', dob: shiftIso(6), dpjp: 'dr. Erick Kristianto Adityatama, Sp.A', icd: 'P59.9', diag: 'Ikterus Neonatorum / Hiperbilirubinemia', alat: 'Tanpa Alat', caraKeluar: 'Pulang Sembuh / Perbaikan', los: 3, daysAgoKeluar: 3, jaminan: 'BPJS Kesehatan', asal: 'PONEK / VK', berat: 2900, imd: 'Ya', pmk: 'Eksklusi', asi: 'Ya' },
-    { unit: 'PERINA', bedId: 'BED-PERINA-04', noBed: 'PERINA-04', nama: 'By. Ny. Susi Susanti', jk: 'L', dob: shiftIso(10), dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'P22.1', diag: 'Transient Tachypnea of the Newborn (TTN)', alat: 'O2 Kanul/NRM', caraKeluar: 'Pulang Sembuh / Perbaikan', los: 4, daysAgoKeluar: 6, jaminan: 'BPJS Kesehatan', asal: 'PONEK / VK', berat: 2420, imd: 'Ya', pmk: 'Ya', asi: 'Ya' },
-    { unit: 'PERINA', bedId: 'BED-PERINA-05', noBed: 'PERINA-05', nama: 'By. Ny. Iis Dahlia', jk: 'P', dob: shiftIso(15), dpjp: 'dr. Erick Kristianto Adityatama, Sp.A', icd: 'P70.4', diag: 'Hipoglikemia Neonatal', alat: 'Tanpa Alat', caraKeluar: 'Pulang Sembuh / Perbaikan', los: 3, daysAgoKeluar: 12, jaminan: 'Umum', asal: 'PONEK / VK', berat: 2300, imd: 'Ya', pmk: 'Ya', asi: 'Ya' },
-    { unit: 'PERINA', bedId: 'BED-PERINA-06', noBed: 'PERINA-06', nama: 'By. Ny. Aan Hasanah', jk: 'L', dob: shiftIso(19), dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'P07.1', diag: 'Berat Badan Lahir Rendah (BBLR 1500-2500g)', alat: 'Tanpa Alat', caraKeluar: 'Pulang Sembuh / Perbaikan', los: 5, daysAgoKeluar: 14, jaminan: 'UHC / Karawang Sehat', asal: 'NICU (Step-Down)', berat: 2050, imd: 'Eksklusi', pmk: 'Ya', asi: 'Ya' },
+    { unit: 'ICU', bedId: 'BED-ICU-05', noBed: 'ICU-05', nama: 'Tn. Haryanto', jk: 'L', dob: '1962-03-11', dpjp: 'dr. M. Husain, Sp.An', icd: 'I21.9', diag: 'Infark Miokard Akut (STEMI/NSTEMI)', alat: 'O2 Kanul/NRM', caraKeluar: 'Pindah Ruang Rawat Inap', los: 4, daysAgoKeluar: 1, jaminan: 'BPJS Kesehatan', asal: 'IGD', risikoJatuh: 'Tinggi' },
+    { unit: 'ICU', bedId: 'BED-ICU-06', noBed: 'ICU-06', nama: 'Ny. Warsini', jk: 'P', dob: '1955-07-22', dpjp: 'dr. Ryan Tresna Putra, Sp.PD', icd: 'I61.9', diag: 'Stroke Hemoragik (Intracerebral Hemorrhage)', alat: 'Ventilator Mekanik', caraKeluar: 'Meninggal >= 48 Jam', los: 5, daysAgoKeluar: 4, jaminan: 'BPJS Kesehatan', asal: 'IGD', risikoJatuh: 'Tinggi' },
+    { unit: 'ICU', bedId: 'BED-ICU-07', noBed: 'ICU-07', nama: 'Tn. Mulyadi', jk: 'L', dob: '1970-12-01', dpjp: 'dr. Ditto Rudifar Pribadi, Sp.B', icd: 'K65.0', diag: 'Peritonitis Generalisata Pasca Laparotomi', alat: 'Ventilator Mekanik', caraKeluar: 'Pindah Ruang Rawat Inap', los: 4, daysAgoKeluar: 6, jaminan: 'UHC / Karawang Sehat', asal: 'IBS / Kamar Operasi', risikoJatuh: 'Tinggi', surveilansPpi: 'Infeksi Daerah Operasi', statusInfeksius: 'Infeksius' },
+    { unit: 'ICU', bedId: 'BED-ICU-01', noBed: 'ICU-01', nama: 'Tn. Endang Supriatna', jk: 'L', dob: '1967-04-18', dpjp: 'dr. M. Husain, Sp.An', icd: 'E10.1', diag: 'Ketoasidosis Diabetikum (KAD)', alat: 'HFNC', caraKeluar: 'Pindah Ruang Rawat Inap', los: 3, daysAgoKeluar: 9, jaminan: 'BPJS Kesehatan', asal: 'IGD', risikoJatuh: 'Sedang', jenisInsiden: 'Kondisi Potensial Cedera', sasaranKeselamatan: 'Keamanan Obat' },
+    { unit: 'ICU', bedId: 'BED-ICU-02', noBed: 'ICU-02', nama: 'Tn. Endang Supriatna', jk: 'L', dob: '1967-04-18', dpjp: 'dr. M. Husain, Sp.An', icd: 'E10.1', diag: 'Ketoasidosis Diabetikum (KAD)', alat: 'Ventilator Mekanik', caraKeluar: 'Pindah Ruang Rawat Inap', los: 3, daysAgoKeluar: 5, jaminan: 'BPJS Kesehatan', asal: 'Rawat Inap (Step-Up)', readmIcu: true, risikoJatuh: 'Tinggi' },
+    { unit: 'ICU', bedId: 'BED-ICU-03', noBed: 'ICU-03', nama: 'Ny. Sumarni', jk: 'P', dob: '1959-01-09', dpjp: 'dr. Ryan Tresna Putra, Sp.PD', icd: 'N17.9', diag: 'Acute Kidney Injury (AKI) Berat', alat: 'O2 Kanul/NRM', caraKeluar: 'Pindah Ruang Rawat Inap', los: 4, daysAgoKeluar: 13, jaminan: 'BPJS Kesehatan', asal: 'Rawat Inap (Step-Up)', risikoJatuh: 'Tinggi', surveilansPpi: 'Phlebitis' },
+    { unit: 'ICU', bedId: 'BED-ICU-04', noBed: 'ICU-04', nama: 'Tn. Jajang Nurjaman', jk: 'L', dob: '1980-06-25', dpjp: 'dr. Ditto Rudifar Pribadi, Sp.B', icd: 'S06.9', diag: 'Cedera Kepala Berat (TBI)', alat: 'Ventilator Mekanik', caraKeluar: 'Dirujuk RS Lain', los: 2, daysAgoKeluar: 16, jaminan: 'Jasa Raharja', asal: 'IGD', risikoJatuh: 'Tinggi' },
+    { unit: 'ICU', bedId: 'BED-ISO-ICU-02', noBed: 'ISO-ICU-02', nama: 'Tn. Asep Saepudin', jk: 'L', dob: '1965-10-30', dpjp: 'dr. M. Husain, Sp.An', icd: 'R57.2', diag: 'Syok Septik (Septic Shock)', alat: 'Ventilator Mekanik', caraKeluar: 'Meninggal < 48 Jam', los: 1, daysAgoKeluar: 20, jaminan: 'BPJS Kesehatan', asal: 'IGD', risikoJatuh: 'Tinggi', statusInfeksius: 'Infeksius' },
+    { unit: 'PICU', bedId: 'BED-PICU-02', noBed: 'PICU-02', nama: 'An. Keyla Putri', jk: 'P', dob: `${yearNow - 4}-08-14`, dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'J18.0', diag: 'Bronkopneumonia Berat', alat: 'HFNC', caraKeluar: 'Pindah Ruang Rawat Inap', los: 4, daysAgoKeluar: 3, jaminan: 'BPJS Kesehatan', asal: 'IGD', kondisiPicu: 'Stabil', risikoJatuh: 'Tinggi', statusInfeksius: 'Infeksius' },
+    { unit: 'PICU', bedId: 'BED-PICU-01', noBed: 'PICU-01', nama: 'An. Bima Sakti', jk: 'L', dob: `${yearNow - 7}-02-19`, dpjp: 'dr. Erick Kristianto Adityatama, Sp.A', icd: 'G41.9', diag: 'Status Epileptikus', alat: 'O2 Kanul/NRM', caraKeluar: 'Pindah Ruang Rawat Inap', los: 3, daysAgoKeluar: 8, jaminan: 'UHC / Karawang Sehat', asal: 'IGD', kondisiPicu: 'Stabil', risikoJatuh: 'Tinggi', jenisInsiden: 'Kejadian Nyaris Cedera', sasaranKeselamatan: 'Komunikasi Efektif' },
+    { unit: 'PICU', bedId: 'BED-PICU-02', noBed: 'PICU-02', nama: 'An. Nabila Azahra', jk: 'P', dob: `${yearNow - 3}-11-05`, dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'A91', diag: 'Dengue Shock Syndrome (DSS) / DHF Berat', alat: 'O2 Kanul/NRM', caraKeluar: 'Pindah Ruang Rawat Inap', los: 3, daysAgoKeluar: 14, jaminan: 'BPJS Kesehatan', asal: 'IGD', kondisiPicu: 'Stabil', risikoJatuh: 'Sedang' },
+    { unit: 'NICU', bedId: 'BED-NICU-01', noBed: 'NICU-01', nama: 'By. Ny. Rahma', jk: 'L', dob: shiftIso(11), dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'P07.1', diag: 'Berat Badan Lahir Rendah (BBLR 1500-2500g)', alat: 'CPAP', caraKeluar: 'Pindah NICU / Perinatologi', los: 5, daysAgoKeluar: 6, jaminan: 'BPJS Kesehatan', asal: 'PONEK / VK', berat: 1920, apgar: '5/8', asfiksia: 'Ya', outAsfiksia: 'Berhasil', risikoJatuh: 'Tinggi' },
+    { unit: 'NICU', bedId: 'BED-NICU-02', noBed: 'NICU-02', nama: 'By. Ny. Tuti Alawiyah', jk: 'P', dob: shiftIso(17), dpjp: 'dr. Erick Kristianto Adityatama, Sp.A', icd: 'P21.0', diag: 'Asfiksia Neonatorum Berat', alat: 'Ventilator Mekanik', caraKeluar: 'Pindah NICU / Perinatologi', los: 6, daysAgoKeluar: 11, jaminan: 'UHC / Karawang Sehat', asal: 'PONEK / VK', berat: 1380, apgar: '3/6', asfiksia: 'Ya', outAsfiksia: 'Berhasil', risikoJatuh: 'Tinggi' },
+    { unit: 'NICU', bedId: 'BED-NICU-01', noBed: 'NICU-01', nama: 'By. Ny. Yulianti', jk: 'L', dob: shiftIso(24), dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'P07.1', diag: 'Berat Badan Lahir Rendah (BBLR 1500-2500g)', alat: 'CPAP', caraKeluar: 'Pulang Sembuh / Perbaikan', los: 7, daysAgoKeluar: 17, jaminan: 'BPJS Kesehatan', asal: 'PONEK / VK', berat: 2100, apgar: '7/9', asfiksia: 'Tidak', risikoJatuh: 'Sedang' },
+    { unit: 'PERINA', bedId: 'BED-PERINA-03', noBed: 'PERINA-03', nama: 'By. Ny. Nengsih', jk: 'P', dob: shiftIso(6), dpjp: 'dr. Erick Kristianto Adityatama, Sp.A', icd: 'P59.9', diag: 'Ikterus Neonatorum / Hiperbilirubinemia', alat: 'Tanpa Alat', caraKeluar: 'Pulang Sembuh / Perbaikan', los: 3, daysAgoKeluar: 3, jaminan: 'BPJS Kesehatan', asal: 'PONEK / VK', berat: 2900, apgar: '8/9', imd: 'Ya', pmk: 'Eksklusi', asi: 'Ya', risikoJatuh: 'Rendah' },
+    { unit: 'PERINA', bedId: 'BED-PERINA-04', noBed: 'PERINA-04', nama: 'By. Ny. Susi Susanti', jk: 'L', dob: shiftIso(10), dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'P22.1', diag: 'Transient Tachypnea of the Newborn (TTN)', alat: 'O2 Kanul/NRM', caraKeluar: 'Pulang Sembuh / Perbaikan', los: 4, daysAgoKeluar: 6, jaminan: 'BPJS Kesehatan', asal: 'PONEK / VK', berat: 4150, apgar: '8/9', imd: 'Ya', pmk: 'Eksklusi', asi: 'Ya', risikoJatuh: 'Sedang' },
+    { unit: 'PERINA', bedId: 'BED-PERINA-05', noBed: 'PERINA-05', nama: 'By. Ny. Iis Dahlia', jk: 'P', dob: shiftIso(15), dpjp: 'dr. Erick Kristianto Adityatama, Sp.A', icd: 'P70.4', diag: 'Hipoglikemia Neonatal', alat: 'Tanpa Alat', caraKeluar: 'Pulang Sembuh / Perbaikan', los: 3, daysAgoKeluar: 12, jaminan: 'Umum', asal: 'PONEK / VK', berat: 2300, apgar: '7/9', imd: 'Ya', pmk: 'Ya', asi: 'Ya', risikoJatuh: 'Sedang' },
+    { unit: 'PERINA', bedId: 'BED-PERINA-06', noBed: 'PERINA-06', nama: 'By. Ny. Aan Hasanah', jk: 'L', dob: shiftIso(19), dpjp: 'dr. Nia Kaniasari Definingsih, Sp.A', icd: 'P07.1', diag: 'Berat Badan Lahir Rendah (BBLR 1500-2500g)', alat: 'Tanpa Alat', caraKeluar: 'Pulang Sembuh / Perbaikan', los: 5, daysAgoKeluar: 14, jaminan: 'UHC / Karawang Sehat', asal: 'NICU (Step-Down)', berat: 2050, apgar: '6/8', imd: 'Eksklusi', pmk: 'Ya', asi: 'Ya', risikoJatuh: 'Sedang' },
   ];
 
   // Add current-month + previous-months episodes for rich 12-month trend
@@ -1969,6 +2010,13 @@ export function createInitialIpiSeed(): IpiStateBundle {
     const usia = calcIpiUsia(h.dob, h.unit, tglMasuk);
     const isNeo = h.unit === 'NICU' || h.unit === 'PERINA';
     const pakaiVent = h.alat === 'Ventilator Mekanik';
+    const berat = isNeo ? h.berat || 2600 : null;
+    const katBbl = isNeo && berat ? calcIpiKategoriBbl(berat) : 'N/A';
+    const isBblr = isNeo && berat !== null && berat < 2500;
+    const apgarStr = isNeo ? h.apgar || '8/9' : 'N/A';
+    const apgarParsed = isNeo ? parseIpiApgarScores(apgarStr) : { m1: null, m5: null };
+    const isAsf = isNeo && (h.asfiksia === 'Ya' || (apgarParsed.m1 !== null && apgarParsed.m1 < 7));
+    const risikoJatuh = h.risikoJatuh || (h.unit === 'ICU' || h.unit === 'PICU' ? 'Tinggi' : 'Sedang');
 
     episodes.push({
       idEpisode,
@@ -2022,17 +2070,32 @@ export function createInitialIpiSeed(): IpiStateBundle {
       kejadianJatuhCacat: false,
       kondisiPindahRanap: h.unit === 'PICU' ? h.kondisiPicu || 'Stabil' : 'N/A',
       isReadmissionPicu48j: false,
-      beratLahirGram: isNeo ? h.berat || 2600 : null,
-      kategoriBbl: isNeo ? calcIpiKategoriBbl(h.berat || 2600) : 'N/A',
+      beratLahirGram: berat,
+      kategoriBbl: katBbl,
+      keteranganBbl: katBbl,
+      statusPenangananBblr: isBblr ? (h.caraKeluar.includes('Meninggal') ? 'Tidak Berhasil' : 'Berhasil') : 'N/A',
+      kriteriaInklusiBblr: isBblr ? 'Inklusi' : 'N/A',
       usiaGestasiMinggu: isNeo ? '36' : 'N/A',
-      apgar15: isNeo ? '7/9' : 'N/A',
+      apgarMenit1: apgarParsed.m1,
+      kriteriaAsfiksiaApgar: isNeo ? (isAsf ? 'Iya' : 'Tidak') : 'N/A',
+      terpasangAlatNapasAsf: isAsf ? (h.alat !== 'Tanpa Alat' ? 'Iya' : 'Tidak') : 'N/A',
+      apgarMenit5: apgarParsed.m5,
+      kriteriaInklusiAsfiksia: isAsf ? 'Inklusi' : 'N/A',
+      apgar15: apgarStr,
       tempatLahir: isNeo ? 'Dalam RSUD' : 'N/A',
       eksklusiKongenitalFatal: false,
-      kasusAsfiksia: h.unit === 'NICU' ? h.asfiksia || 'Tidak' : 'N/A',
-      outcomeAsfiksia: h.unit === 'NICU' && h.asfiksia === 'Ya' ? h.outAsfiksia || 'Berhasil' : 'N/A',
+      kasusAsfiksia: isNeo ? (isAsf ? 'Ya' : 'Tidak') : 'N/A',
+      outcomeAsfiksia: isAsf ? h.outAsfiksia || 'Berhasil' : 'N/A',
       pelaksanaanImd1Jam: h.unit === 'PERINA' ? h.imd || 'Ya' : 'N/A',
-      pelaksanaanPmk: h.unit === 'PERINA' ? h.pmk || 'Ya' : 'N/A',
+      pelaksanaanPmk: h.unit === 'PERINA' ? h.pmk || (isBblr ? 'Ya' : 'Eksklusi') : 'N/A',
       edukasiAsiEksklusif: h.unit === 'PERINA' ? h.asi || 'Ya' : 'N/A',
+      risikoJatuh,
+      upayaCegahJatuh: risikoJatuh === 'Tinggi' ? 'Patuh' : 'N/A',
+      identifikasiPasien: 'Patuh',
+      jenisInsiden: h.jenisInsiden || 'Tidak Cedera',
+      sasaranKeselamatan: h.sasaranKeselamatan || 'Tidak Ada',
+      statusInfeksius: h.statusInfeksius || 'Non Infeksius',
+      surveilansPpi: h.surveilansPpi || 'Tidak Ada',
       tglKeluar,
       jamKeluar: '14:30',
       caraKeluar: h.caraKeluar,
@@ -2044,7 +2107,7 @@ export function createInitialIpiSeed(): IpiStateBundle {
             ? '>=48 Jam'
             : '',
       lamaDirawatLos: h.los,
-      kejadianVapHais: false,
+      kejadianVapHais: h.surveilansPpi === 'Ventilator Acquired Pneumonia',
       catatanKlinis: 'Episode selesai sesuai standar tata laksana klinis.',
     });
   });
@@ -2055,6 +2118,9 @@ export function createInitialIpiSeed(): IpiStateBundle {
   const jamRot = ['BPJS Kesehatan', 'BPJS Kesehatan', 'UHC / Karawang Sehat', 'Umum', 'Jasa Raharja'];
   const asalRot = ['IGD', 'PONEK / VK', 'IBS / Kamar Operasi', 'Rawat Inap (Step-Up)'];
   const keluarRot = ['Pindah Ruang Rawat Inap', 'Pulang Sembuh / Perbaikan', 'Pulang Sembuh / Perbaikan', 'Dirujuk RS Lain', 'Meninggal >= 48 Jam'];
+  const neoBeratRot = [1390, 1980, 2950, 4120, 2180, 3100];
+  const neoApgarRot = ['3/6', '5/8', '8/9', '6/8', '8/10', '7/9'];
+  const risikoRot = ['Tinggi', 'Sedang', 'Tinggi', 'Rendah'];
 
   for (let m = 1; m < currentMonthNum; m++) {
     const moStr = String(m).padStart(2, '0');
@@ -2068,6 +2134,17 @@ export function createInitialIpiSeed(): IpiStateBundle {
       const ck = keluarRot[(m + k) % keluarRot.length];
       const pakaiVent = u === 'ICU' && k % 2 === 0;
       const isNeo = u === 'NICU' || u === 'PERINA';
+      const berat = isNeo ? neoBeratRot[(m + k) % neoBeratRot.length] : null;
+      const katBbl = isNeo && berat ? calcIpiKategoriBbl(berat) : 'N/A';
+      const isBblr = isNeo && berat !== null && berat < 2500;
+      const apgarStr = isNeo ? neoApgarRot[(m + k) % neoApgarRot.length] : 'N/A';
+      const apgarParsed = isNeo ? parseIpiApgarScores(apgarStr) : { m1: null, m5: null };
+      const isAsf = isNeo && (u === 'NICU' || (apgarParsed.m1 !== null && apgarParsed.m1 < 7));
+      const risikoJatuh = u === 'ICU' || u === 'PICU' ? 'Tinggi' : risikoRot[(m + k) % risikoRot.length];
+      const hasKpc = m % 3 === 0 && k === 1;
+      const hasPhlebitis = m % 2 === 0 && k === 2;
+      const survPpi = hasPhlebitis ? 'Phlebitis' : 'Tidak Ada';
+
       episodes.push({
         idEpisode: nextEpId(tIn),
         timestampInput: `${tIn} 10:00:00`,
@@ -2081,7 +2158,7 @@ export function createInitialIpiSeed(): IpiStateBundle {
         idBed: `BED-${u}-01`,
         noBed: `${u}-01`,
         tipeBed: u === 'NICU' ? 'Inkubator' : u === 'PERINA' ? 'Box Bayi' : 'Reguler',
-        statusRawat: ck.includes('Meninggal') ? 'MENINGGAL' : ck === 'Dirujuk RS Lain' ? 'DIRUJUK' : 'PULANG',
+        statusRawat: ck.includes('Meninggal') ? 'MENINGGAL' : ck === 'Dirujuk RS Lain' ? 'DIRUJUK' : ck === 'Pindah Ruang Rawat Inap' ? 'PINDAH_RANAP' : 'PULANG',
         noRm: `00-26-${moStr}-${String(10 + k).padStart(2, '0')}`,
         namaPasien: isNeo ? `By. Ny. Pasien ${moStr}-${k + 1}` : `Pasien ${u} ${moStr}-${k + 1}`,
         nik: '',
@@ -2098,7 +2175,7 @@ export function createInitialIpiSeed(): IpiStateBundle {
         kodeIcd10: u === 'NICU' ? 'P07.1' : u === 'PERINA' ? 'P59.9' : 'J96.0',
         diagnosisMasuk: u === 'NICU' ? 'Berat Badan Lahir Rendah (BBLR 1500-2500g)' : u === 'PERINA' ? 'Ikterus Neonatorum / Hiperbilirubinemia' : 'Gagal Napas Akut (Acute Respiratory Failure)',
         diagnosisKeluar: u === 'NICU' ? 'Berat Badan Lahir Rendah (BBLR 1500-2500g)' : u === 'PERINA' ? 'Ikterus Neonatorum / Hiperbilirubinemia' : 'Gagal Napas Akut (Acute Respiratory Failure)',
-        alatBantuNapas: pakaiVent ? 'Ventilator Mekanik' : 'O2 Kanul/NRM',
+        alatBantuNapas: pakaiVent ? 'Ventilator Mekanik' : u === 'NICU' ? 'CPAP' : 'O2 Kanul/NRM',
         tglMulaiVentilator: pakaiVent ? tIn : '',
         tglLepasVentilator: pakaiVent ? tOut : '',
         totalHariVentilator: pakaiVent ? los : 0,
@@ -2111,21 +2188,36 @@ export function createInitialIpiSeed(): IpiStateBundle {
         kejadianJatuhCacat: false,
         kondisiPindahRanap: u === 'PICU' ? 'Stabil' : 'N/A',
         isReadmissionPicu48j: false,
-        beratLahirGram: isNeo ? 2050 : null,
-        kategoriBbl: isNeo ? 'BBLR (1500-2500g)' : 'N/A',
-        usiaGestasiMinggu: isNeo ? '35' : 'N/A',
-        apgar15: isNeo ? '7/9' : 'N/A',
+        beratLahirGram: berat,
+        kategoriBbl: katBbl,
+        keteranganBbl: katBbl,
+        statusPenangananBblr: isBblr ? (ck.includes('Meninggal') ? 'Tidak Berhasil' : 'Berhasil') : 'N/A',
+        kriteriaInklusiBblr: isBblr ? 'Inklusi' : 'N/A',
+        usiaGestasiMinggu: isNeo ? (isBblr ? '34' : '38') : 'N/A',
+        apgarMenit1: apgarParsed.m1,
+        kriteriaAsfiksiaApgar: isNeo ? (isAsf ? 'Iya' : 'Tidak') : 'N/A',
+        terpasangAlatNapasAsf: isAsf ? 'Iya' : 'N/A',
+        apgarMenit5: apgarParsed.m5,
+        kriteriaInklusiAsfiksia: isAsf ? 'Inklusi' : 'N/A',
+        apgar15: apgarStr,
         tempatLahir: isNeo ? 'Dalam RSUD' : 'N/A',
         eksklusiKongenitalFatal: false,
-        kasusAsfiksia: u === 'NICU' ? 'Ya' : 'N/A',
-        outcomeAsfiksia: u === 'NICU' ? 'Berhasil' : 'N/A',
+        kasusAsfiksia: isNeo ? (isAsf ? 'Ya' : 'Tidak') : 'N/A',
+        outcomeAsfiksia: isAsf ? (ck.includes('Meninggal') ? 'Gagal' : 'Berhasil') : 'N/A',
         pelaksanaanImd1Jam: u === 'PERINA' ? 'Ya' : 'N/A',
-        pelaksanaanPmk: u === 'PERINA' ? 'Ya' : 'N/A',
+        pelaksanaanPmk: u === 'PERINA' ? (isBblr ? 'Ya' : 'Eksklusi') : 'N/A',
         edukasiAsiEksklusif: u === 'PERINA' ? 'Ya' : 'N/A',
+        risikoJatuh,
+        upayaCegahJatuh: risikoJatuh === 'Tinggi' ? 'Patuh' : 'N/A',
+        identifikasiPasien: 'Patuh',
+        jenisInsiden: hasKpc ? 'Kondisi Potensial Cedera' : 'Tidak Cedera',
+        sasaranKeselamatan: hasKpc ? 'Komunikasi Efektif' : 'Tidak Ada',
+        statusInfeksius: m % 3 === 1 && k === 0 ? 'Infeksius' : 'Non Infeksius',
+        surveilansPpi: survPpi,
         tglKeluar: tOut,
         jamKeluar: '13:00',
         caraKeluar: ck,
-        unitTujuanPindah: '',
+        unitTujuanPindah: ck === 'Pindah Ruang Rawat Inap' ? 'Ruang Rawat Inap' : '',
         kategoriMeninggal: ck === 'Meninggal >= 48 Jam' ? '>=48 Jam' : '',
         lamaDirawatLos: los,
         kejadianVapHais: false,

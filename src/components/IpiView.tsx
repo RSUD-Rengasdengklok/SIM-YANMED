@@ -75,7 +75,7 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
 
   // Board & Patients filters
   const [boardUnitFilter, setBoardUnitFilter] = useState<'ALL' | IpiUnitCode>('ALL');
-  const [patientScope, setPatientScope] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
+  const [patientScope, setPatientScope] = useState<'ACTIVE' | 'HIGHRISK' | 'HISTORY'>('ACTIVE');
   const [patientUnitFilter, setPatientUnitFilter] = useState<'ALL' | IpiUnitCode>('ALL');
   const [patientSearch, setPatientSearch] = useState('');
 
@@ -195,11 +195,23 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
     }
   };
 
+  const isHighRiskActive = (ep: IpiEpisode) =>
+    ep.statusRawat === 'DIRAWAT' &&
+    (ep.alatBantuNapas === 'Ventilator Mekanik' ||
+      ep.risikoJatuh === 'Tinggi' ||
+      ep.statusInfeksius === 'Infeksius' ||
+      ep.isReadmissionIcu72j ||
+      ep.isReadmissionPicu48j);
+
   const filteredPatients = useMemo(() => {
     if (!bundle) return [];
     const q = patientSearch.trim().toLowerCase();
     return bundle.episodes
-      .filter((ep) => (patientScope === 'ACTIVE' ? ep.statusRawat === 'DIRAWAT' : ep.statusRawat !== 'DIRAWAT'))
+      .filter((ep) => {
+        if (patientScope === 'ACTIVE') return ep.statusRawat === 'DIRAWAT';
+        if (patientScope === 'HIGHRISK') return isHighRiskActive(ep);
+        return ep.statusRawat !== 'DIRAWAT';
+      })
       .filter((ep) => patientUnitFilter === 'ALL' || ep.kodeUnit === patientUnitFilter)
       .filter(
         (ep) =>
@@ -239,8 +251,8 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
   const subTabs: Array<{ key: IpiSubTab; label: string; icon: typeof BedDouble; show: boolean }> = [
     { key: 'board', label: 'Bed & Alat Board', icon: BedDouble, show: true },
     { key: 'patients', label: 'Pasien & Mutasi', icon: HeartPulse, show: true },
-    { key: 'dashboard', label: 'Dashboard & 9 IMU', icon: BarChart3, show: true },
-    { key: 'rekap', label: 'Rekap 12 Bulan', icon: Table2, show: true },
+    { key: 'dashboard', label: 'Dashboard & 10 IMU', icon: BarChart3, show: true },
+    { key: 'rekap', label: 'Rekap 12 Bulan (14 Tab)', icon: Table2, show: true },
     { key: 'sensus', label: 'Sensus & 6 SKP', icon: CalendarCheck2, show: true },
     { key: 'sdm', label: 'SDM & Kendala', icon: Users, show: true },
     { key: 'laporan', label: 'Laporan A4 & PPTX', icon: FileBarChart2, show: true },
@@ -270,7 +282,7 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
             ICU · PICU · NICU · Perinatologi{bundle.hcuActive ? ' · HCU' : ''}
           </h2>
           <p className="text-xs text-emerald-100/85">
-            Monitoring bed kritis, life-support, deteksi readmission otomatis, mutasi step-up/down 1-klik, Barber-Johnson, 9 IMU PMKP (TDD), dan laporan resmi A4/PPTX.
+            Monitoring bed kritis, life-support, 14 indikator neonatal (BBL/APGAR), pemantauan IKP/SKP/PPI, 10 IMU PMKP (12 bulan), rekap 14 dimensi, dan laporan resmi A4/PPTX.
           </p>
         </div>
 
@@ -543,31 +555,43 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
                                 <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] truncate">
                                   DPJP: {ep.dpjpUtama}
                                 </p>
-                                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 text-[11px] font-semibold">
                                   <span
-                                    className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                    className={
                                       ep.alatBantuNapas === 'Ventilator Mekanik'
-                                        ? 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300'
+                                        ? 'text-sky-700 dark:text-sky-300 font-bold'
                                         : ep.alatBantuNapas === 'CPAP'
-                                          ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                                          : 'bg-[#EEF5F0] text-[#064E3B] dark:bg-[#172B22] dark:text-[#A7F3D0]'
-                                    }`}
+                                          ? 'text-amber-700 dark:text-amber-300 font-bold'
+                                          : 'text-[#064E3B] dark:text-[#A7F3D0]'
+                                    }
                                   >
                                     {ep.alatBantuNapas}
                                   </span>
                                   {ep.pakaiInkubator && (
-                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300">
-                                      Inkubator
-                                    </span>
+                                    <span className="text-teal-700 dark:text-teal-300">· Inkubator</span>
                                   )}
                                   {ep.beratLahirGram ? (
-                                    <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-[#F3F6F4] dark:bg-[#1A2D24] text-[#0F1E17] dark:text-white">
-                                      {ep.beratLahirGram}g
+                                    <span className="font-mono text-[#0F1E17] dark:text-white">
+                                      · {ep.beratLahirGram}g
                                     </span>
                                   ) : null}
+                                  {(ep.kodeUnit === 'NICU' || ep.kodeUnit === 'PERINA') && ep.apgar15 && ep.apgar15 !== 'N/A' && (
+                                    <span className="font-mono text-[#55695E] dark:text-[#9BB2A5]">
+                                      · APGAR {ep.apgar15}
+                                    </span>
+                                  )}
+                                  {ep.risikoJatuh === 'Tinggi' && (
+                                    <span className="text-amber-700 dark:text-amber-300">· Jatuh Tinggi</span>
+                                  )}
+                                  {ep.statusInfeksius === 'Infeksius' && (
+                                    <span className="text-rose-700 dark:text-rose-300">· Infeksius</span>
+                                  )}
+                                  {ep.surveilansPpi && ep.surveilansPpi !== 'Tidak Ada' && (
+                                    <span className="text-rose-700 dark:text-rose-300">· PPI: {ep.surveilansPpi}</span>
+                                  )}
                                   {isReadm && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300">
-                                      <AlertTriangle className="w-3 h-3" /> Readmission
+                                    <span className="inline-flex items-center gap-1 font-bold text-rose-700 dark:text-rose-300">
+                                      · <AlertTriangle className="w-3 h-3" /> Readmission
                                     </span>
                                   )}
                                 </div>
@@ -616,7 +640,7 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
                                   onClick={() => setEditingEpisode(ep)}
                                   className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#DCE7DF] dark:border-[#243B31] text-xs font-bold text-[#0F1E17] dark:text-white hover:border-[#15803D] cursor-pointer"
                                 >
-                                  <Pencil className="w-3 h-3" /> Edit Mutu
+                                  <Pencil className="w-3 h-3" /> Edit Data
                                 </button>
                                 <button
                                   type="button"
@@ -663,7 +687,7 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
         <div className="space-y-4">
           <div className="bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] p-1 border border-[#DCE7DF] dark:border-[#243B31]">
+              <div className="inline-flex flex-wrap rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] p-1 border border-[#DCE7DF] dark:border-[#243B31]">
                 <button
                   type="button"
                   onClick={() => setPatientScope('ACTIVE')}
@@ -674,6 +698,17 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
                   }`}
                 >
                   Dirawat Aktif ({bundle.episodes.filter((e) => e.statusRawat === 'DIRAWAT').length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPatientScope('HIGHRISK')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                    patientScope === 'HIGHRISK'
+                      ? 'bg-[#064E3B] text-white'
+                      : 'text-[#55695E] dark:text-[#9BB2A5]'
+                  }`}
+                >
+                  Ventilator / Risiko Tinggi ({bundle.episodes.filter(isHighRiskActive).length})
                 </button>
                 <button
                   type="button"
@@ -795,9 +830,23 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
                             )}
                             {ep.beratLahirGram ? (
                               <div className="text-[11px] font-mono text-teal-700 dark:text-teal-300">
-                                BBL {ep.beratLahirGram}g ({ep.kategoriBbl})
+                                BBL {ep.beratLahirGram}g · {ep.kategoriBbl}
+                                {ep.apgar15 && ep.apgar15 !== 'N/A' ? ` · APGAR ${ep.apgar15}` : ''}
                               </div>
                             ) : null}
+                            <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                              Jatuh: <span className={ep.risikoJatuh === 'Tinggi' ? 'font-bold text-amber-700 dark:text-amber-300' : ''}>{ep.risikoJatuh || 'Sedang'}</span>
+                              {' · '}
+                              <span className={ep.statusInfeksius === 'Infeksius' ? 'font-bold text-rose-600 dark:text-rose-400' : ''}>{ep.statusInfeksius || 'Non Infeksius'}</span>
+                              {ep.surveilansPpi && ep.surveilansPpi !== 'Tidak Ada' ? (
+                                <span className="font-bold text-rose-600 dark:text-rose-400"> · PPI: {ep.surveilansPpi}</span>
+                              ) : null}
+                            </div>
+                            {ep.jenisInsiden && ep.jenisInsiden !== 'Tidak Cedera' && (
+                              <div className="text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                                IKP: {ep.jenisInsiden} ({ep.sasaranKeselamatan})
+                              </div>
+                            )}
                             {isReadm && (
                               <div className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-600 dark:text-rose-400">
                                 <Sparkles className="w-3 h-3" /> Readmission ({ep.jamSejakKeluarSebelumnya}j)
@@ -820,7 +869,7 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
                               <button
                                 type="button"
                                 onClick={() => setEditingEpisode(ep)}
-                                title="Edit Perawatan & Mutu"
+                                title="Edit Data Lengkap Pasien"
                                 className="p-1.5 rounded-lg border border-[#DCE7DF] dark:border-[#243B31] text-[#55695E] hover:text-[#15803D] cursor-pointer"
                               >
                                 <Pencil className="w-3.5 h-3.5" />

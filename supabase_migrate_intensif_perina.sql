@@ -102,7 +102,15 @@ create table if not exists public.ipi_episodes (
   is_readmission_picu_48j boolean not null default false,
   berat_lahir_gram integer,
   kategori_bbl text not null default 'N/A',
+  keterangan_bbl text not null default 'N/A',
+  status_penanganan_bblr text not null default 'N/A',
+  kriteria_inklusi_bblr text not null default 'N/A',
   usia_gestasi_minggu text not null default 'N/A',
+  apgar_menit_1 integer,
+  kriteria_asfiksia_apgar text not null default 'N/A',
+  terpasang_alat_napas_asf text not null default 'N/A',
+  apgar_menit_5 integer,
+  kriteria_inklusi_asfiksia text not null default 'N/A',
   apgar_1_5 text not null default 'N/A',
   tempat_lahir text not null default 'N/A',
   eksklusi_kongenital_fatal boolean not null default false,
@@ -111,6 +119,13 @@ create table if not exists public.ipi_episodes (
   pelaksanaan_imd_1jam text not null default 'N/A',
   pelaksanaan_pmk text not null default 'N/A',
   edukasi_asi_eksklusif text not null default 'N/A',
+  risiko_jatuh text not null default 'Sedang',
+  upaya_cegah_jatuh text not null default 'N/A',
+  identifikasi_pasien text not null default 'Patuh',
+  jenis_insiden text not null default 'Tidak Cedera',
+  sasaran_keselamatan text not null default 'Tidak Ada',
+  status_infeksius text not null default 'Non Infeksius',
+  surveilans_ppi text not null default 'Tidak Ada',
   tgl_keluar date,
   jam_keluar text not null default '',
   cara_keluar text not null default '',
@@ -123,10 +138,28 @@ create table if not exists public.ipi_episodes (
   updated_at timestamptz not null default now()
 );
 
+-- Upgrade Non-Destruktif (Idempoten untuk tabel ipi_episodes yang sudah ada)
+alter table public.ipi_episodes add column if not exists keterangan_bbl text not null default 'N/A';
+alter table public.ipi_episodes add column if not exists status_penanganan_bblr text not null default 'N/A';
+alter table public.ipi_episodes add column if not exists kriteria_inklusi_bblr text not null default 'N/A';
+alter table public.ipi_episodes add column if not exists apgar_menit_1 integer;
+alter table public.ipi_episodes add column if not exists kriteria_asfiksia_apgar text not null default 'N/A';
+alter table public.ipi_episodes add column if not exists terpasang_alat_napas_asf text not null default 'N/A';
+alter table public.ipi_episodes add column if not exists apgar_menit_5 integer;
+alter table public.ipi_episodes add column if not exists kriteria_inklusi_asfiksia text not null default 'N/A';
+alter table public.ipi_episodes add column if not exists risiko_jatuh text not null default 'Sedang';
+alter table public.ipi_episodes add column if not exists upaya_cegah_jatuh text not null default 'N/A';
+alter table public.ipi_episodes add column if not exists identifikasi_pasien text not null default 'Patuh';
+alter table public.ipi_episodes add column if not exists jenis_insiden text not null default 'Tidak Cedera';
+alter table public.ipi_episodes add column if not exists sasaran_keselamatan text not null default 'Tidak Ada';
+alter table public.ipi_episodes add column if not exists status_infeksius text not null default 'Non Infeksius';
+alter table public.ipi_episodes add column if not exists surveilans_ppi text not null default 'Tidak Ada';
+
 create index if not exists idx_ipi_episodes_norm on public.ipi_episodes(no_rm);
 create index if not exists idx_ipi_episodes_unit_status on public.ipi_episodes(kode_unit, status_rawat);
 create index if not exists idx_ipi_episodes_tgl_masuk on public.ipi_episodes(tgl_masuk desc);
 create index if not exists idx_ipi_episodes_tahun_bulan on public.ipi_episodes(tahun, periode_bulan);
+create index if not exists idx_ipi_episodes_safety_ppi on public.ipi_episodes(risiko_jatuh, status_infeksius, surveilans_ppi);
 
 -- 3. SENSUS SHIFT HARIAN (3x Shift + Rasio Perawat)
 create table if not exists public.ipi_shift_census (

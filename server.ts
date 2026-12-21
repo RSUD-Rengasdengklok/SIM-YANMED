@@ -113,6 +113,8 @@ import {
   detectIpiReadmission,
   getActiveIpiUnits,
   IPI_UNIT_LABELS,
+  normalizeIpiEpisode,
+  parseIpiApgarScores,
   toIpiQuarter,
 } from './src/shared/ipi.ts';
 import {
@@ -4612,6 +4614,14 @@ function ensureIpiState(): IpiStateBundle {
   if (!state.ipi || !Array.isArray(state.ipi.beds) || state.ipi.beds.length === 0) {
     state.ipi = createInitialIpiSeed();
     saveState(state);
+  } else if (Array.isArray(state.ipi.episodes)) {
+    const needsUpgrade = state.ipi.episodes.some(
+      (ep) => !ep.risikoJatuh || !ep.surveilansPpi || ep.keteranganBbl === undefined || ep.apgarMenit1 === undefined,
+    );
+    if (needsUpgrade) {
+      state.ipi.episodes = state.ipi.episodes.map((ep) => normalizeIpiEpisode(ep));
+      saveState(state);
+    }
   }
   return state.ipi;
 }
@@ -4711,13 +4721,67 @@ app.post('/api/ipi/episodes', requireAuth, (req: AuthedRequest, res) => {
   const isReadmissionPicu48j = readmCheck.isReadmission && kodeUnit === 'PICU' && confirmedSame;
 
   const isNeo = kodeUnit === 'NICU' || kodeUnit === 'PERINA';
-  const beratLahirGram = isNeo && b.beratLahirGram !== undefined && b.beratLahirGram !== '' && b.beratLahirGram !== null
-    ? Number(b.beratLahirGram)
+  const beratLahirGram =
+    isNeo && b.beratLahirGram !== undefined && b.beratLahirGram !== '' && b.beratLahirGram !== null
+      ? Number(b.beratLahirGram)
+      : null;
+  const kategoriBbl = isNeo && beratLahirGram ? calcIpiKategoriBbl(beratLahirGram) : 'N/A';
+  const keteranganBbl = isNeo
+    ? String(b.keteranganBbl || '').trim() || kategoriBbl
+    : 'N/A';
+  const parsedApgar = isNeo ? parseIpiApgarScores(String(b.apgar15 || '')) : { m1: null, m5: null };
+  const apgarMenit1 = isNeo
+    ? (b.apgarMenit1 !== undefined && b.apgarMenit1 !== '' && b.apgarMenit1 !== null
+        ? Number(b.apgarMenit1)
+        : parsedApgar.m1)
     : null;
+  const apgarMenit5 = isNeo
+    ? (b.apgarMenit5 !== undefined && b.apgarMenit5 !== '' && b.apgarMenit5 !== null
+        ? Number(b.apgarMenit5)
+        : parsedApgar.m5)
+    : null;
+  const apgar15 = isNeo
+    ? (apgarMenit1 !== null || apgarMenit5 !== null
+        ? `${apgarMenit1 ?? '-'}/${apgarMenit5 ?? '-'}`
+        : String(b.apgar15 || ''))
+    : 'N/A';
+
+  const autoAsfiksia = isNeo && apgarMenit1 !== null && apgarMenit1 < 7;
+  const kriteriaAsfiksiaApgar = isNeo
+    ? String(b.kriteriaAsfiksiaApgar || (autoAsfiksia ? 'Iya' : 'Tidak'))
+    : 'N/A';
+  const kasusAsfiksia = isNeo
+    ? String(b.kasusAsfiksia || (kriteriaAsfiksiaApgar === 'Iya' ? 'Ya' : 'Tidak'))
+    : 'N/A';
+
   const alatBantuNapas = String(b.alatBantuNapas || 'Tanpa Alat');
   const pakaiVent = alatBantuNapas === 'Ventilator Mekanik';
   const tglMulaiVent = pakaiVent ? normalizeIsoDate(String(b.tglMulaiVentilator || tglMasuk)) : '';
   const idEpisode = generateIpiEpisodeId(ipi, tahun);
+
+  const isBblrWeight = isNeo && beratLahirGram !== null && beratLahirGram < 2500;
+  const eksklusiKongenital = isNeo ? Boolean(b.eksklusiKongenitalFatal) : false;
+  const kriteriaInklusiBblr = isNeo
+    ? String(b.kriteriaInklusiBblr || (isBblrWeight ? (eksklusiKongenital ? 'Eksklusi' : 'Inklusi') : 'N/A'))
+    : 'N/A';
+  const statusPenangananBblr = isNeo
+    ? String(b.statusPenangananBblr || 'N/A')
+    : 'N/A';
+  const terpasangAlatNapasAsf = isNeo
+    ? String(b.terpasangAlatNapasAsf || (kasusAsfiksia === 'Ya' ? (alatBantuNapas !== 'Tanpa Alat' ? 'Iya' : 'Tidak') : 'N/A'))
+    : 'N/A';
+  const kriteriaInklusiAsfiksia = isNeo
+    ? String(b.kriteriaInklusiAsfiksia || (kasusAsfiksia === 'Ya' ? 'Inklusi' : 'N/A'))
+    : 'N/A';
+
+  const risikoJatuh = String(b.risikoJatuh || (kodeUnit === 'ICU' || kodeUnit === 'PICU' ? 'Tinggi' : 'Sedang'));
+  const upayaCegahJatuh = String(b.upayaCegahJatuh || (risikoJatuh === 'Tinggi' ? 'Patuh' : 'N/A'));
+  const identifikasiPasien = String(b.identifikasiPasien || 'Patuh');
+  const jenisInsiden = String(b.jenisInsiden || 'Tidak Cedera');
+  const sasaranKeselamatan = String(b.sasaranKeselamatan || 'Tidak Ada');
+  const statusInfeksius = String(b.statusInfeksius || 'Non Infeksius');
+  const surveilansPpi = String(b.surveilansPpi || (b.kejadianVapHais ? 'Ventilator Acquired Pneumonia' : 'Tidak Ada'));
+  const kejadianVapHais = Boolean(b.kejadianVapHais) || surveilansPpi === 'Ventilator Acquired Pneumonia';
 
   const ep: IpiEpisode = {
     idEpisode,
@@ -4759,27 +4823,42 @@ app.post('/api/ipi/episodes', requireAuth, (req: AuthedRequest, res) => {
     skorApacheSofa: kodeUnit === 'ICU' ? String(b.skorApacheSofa || '') : 'N/A',
     isReadmissionIcu72j,
     jamSejakKeluarSebelumnya: readmCheck.isReadmission ? readmCheck.jamSelisih : null,
-    kejadianJatuhCacat: false,
+    kejadianJatuhCacat: Boolean(b.kejadianJatuhCacat),
     kondisiPindahRanap: 'N/A',
     isReadmissionPicu48j,
     beratLahirGram,
-    kategoriBbl: isNeo && beratLahirGram ? calcIpiKategoriBbl(beratLahirGram) : 'N/A',
+    kategoriBbl,
+    keteranganBbl,
+    statusPenangananBblr,
+    kriteriaInklusiBblr,
     usiaGestasiMinggu: isNeo ? String(b.usiaGestasiMinggu || '') : 'N/A',
-    apgar15: isNeo ? String(b.apgar15 || '') : 'N/A',
+    apgarMenit1,
+    kriteriaAsfiksiaApgar,
+    terpasangAlatNapasAsf,
+    apgarMenit5,
+    kriteriaInklusiAsfiksia,
+    apgar15,
     tempatLahir: isNeo ? String(b.tempatLahir || 'Dalam RSUD') : 'N/A',
-    eksklusiKongenitalFatal: isNeo ? Boolean(b.eksklusiKongenitalFatal) : false,
-    kasusAsfiksia: kodeUnit === 'NICU' ? String(b.kasusAsfiksia || 'Tidak') : 'N/A',
-    outcomeAsfiksia: 'N/A',
+    eksklusiKongenitalFatal: eksklusiKongenital,
+    kasusAsfiksia,
+    outcomeAsfiksia: isNeo ? String(b.outcomeAsfiksia || 'N/A') : 'N/A',
     pelaksanaanImd1Jam: kodeUnit === 'PERINA' ? String(b.pelaksanaanImd1Jam || 'Eksklusi') : 'N/A',
     pelaksanaanPmk: kodeUnit === 'PERINA' ? String(b.pelaksanaanPmk || 'Eksklusi') : 'N/A',
     edukasiAsiEksklusif: kodeUnit === 'PERINA' ? String(b.edukasiAsiEksklusif || 'Ya') : 'N/A',
+    risikoJatuh,
+    upayaCegahJatuh,
+    identifikasiPasien,
+    jenisInsiden,
+    sasaranKeselamatan,
+    statusInfeksius,
+    surveilansPpi,
     tglKeluar: '',
     jamKeluar: '',
     caraKeluar: '',
     unitTujuanPindah: '',
     kategoriMeninggal: '',
     lamaDirawatLos: 0,
-    kejadianVapHais: false,
+    kejadianVapHais,
     catatanKlinis: String(b.catatanKlinis || '').trim(),
   };
 
@@ -4796,7 +4875,7 @@ app.post('/api/ipi/episodes', requireAuth, (req: AuthedRequest, res) => {
   });
 });
 
-// Update Perawatan & Mutu Klinis
+// Update Lengkap Episode Pasien (Aktif maupun Riwayat Keluar)
 app.put('/api/ipi/episodes/:id', requireAuth, (req: AuthedRequest, res) => {
   const user = req.user!;
   if (!canAccessIpiModule(user)) {
@@ -4809,16 +4888,84 @@ app.put('/api/ipi/episodes/:id', requireAuth, (req: AuthedRequest, res) => {
     res.status(404).json({ error: 'Episode tidak ditemukan.' });
     return;
   }
-  const old = ipi.episodes[idx];
+  const old = normalizeIpiEpisode(ipi.episodes[idx]);
   const b = (req.body || {}) as Record<string, unknown>;
+  const isNeo = old.kodeUnit === 'NICU' || old.kodeUnit === 'PERINA';
+
+  const nextTglMasuk = b.tglMasuk !== undefined && String(b.tglMasuk).trim()
+    ? normalizeIsoDate(String(b.tglMasuk))
+    : old.tglMasuk;
+  const nextJamMasuk = b.jamMasuk !== undefined && String(b.jamMasuk).trim()
+    ? String(b.jamMasuk).slice(0, 5)
+    : old.jamMasuk;
+  const nextTglLahir = b.tanggalLahir !== undefined
+    ? (String(b.tanggalLahir).trim() ? normalizeIsoDate(String(b.tanggalLahir)) : '')
+    : old.tanggalLahir;
+  const usia = calcIpiUsia(nextTglLahir, old.kodeUnit, nextTglMasuk);
+
+  let nextBerat = old.beratLahirGram;
+  let nextKatBbl = old.kategoriBbl;
+  if (b.beratLahirGram !== undefined) {
+    if (b.beratLahirGram === '' || b.beratLahirGram === null) {
+      nextBerat = null;
+      nextKatBbl = isNeo ? 'N/A' : old.kategoriBbl;
+    } else {
+      nextBerat = Number(b.beratLahirGram);
+      nextKatBbl = isNeo && nextBerat ? calcIpiKategoriBbl(nextBerat) : 'N/A';
+    }
+  }
+  const nextKetBbl = b.keteranganBbl !== undefined
+    ? (String(b.keteranganBbl).trim() || nextKatBbl)
+    : (b.beratLahirGram !== undefined ? nextKatBbl : old.keteranganBbl);
+
+  const nextApgar1 = b.apgarMenit1 !== undefined
+    ? (b.apgarMenit1 === '' || b.apgarMenit1 === null ? null : Number(b.apgarMenit1))
+    : old.apgarMenit1;
+  const nextApgar5 = b.apgarMenit5 !== undefined
+    ? (b.apgarMenit5 === '' || b.apgarMenit5 === null ? null : Number(b.apgarMenit5))
+    : old.apgarMenit5;
+  const nextApgar15 = isNeo
+    ? (nextApgar1 !== null || nextApgar5 !== null
+        ? `${nextApgar1 ?? '-'}/${nextApgar5 ?? '-'}`
+        : (b.apgar15 !== undefined ? String(b.apgar15) : old.apgar15))
+    : 'N/A';
+
+  const nextSurveilansPpi = b.surveilansPpi !== undefined
+    ? String(b.surveilansPpi)
+    : (b.kejadianVapHais === true && old.surveilansPpi === 'Tidak Ada'
+        ? 'Ventilator Acquired Pneumonia'
+        : old.surveilansPpi);
+  const nextVapHais = b.kejadianVapHais !== undefined
+    ? (Boolean(b.kejadianVapHais) || nextSurveilansPpi === 'Ventilator Acquired Pneumonia')
+    : (nextSurveilansPpi === 'Ventilator Acquired Pneumonia' ? true : (b.surveilansPpi !== undefined ? false : old.kejadianVapHais));
+
+  const nextRisikoJatuh = b.risikoJatuh !== undefined ? String(b.risikoJatuh) : old.risikoJatuh;
+  const nextUpayaCegahJatuh = b.upayaCegahJatuh !== undefined
+    ? String(b.upayaCegahJatuh)
+    : (nextRisikoJatuh === 'Tinggi' && old.upayaCegahJatuh === 'N/A' ? 'Patuh' : old.upayaCegahJatuh);
+
   const updated: IpiEpisode = {
     ...old,
-    namaPasien: b.namaPasien !== undefined ? String(b.namaPasien).trim() : old.namaPasien,
+    tglMasuk: nextTglMasuk,
+    jamMasuk: nextJamMasuk,
+    periodeBulan: nextTglMasuk.slice(5, 7),
+    periodeTriwulan: toIpiQuarter(nextTglMasuk.slice(5, 7)),
+    tahun: Number(nextTglMasuk.slice(0, 4)),
+    sifMasuk: b.sifMasuk !== undefined ? (String(b.sifMasuk) as ShiftCode) : old.sifMasuk,
+    noRm: b.noRm !== undefined && String(b.noRm).trim() ? String(b.noRm).trim().toUpperCase() : old.noRm,
+    namaPasien: b.namaPasien !== undefined && String(b.namaPasien).trim() ? String(b.namaPasien).trim() : old.namaPasien,
+    nik: b.nik !== undefined ? String(b.nik).trim() : old.nik,
+    jenisKelamin: b.jenisKelamin !== undefined ? (b.jenisKelamin === 'P' ? 'P' : 'L') : old.jenisKelamin,
+    tanggalLahir: nextTglLahir,
+    usiaTeks: usia.usiaTeks,
+    kategoriUsia: usia.kategoriUsia,
     jenisJaminan: b.jenisJaminan !== undefined ? String(b.jenisJaminan) : old.jenisJaminan,
+    asalMasuk: b.asalMasuk !== undefined ? String(b.asalMasuk) : old.asalMasuk,
     dpjpUtama: b.dpjpUtama !== undefined ? String(b.dpjpUtama) : old.dpjpUtama,
     dpjpKonsulen: b.dpjpKonsulen !== undefined ? String(b.dpjpKonsulen) : old.dpjpKonsulen,
     kodeIcd10: b.kodeIcd10 !== undefined ? String(b.kodeIcd10).trim().toUpperCase() : old.kodeIcd10,
     diagnosisMasuk: b.diagnosisMasuk !== undefined ? String(b.diagnosisMasuk).trim() : old.diagnosisMasuk,
+    diagnosisKeluar: b.diagnosisKeluar !== undefined ? String(b.diagnosisKeluar).trim() : old.diagnosisKeluar,
     alatBantuNapas: b.alatBantuNapas !== undefined ? String(b.alatBantuNapas) : old.alatBantuNapas,
     tglMulaiVentilator: b.tglMulaiVentilator !== undefined ? (b.tglMulaiVentilator ? normalizeIsoDate(String(b.tglMulaiVentilator)) : '') : old.tglMulaiVentilator,
     tglLepasVentilator: b.tglLepasVentilator !== undefined ? (b.tglLepasVentilator ? normalizeIsoDate(String(b.tglLepasVentilator)) : '') : old.tglLepasVentilator,
@@ -4827,21 +4974,82 @@ app.put('/api/ipi/episodes/:id', requireAuth, (req: AuthedRequest, res) => {
     kriteriaPrioritasIcu: b.kriteriaPrioritasIcu !== undefined ? String(b.kriteriaPrioritasIcu) : old.kriteriaPrioritasIcu,
     skorApacheSofa: b.skorApacheSofa !== undefined ? String(b.skorApacheSofa) : old.skorApacheSofa,
     kejadianJatuhCacat: b.kejadianJatuhCacat !== undefined ? Boolean(b.kejadianJatuhCacat) : old.kejadianJatuhCacat,
-    kejadianVapHais: b.kejadianVapHais !== undefined ? Boolean(b.kejadianVapHais) : old.kejadianVapHais,
+    kondisiPindahRanap: b.kondisiPindahRanap !== undefined ? String(b.kondisiPindahRanap) : old.kondisiPindahRanap,
+    kejadianVapHais: nextVapHais,
+    beratLahirGram: nextBerat,
+    kategoriBbl: nextKatBbl,
+    keteranganBbl: nextKetBbl,
+    statusPenangananBblr: b.statusPenangananBblr !== undefined ? String(b.statusPenangananBblr) : old.statusPenangananBblr,
+    kriteriaInklusiBblr: b.kriteriaInklusiBblr !== undefined ? String(b.kriteriaInklusiBblr) : old.kriteriaInklusiBblr,
+    usiaGestasiMinggu: b.usiaGestasiMinggu !== undefined ? String(b.usiaGestasiMinggu) : old.usiaGestasiMinggu,
+    apgarMenit1: nextApgar1,
+    kriteriaAsfiksiaApgar: b.kriteriaAsfiksiaApgar !== undefined ? String(b.kriteriaAsfiksiaApgar) : old.kriteriaAsfiksiaApgar,
+    terpasangAlatNapasAsf: b.terpasangAlatNapasAsf !== undefined ? String(b.terpasangAlatNapasAsf) : old.terpasangAlatNapasAsf,
+    apgarMenit5: nextApgar5,
+    kriteriaInklusiAsfiksia: b.kriteriaInklusiAsfiksia !== undefined ? String(b.kriteriaInklusiAsfiksia) : old.kriteriaInklusiAsfiksia,
+    apgar15: nextApgar15,
+    tempatLahir: b.tempatLahir !== undefined ? String(b.tempatLahir) : old.tempatLahir,
     eksklusiKongenitalFatal: b.eksklusiKongenitalFatal !== undefined ? Boolean(b.eksklusiKongenitalFatal) : old.eksklusiKongenitalFatal,
     kasusAsfiksia: b.kasusAsfiksia !== undefined ? String(b.kasusAsfiksia) : old.kasusAsfiksia,
     outcomeAsfiksia: b.outcomeAsfiksia !== undefined ? String(b.outcomeAsfiksia) : old.outcomeAsfiksia,
     pelaksanaanImd1Jam: b.pelaksanaanImd1Jam !== undefined ? String(b.pelaksanaanImd1Jam) : old.pelaksanaanImd1Jam,
     pelaksanaanPmk: b.pelaksanaanPmk !== undefined ? String(b.pelaksanaanPmk) : old.pelaksanaanPmk,
     edukasiAsiEksklusif: b.edukasiAsiEksklusif !== undefined ? String(b.edukasiAsiEksklusif) : old.edukasiAsiEksklusif,
+    risikoJatuh: nextRisikoJatuh,
+    upayaCegahJatuh: nextUpayaCegahJatuh,
+    identifikasiPasien: b.identifikasiPasien !== undefined ? String(b.identifikasiPasien) : old.identifikasiPasien,
+    jenisInsiden: b.jenisInsiden !== undefined ? String(b.jenisInsiden) : old.jenisInsiden,
+    sasaranKeselamatan: b.sasaranKeselamatan !== undefined ? String(b.sasaranKeselamatan) : old.sasaranKeselamatan,
+    statusInfeksius: b.statusInfeksius !== undefined ? String(b.statusInfeksius) : old.statusInfeksius,
+    surveilansPpi: nextSurveilansPpi,
     catatanKlinis: b.catatanKlinis !== undefined ? String(b.catatanKlinis) : old.catatanKlinis,
   };
-  if (b.beratLahirGram !== undefined && b.beratLahirGram !== '' && b.beratLahirGram !== null) {
-    updated.beratLahirGram = Number(b.beratLahirGram);
-    updated.kategoriBbl = calcIpiKategoriBbl(updated.beratLahirGram);
+
+  if (updated.eksklusiKongenitalFatal && updated.kriteriaInklusiBblr === 'Inklusi') {
+    updated.kriteriaInklusiBblr = 'Eksklusi';
   }
+
+  // Izinkan koreksi data kepulangan untuk pasien riwayat (non-DIRAWAT)
+  if (old.statusRawat !== 'DIRAWAT') {
+    if (b.tglKeluar !== undefined) {
+      updated.tglKeluar = b.tglKeluar ? normalizeIsoDate(String(b.tglKeluar)) : old.tglKeluar;
+    }
+    if (b.jamKeluar !== undefined) {
+      updated.jamKeluar = String(b.jamKeluar).slice(0, 5);
+    }
+    if (b.unitTujuanPindah !== undefined) {
+      updated.unitTujuanPindah = String(b.unitTujuanPindah).trim();
+    }
+    if (b.caraKeluar !== undefined && String(b.caraKeluar).trim()) {
+      const ck = String(b.caraKeluar).trim();
+      updated.caraKeluar = ck;
+      if (ck === 'Meninggal < 48 Jam') {
+        updated.statusRawat = 'MENINGGAL';
+        updated.kategoriMeninggal = '<48 Jam';
+      } else if (ck === 'Meninggal >= 48 Jam') {
+        updated.statusRawat = 'MENINGGAL';
+        updated.kategoriMeninggal = '>=48 Jam';
+      } else if (ck === 'Dirujuk RS Lain') {
+        updated.statusRawat = 'DIRUJUK';
+        updated.kategoriMeninggal = '';
+      } else if (ck === 'Pindah Ruang Rawat Inap') {
+        updated.statusRawat = 'PINDAH_RANAP';
+        updated.kategoriMeninggal = '';
+      } else if (ck.includes('Pindah')) {
+        updated.statusRawat = 'PINDAH_UNIT';
+        updated.kategoriMeninggal = '';
+      } else {
+        updated.statusRawat = 'PULANG';
+        updated.kategoriMeninggal = '';
+      }
+    }
+    if (updated.tglKeluar) {
+      updated.lamaDirawatLos = calcIpiDaysBetween(updated.tglMasuk, updated.tglKeluar);
+    }
+  }
+
   if (updated.alatBantuNapas === 'Ventilator Mekanik' && !updated.tglMulaiVentilator) {
-    updated.tglMulaiVentilator = getTodayWibIso();
+    updated.tglMulaiVentilator = updated.tglMasuk || getTodayWibIso();
   }
   if (updated.tglMulaiVentilator) {
     const endVent = updated.tglLepasVentilator || updated.tglKeluar || getTodayWibIso();
@@ -4852,9 +5060,9 @@ app.put('/api/ipi/episodes/:id', requireAuth, (req: AuthedRequest, res) => {
 
   ipi.episodes[idx] = updated;
   saveState(state);
-  pushAudit(user, 'UPDATE', 'ipi_episodes', updated.idEpisode, 'ICU', `Update perawatan & mutu ${updated.namaPasien} (${updated.noBed})`, old as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
+  pushAudit(user, 'UPDATE', 'ipi_episodes', updated.idEpisode, 'ICU', `Update data episode ${updated.namaPasien} (${updated.noBed})`, old as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
   broadcastEvent('ipi:updated', { action: 'episode_updated', id: updated.idEpisode }, 'ICU');
-  res.json({ ...buildIpiBootstrapResponse(), episode: updated, message: `Data perawatan ${updated.namaPasien} diperbarui.` });
+  res.json({ ...buildIpiBootstrapResponse(), episode: updated, message: `Data episode ${updated.namaPasien} berhasil diperbarui.` });
 });
 
 // Mutasi 1-Klik Step-Up / Step-Down
@@ -4903,6 +5111,9 @@ app.post('/api/ipi/episodes/:id/mutasi', requireAuth, (req: AuthedRequest, res) 
   if (oldEp.kodeUnit === 'NICU' && oldEp.kasusAsfiksia === 'Ya' && oldEp.outcomeAsfiksia === 'N/A') {
     oldEp.outcomeAsfiksia = 'Berhasil';
   }
+  if (oldEp.kodeUnit === 'NICU' && oldEp.beratLahirGram !== null && oldEp.beratLahirGram < 2500 && oldEp.statusPenangananBblr === 'N/A') {
+    oldEp.statusPenangananBblr = 'Berhasil';
+  }
   oldEp.catatanKlinis = `${oldEp.catatanKlinis ? `${oldEp.catatanKlinis} | ` : ''}Mutasi ke ${targetBed.noBed}: ${alasan}`;
   if (oldBed) {
     oldBed.statusBed = 'CLEANING';
@@ -4920,6 +5131,7 @@ app.post('/api/ipi/episodes/:id/mutasi', requireAuth, (req: AuthedRequest, res) 
         ? 'Perinatologi (Step-Up)'
         : `Mutasi dari ${oldEp.kodeUnit}`;
   const isTargetNeo = targetBed.kodeUnit === 'NICU' || targetBed.kodeUnit === 'PERINA';
+  const isOldBblr = oldEp.beratLahirGram !== null && oldEp.beratLahirGram < 2500;
   const newAlat = targetBed.kodeUnit === 'PERINA' ? 'O2 Kanul/NRM' : oldEp.alatBantuNapas;
   const pakaiVentBaru = newAlat === 'Ventilator Mekanik';
 
@@ -4956,20 +5168,35 @@ app.post('/api/ipi/episodes/:id/mutasi', requireAuth, (req: AuthedRequest, res) 
     isReadmissionPicu48j: false,
     beratLahirGram: isTargetNeo ? oldEp.beratLahirGram : null,
     kategoriBbl: isTargetNeo ? oldEp.kategoriBbl : 'N/A',
+    keteranganBbl: isTargetNeo ? oldEp.keteranganBbl : 'N/A',
+    statusPenangananBblr: isTargetNeo ? oldEp.statusPenangananBblr : 'N/A',
+    kriteriaInklusiBblr: isTargetNeo ? oldEp.kriteriaInklusiBblr : 'N/A',
     usiaGestasiMinggu: isTargetNeo ? oldEp.usiaGestasiMinggu : 'N/A',
+    apgarMenit1: isTargetNeo ? oldEp.apgarMenit1 : null,
+    kriteriaAsfiksiaApgar: isTargetNeo ? oldEp.kriteriaAsfiksiaApgar : 'N/A',
+    terpasangAlatNapasAsf: isTargetNeo ? oldEp.terpasangAlatNapasAsf : 'N/A',
+    apgarMenit5: isTargetNeo ? oldEp.apgarMenit5 : null,
+    kriteriaInklusiAsfiksia: isTargetNeo ? oldEp.kriteriaInklusiAsfiksia : 'N/A',
     apgar15: isTargetNeo ? oldEp.apgar15 : 'N/A',
     tempatLahir: isTargetNeo ? oldEp.tempatLahir : 'N/A',
     eksklusiKongenitalFatal: isTargetNeo ? oldEp.eksklusiKongenitalFatal : false,
-    kasusAsfiksia: targetBed.kodeUnit === 'NICU' ? oldEp.kasusAsfiksia || 'Tidak' : 'N/A',
+    kasusAsfiksia: isTargetNeo ? oldEp.kasusAsfiksia || 'Tidak' : 'N/A',
     outcomeAsfiksia: 'N/A',
     pelaksanaanImd1Jam: targetBed.kodeUnit === 'PERINA' ? 'Eksklusi' : 'N/A',
     pelaksanaanPmk:
       targetBed.kodeUnit === 'PERINA'
-        ? oldEp.kategoriBbl === 'BBLR (1500-2500g)'
+        ? isOldBblr
           ? 'Ya'
           : 'Eksklusi'
         : 'N/A',
     edukasiAsiEksklusif: targetBed.kodeUnit === 'PERINA' ? 'Ya' : 'N/A',
+    risikoJatuh: oldEp.risikoJatuh || (targetBed.kodeUnit === 'ICU' || targetBed.kodeUnit === 'PICU' ? 'Tinggi' : 'Sedang'),
+    upayaCegahJatuh: oldEp.upayaCegahJatuh || 'Patuh',
+    identifikasiPasien: oldEp.identifikasiPasien || 'Patuh',
+    jenisInsiden: 'Tidak Cedera',
+    sasaranKeselamatan: 'Tidak Ada',
+    statusInfeksius: oldEp.statusInfeksius || 'Non Infeksius',
+    surveilansPpi: 'Tidak Ada',
     tglKeluar: '',
     jamKeluar: '',
     caraKeluar: '',
@@ -5021,13 +5248,25 @@ app.post('/api/ipi/episodes/:id/discharge', requireAuth, (req: AuthedRequest, re
     }
     ep.kondisiPindahRanap = kondisi;
   }
-  if (ep.kodeUnit === 'NICU' && ep.kasusAsfiksia === 'Ya') {
+  if (ep.kodeUnit === 'NICU' && (ep.kasusAsfiksia === 'Ya' || ep.kriteriaAsfiksiaApgar === 'Iya')) {
     const out = String(b.outcomeAsfiksia || '').trim();
     if (!out || out === 'N/A') {
       res.status(400).json({ error: 'Untuk kasus Asfiksia di NICU, Outcome Asfiksia wajib dikonfirmasi.' });
       return;
     }
     ep.outcomeAsfiksia = out;
+  }
+
+  // Konfirmasi outcome neonatal (NICU & PERINA)
+  if (ep.kodeUnit === 'NICU' || ep.kodeUnit === 'PERINA') {
+    if (b.statusPenangananBblr !== undefined) ep.statusPenangananBblr = String(b.statusPenangananBblr);
+    if (b.kriteriaInklusiBblr !== undefined) ep.kriteriaInklusiBblr = String(b.kriteriaInklusiBblr);
+    if (b.kriteriaInklusiAsfiksia !== undefined) ep.kriteriaInklusiAsfiksia = String(b.kriteriaInklusiAsfiksia);
+    if (b.terpasangAlatNapasAsf !== undefined) ep.terpasangAlatNapasAsf = String(b.terpasangAlatNapasAsf);
+    if (b.outcomeAsfiksia !== undefined && String(b.outcomeAsfiksia).trim()) ep.outcomeAsfiksia = String(b.outcomeAsfiksia);
+    if (b.pelaksanaanImd1Jam !== undefined) ep.pelaksanaanImd1Jam = String(b.pelaksanaanImd1Jam);
+    if (b.pelaksanaanPmk !== undefined) ep.pelaksanaanPmk = String(b.pelaksanaanPmk);
+    if (b.edukasiAsiEksklusif !== undefined) ep.edukasiAsiEksklusif = String(b.edukasiAsiEksklusif);
   }
 
   const tglKeluar = normalizeIsoDate(String(b.tglKeluar || getTodayWibIso()));

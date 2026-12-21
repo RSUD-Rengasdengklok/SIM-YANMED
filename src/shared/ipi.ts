@@ -1,9 +1,12 @@
 import type {
   IpiAnalyticsResult,
+  IpiAnnualImuMonthPoint,
+  IpiAnnualImuReport,
   IpiAnnualSeriesMatrix,
   IpiBed,
   IpiEpisode,
   IpiImuItem,
+  IpiImuStatus,
   IpiLifeSupportSummary,
   IpiLogRecord,
   IpiPeriodType,
@@ -43,6 +46,50 @@ export const IPI_ALAT_BANTU_OPTIONS = [
   'HFNC',
   'CPAP',
   'Ventilator Mekanik',
+] as const;
+
+export const IPI_BBL_KEYS = [
+  'BBL Normal (2500 gr s/d 4000 gr)',
+  'BBLR (< 2500 gr)',
+  'BBLSR (1000 gr - 1500 gr)',
+  'Makrosomia (>4000gr)',
+] as const;
+
+export const IPI_APGAR_KEYS = [
+  'Normal (7 - 10)',
+  'Asfiksia Sedang (4 - 6)',
+  'Asfiksia Berat (0 - 3)',
+] as const;
+
+export const IPI_RISIKO_JATUH_OPTIONS = ['Rendah', 'Sedang', 'Tinggi'] as const;
+export const IPI_UPAYA_CEGAH_JATUH_OPTIONS = ['Patuh', 'Tidak Patuh', 'N/A'] as const;
+export const IPI_IDENTIFIKASI_OPTIONS = ['Patuh', 'Tidak Patuh'] as const;
+export const IPI_JENIS_INSIDEN_OPTIONS = [
+  'Tidak Cedera',
+  'Kondisi Potensial Cedera',
+  'Kejadian Nyaris Cedera',
+  'Kejadian Tidak Cedera',
+  'Kejadian Tidak Diharapkan',
+  'Sentinel',
+] as const;
+export const IPI_SASARAN_KESELAMATAN_OPTIONS = [
+  'Tidak Ada',
+  'Identitas Pasien',
+  'Komunikasi Efektif',
+  'Keamanan Obat',
+  'Tepat Operasi',
+  'Risiko Infeksi',
+  'Pasien Jatuh',
+] as const;
+export const IPI_STATUS_INFEKSIUS_OPTIONS = ['Non Infeksius', 'Infeksius'] as const;
+export const IPI_SURVEILANS_PPI_OPTIONS = [
+  'Tidak Ada',
+  'Phlebitis',
+  'Infeksi Saluran Darah',
+  'Infeksi Saluran Kemih',
+  'Infeksi Daerah Operasi',
+  'Hospital Acquired Pneumonia',
+  'Ventilator Acquired Pneumonia',
 ] as const;
 
 export const IPI_DEFAULT_BEDS: IpiBed[] = [
@@ -260,10 +307,115 @@ export function calcIpiUsia(
 
 export function calcIpiKategoriBbl(gram: number | null | undefined): string {
   const g = Number(gram || 0);
-  if (!g || isNaN(g)) return 'N/A';
-  if (g < 1500) return 'BBLSR (<1500g)';
-  if (g <= 2500) return 'BBLR (1500-2500g)';
-  return 'Normal (>2500g)';
+  if (!g || isNaN(g) || g <= 0) return 'N/A';
+  if (g > 4000) return 'Makrosomia (>4000gr)';
+  if (g >= 2500) return 'BBL Normal (2500 gr s/d 4000 gr)';
+  if (g >= 1500) return 'BBLR (< 2500 gr)';
+  return 'BBLSR (1000 gr - 1500 gr)';
+}
+
+export function parseIpiApgarScores(
+  input:
+    | string
+    | {
+        apgarMenit1?: number | null;
+        apgarMenit5?: number | null;
+        apgar15?: string;
+      }
+    | null
+    | undefined
+): { m1: number | null; m5: number | null } {
+  if (!input) return { m1: null, m5: null };
+  const ep = typeof input === 'string' ? { apgar15: input } : input;
+  let m1: number | null =
+    ep.apgarMenit1 !== undefined && ep.apgarMenit1 !== null && !isNaN(Number(ep.apgarMenit1))
+      ? Number(ep.apgarMenit1)
+      : null;
+  let m5: number | null =
+    ep.apgarMenit5 !== undefined && ep.apgarMenit5 !== null && !isNaN(Number(ep.apgarMenit5))
+      ? Number(ep.apgarMenit5)
+      : null;
+
+  if ((m1 === null || m5 === null) && ep.apgar15 && ep.apgar15 !== 'N/A') {
+    const parts = String(ep.apgar15)
+      .split(/[\/,-]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (m1 === null && parts[0] !== undefined && !isNaN(Number(parts[0]))) {
+      m1 = Number(parts[0]);
+    }
+    if (m5 === null && parts[1] !== undefined && !isNaN(Number(parts[1]))) {
+      m5 = Number(parts[1]);
+    }
+  }
+  return { m1, m5 };
+}
+
+export function classifyIpiApgarBucket(score: number | null | undefined): string {
+  if (score === null || score === undefined || isNaN(Number(score))) return '';
+  const n = Number(score);
+  if (n >= 7) return 'Normal (7 - 10)';
+  if (n >= 4) return 'Asfiksia Sedang (4 - 6)';
+  return 'Asfiksia Berat (0 - 3)';
+}
+
+export function normalizeIpiEpisode(ep: Partial<IpiEpisode> & Pick<IpiEpisode, 'idEpisode' | 'kodeUnit'>): IpiEpisode {
+  const isNeo = ep.kodeUnit === 'NICU' || ep.kodeUnit === 'PERINA';
+  const gram =
+    isNeo && ep.beratLahirGram !== undefined && ep.beratLahirGram !== null && !isNaN(Number(ep.beratLahirGram))
+      ? Number(ep.beratLahirGram)
+      : null;
+  const kategoriBbl = isNeo && gram ? calcIpiKategoriBbl(gram) : ep.kategoriBbl || 'N/A';
+  const parsedApgar = parseIpiApgarScores(ep);
+  const apgarMenit1 = isNeo ? parsedApgar.m1 : null;
+  const apgarMenit5 = isNeo ? parsedApgar.m5 : null;
+  const apgar15 =
+    isNeo && (apgarMenit1 !== null || apgarMenit5 !== null)
+      ? `${apgarMenit1 ?? '-'}/${apgarMenit5 ?? '-'}`
+      : ep.apgar15 || 'N/A';
+  const kriteriaAsfiksiaApgar =
+    ep.kriteriaAsfiksiaApgar ||
+    (isNeo && apgarMenit1 !== null ? (apgarMenit1 < 7 ? 'Iya' : 'Tidak') : 'N/A');
+  const surveilansPpi =
+    ep.surveilansPpi || (ep.kejadianVapHais ? 'Ventilator Acquired Pneumonia' : 'Tidak Ada');
+  const kejadianVapHais = Boolean(ep.kejadianVapHais || surveilansPpi === 'Ventilator Acquired Pneumonia');
+
+  return {
+    ...(ep as IpiEpisode),
+    beratLahirGram: gram,
+    kategoriBbl,
+    keteranganBbl: ep.keteranganBbl ?? (isNeo && gram ? kategoriBbl : ''),
+    statusPenangananBblr: ep.statusPenangananBblr || 'N/A',
+    kriteriaInklusiBblr:
+      ep.kriteriaInklusiBblr ||
+      (isNeo && gram && gram >= 1500 && gram <= 2500
+        ? ep.eksklusiKongenitalFatal
+          ? 'Eksklusi'
+          : 'Inklusi'
+        : 'N/A'),
+    apgarMenit1,
+    kriteriaAsfiksiaApgar,
+    terpasangAlatNapasAsf:
+      ep.terpasangAlatNapasAsf ||
+      (isNeo && (ep.kasusAsfiksia === 'Ya' || kriteriaAsfiksiaApgar === 'Iya')
+        ? ep.alatBantuNapas && ep.alatBantuNapas !== 'Tanpa Alat'
+          ? 'Iya'
+          : 'Tidak'
+        : 'N/A'),
+    apgarMenit5,
+    kriteriaInklusiAsfiksia:
+      ep.kriteriaInklusiAsfiksia ||
+      (isNeo && (ep.kasusAsfiksia === 'Ya' || kriteriaAsfiksiaApgar === 'Iya') ? 'Inklusi' : 'N/A'),
+    apgar15,
+    risikoJatuh: ep.risikoJatuh || 'Sedang',
+    upayaCegahJatuh: ep.upayaCegahJatuh || 'Patuh',
+    identifikasiPasien: ep.identifikasiPasien || 'Patuh',
+    jenisInsiden: ep.jenisInsiden || 'Tidak Cedera',
+    sasaranKeselamatan: ep.sasaranKeselamatan || 'Tidak Ada',
+    statusInfeksius: ep.statusInfeksius || 'Non Infeksius',
+    surveilansPpi,
+    kejadianVapHais,
+  };
 }
 
 export function calcIpiDaysBetween(startStr: string, endStr?: string): number {
@@ -858,16 +1010,25 @@ export function computeIpiAnalytics(params: {
   if (selectedUnits.includes('NICU')) {
     const nicuTrx = periodTrx.filter((r) => r.kodeUnit === 'NICU');
     const nicuBblrDen = nicuTrx.filter((r) => {
+      if (r.kriteriaInklusiBblr === 'Eksklusi' || r.eksklusiKongenitalFatal) return false;
       const g = Number(r.beratLahirGram || 0);
-      return g >= 1500 && g <= 2500 && !r.eksklusiKongenitalFatal;
+      return (g >= 1500 && g <= 2500) || r.kriteriaInklusiBblr === 'Inklusi';
     });
-    const nicuBblrNum = nicuBblrDen.filter(
-      (r) => r.statusRawat !== 'MENINGGAL' && !String(r.caraKeluar || '').includes('Meninggal')
+    const nicuBblrNum = nicuBblrDen.filter((r) => {
+      if (r.statusPenangananBblr === 'Berhasil') return true;
+      if (r.statusPenangananBblr === 'Tidak Berhasil') return false;
+      return r.statusRawat !== 'MENINGGAL' && !String(r.caraKeluar || '').includes('Meninggal');
+    });
+    const nicuAsfDen = nicuTrx.filter(
+      (r) =>
+        (r.kasusAsfiksia === 'Ya' || r.kasusAsfiksia === 'Iya Asfiksia' || r.kriteriaAsfiksiaApgar === 'Iya') &&
+        r.kriteriaInklusiAsfiksia !== 'Eksklusi'
     );
-    const nicuAsfDen = nicuTrx.filter((r) => r.kasusAsfiksia === 'Ya');
-    const nicuAsfNum = nicuAsfDen.filter(
-      (r) => r.outcomeAsfiksia === 'Berhasil' || (r.statusRawat === 'DIRAWAT' && r.outcomeAsfiksia !== 'Gagal')
-    );
+    const nicuAsfNum = nicuAsfDen.filter((r) => {
+      if (r.outcomeAsfiksia === 'Berhasil' || r.outcomeAsfiksia === 'Iya') return true;
+      if (r.outcomeAsfiksia === 'Gagal' || r.outcomeAsfiksia === 'Tidak') return false;
+      return r.statusRawat === 'DIRAWAT';
+    });
     imuList.push(buildImuItem('NICU_BBLR', 'NICU', 'Kemampuan Menangani BBLR (1.500-2.500g)', nicuBblrNum.length, nicuBblrDen.length, '>=', 80, '>= 80%'));
     imuList.push(buildImuItem('NICU_ASFIKSIA', 'NICU', 'Keberhasilan Penanganan Asfiksia Neonatorum', nicuAsfNum.length, nicuAsfDen.length, '>=', 80, '>= 80%'));
   }
@@ -1071,6 +1232,312 @@ export function computeIpiAnalytics(params: {
     });
   }
 
+  const bblKeys = [...IPI_BBL_KEYS];
+  const apgarKeys = [...IPI_APGAR_KEYS];
+
+  const bblSeries12 = buildSeries12(bblKeys, (r) => {
+    const g = Number(r.beratLahirGram || 0);
+    return g > 0 ? calcIpiKategoriBbl(g) : '';
+  });
+  const apgar1Series12 = buildSeries12(apgarKeys, (r) => {
+    const sc = parseIpiApgarScores(r);
+    return classifyIpiApgarBucket(sc.m1);
+  });
+  const apgar5Series12 = buildSeries12(apgarKeys, (r) => {
+    const sc = parseIpiApgarScores(r);
+    return classifyIpiApgarBucket(sc.m5);
+  });
+
+  const bblTotals: Record<string, number> = {};
+  bblKeys.forEach((k) => {
+    bblTotals[k] = (bblSeries12.counts[k] || []).reduce((a, b) => a + b, 0);
+  });
+  const apgar1Totals: Record<string, number> = {};
+  const apgar5Totals: Record<string, number> = {};
+  apgarKeys.forEach((k) => {
+    apgar1Totals[k] = (apgar1Series12.counts[k] || []).reduce((a, b) => a + b, 0);
+    apgar5Totals[k] = (apgar5Series12.counts[k] || []).reduce((a, b) => a + b, 0);
+  });
+
+  const insidenSeries12 = buildSeries12([...IPI_JENIS_INSIDEN_OPTIONS], (r) => r.jenisInsiden || 'Tidak Cedera');
+  const sasaranSeries12 = buildSeries12(
+    ['Identitas Pasien', 'Komunikasi Efektif', 'Keamanan Obat', 'Tepat Operasi', 'Risiko Infeksi', 'Pasien Jatuh', 'Tidak Ada'],
+    (r) => r.sasaranKeselamatan || 'Tidak Ada'
+  );
+  const statusInfSeries12 = buildSeries12([...IPI_STATUS_INFEKSIUS_OPTIONS], (r) => r.statusInfeksius || 'Non Infeksius');
+  const ppiSeries12 = buildSeries12(
+    ['Phlebitis', 'Infeksi Saluran Darah', 'Infeksi Saluran Kemih', 'Infeksi Daerah Operasi', 'Hospital Acquired Pneumonia', 'Ventilator Acquired Pneumonia', 'Tidak Ada'],
+    (r) => r.surveilansPpi || (r.kejadianVapHais ? 'Ventilator Acquired Pneumonia' : 'Tidak Ada')
+  );
+  const jatuhSeries12 = buildSeries12([...IPI_RISIKO_JATUH_OPTIONS], (r) => r.risikoJatuh || 'Sedang');
+
+  // 10 Matriks IMU PMKP 12 Bulan (9 IMU Unit + 1 Lintas Unit Pencegahan Risiko Jatuh)
+  const evalAnnualStatus = (pct: number, op: '>=' | '<' | '<=' | '==', targetVal: number): IpiImuStatus => {
+    if (op === '>=') return pct >= targetVal ? 'TERCAPAI' : 'EVALUASI';
+    if (op === '<') return pct < targetVal ? 'TERCAPAI' : 'EVALUASI';
+    if (op === '<=') return pct <= targetVal ? 'TERCAPAI' : 'EVALUASI';
+    return pct === targetVal ? 'TERCAPAI' : 'EVALUASI';
+  };
+
+  const buildAnnualImuMatrix = (
+    kode: string,
+    unit: IpiUnitCode | 'KESELAMATAN',
+    nama: string,
+    numLabel: string,
+    denLabel: string,
+    targetOp: '>=' | '<' | '<=' | '==',
+    targetVal: number,
+    targetText: string,
+    calcFn: (rows: IpiEpisode[], mp: ReturnType<typeof getPeriodRange>) => { num: number; den: number }
+  ): IpiAnnualImuReport => {
+    const monthsArr: IpiAnnualImuMonthPoint[] = [];
+    let totNum = 0;
+    let totDen = 0;
+    for (let m = 0; m < 12; m++) {
+      const mStr = String(m + 1).padStart(2, '0');
+      const mp = getPeriodRange('BULANAN', period.tahun, mStr, 'Q1');
+      const mTrx = yearScopeTrx.filter((r) => {
+        if (unit !== 'KESELAMATAN' && r.kodeUnit !== unit) return false;
+        const inM = r.tglMasuk >= mp.startStr && r.tglMasuk <= mp.endStr;
+        const inK = Boolean(r.tglKeluar && r.tglKeluar >= mp.startStr && r.tglKeluar <= mp.endStr);
+        return inM || inK;
+      });
+      const res = calcFn(mTrx, mp);
+      totNum += res.num;
+      totDen += res.den;
+      if (res.den === 0) {
+        monthsArr.push({ num: 0, den: 0, pct: null, status: 'TDD' });
+      } else {
+        const pct = Math.round((res.num / res.den) * 10000) / 100;
+        monthsArr.push({ num: res.num, den: res.den, pct, status: evalAnnualStatus(pct, targetOp, targetVal) });
+      }
+    }
+    const totPct = totDen > 0 ? Math.round((totNum / totDen) * 10000) / 100 : null;
+    const total: IpiAnnualImuMonthPoint =
+      totPct === null
+        ? { num: 0, den: 0, pct: null, status: 'TDD' }
+        : { num: totNum, den: totDen, pct: totPct, status: evalAnnualStatus(totPct, targetOp, targetVal) };
+    return {
+      kode,
+      unit,
+      nama,
+      numLabel,
+      denLabel,
+      targetOp,
+      targetVal,
+      targetText,
+      months: monthsArr,
+      total,
+    };
+  };
+
+  const annualImuReports: IpiAnnualImuReport[] = [];
+  if (selectedUnits.includes('ICU')) {
+    annualImuReports.push(
+      buildAnnualImuMatrix(
+        'ICU_READM_72',
+        'ICU',
+        'Pasien Kembali ke ICU Kasus Sama <72 Jam',
+        'Jumlah pasien readmission ICU <72 jam (Num)',
+        'Total pasien keluar hidup dari ICU (Denum)',
+        '<',
+        3,
+        '< 3,00%',
+        (rows, mp) => {
+          const den = rows.filter(
+            (r) =>
+              r.tglKeluar &&
+              r.tglKeluar >= mp.startStr &&
+              r.tglKeluar <= mp.endStr &&
+              !String(r.caraKeluar || '').includes('Meninggal')
+          ).length;
+          const num = rows.filter(
+            (r) => r.tglMasuk >= mp.startStr && r.tglMasuk <= mp.endStr && r.isReadmissionIcu72j
+          ).length;
+          return { num, den };
+        }
+      ),
+      buildAnnualImuMatrix(
+        'ICU_JATUH',
+        'ICU',
+        'Kejadian Pasien Jatuh Berakibat Cacat/Kematian',
+        'Jumlah kejadian pasien jatuh cacat/meninggal (Num)',
+        'Total pasien dirawat di ICU (Denum)',
+        '==',
+        0,
+        '0,00%',
+        (rows) => ({
+          num: rows.filter((r) => r.kejadianJatuhCacat).length,
+          den: rows.length,
+        })
+      )
+    );
+  }
+  if (selectedUnits.includes('PICU')) {
+    annualImuReports.push(
+      buildAnnualImuMatrix(
+        'PICU_STABIL',
+        'PICU',
+        'Pasien PICU Pindah ke Ranap dalam Keadaan Stabil',
+        'Jumlah pasien PICU pindah ranap kondisi stabil (Num)',
+        'Total pasien PICU pindah ke rawat inap (Denum)',
+        '>=',
+        85,
+        '>= 85,00%',
+        (rows, mp) => {
+          const pr = rows.filter(
+            (r) =>
+              r.tglKeluar &&
+              r.tglKeluar >= mp.startStr &&
+              r.tglKeluar <= mp.endStr &&
+              r.caraKeluar === 'Pindah Ruang Rawat Inap'
+          );
+          return { num: pr.filter((r) => r.kondisiPindahRanap === 'Stabil').length, den: pr.length };
+        }
+      ),
+      buildAnnualImuMatrix(
+        'PICU_READM_48',
+        'PICU',
+        'Pasien Kembali ke PICU Kasus Sama <48 Jam',
+        'Jumlah pasien readmission PICU <48 jam (Num)',
+        'Total pasien keluar hidup dari PICU (Denum)',
+        '<',
+        3,
+        '< 3,00%',
+        (rows, mp) => {
+          const den = rows.filter(
+            (r) =>
+              r.tglKeluar &&
+              r.tglKeluar >= mp.startStr &&
+              r.tglKeluar <= mp.endStr &&
+              !String(r.caraKeluar || '').includes('Meninggal')
+          ).length;
+          const num = rows.filter(
+            (r) => r.tglMasuk >= mp.startStr && r.tglMasuk <= mp.endStr && r.isReadmissionPicu48j
+          ).length;
+          return { num, den };
+        }
+      )
+    );
+  }
+  if (selectedUnits.includes('NICU')) {
+    annualImuReports.push(
+      buildAnnualImuMatrix(
+        'NICU_BBLR',
+        'NICU',
+        'Kemampuan Menangani BBLR (1.500-2.500g)',
+        'Jumlah bayi BBLR inklusi berhasil ditangani (Num)',
+        'Total bayi BBLR inklusi dirawat di NICU (Denum)',
+        '>=',
+        80,
+        '>= 80,00%',
+        (rows) => {
+          const denRows = rows.filter((r) => {
+            if (r.kriteriaInklusiBblr === 'Eksklusi' || r.eksklusiKongenitalFatal) return false;
+            const g = Number(r.beratLahirGram || 0);
+            return (g >= 1500 && g <= 2500) || r.kriteriaInklusiBblr === 'Inklusi';
+          });
+          const numRows = denRows.filter((r) => {
+            if (r.statusPenangananBblr === 'Berhasil') return true;
+            if (r.statusPenangananBblr === 'Tidak Berhasil') return false;
+            return r.statusRawat !== 'MENINGGAL' && !String(r.caraKeluar || '').includes('Meninggal');
+          });
+          return { num: numRows.length, den: denRows.length };
+        }
+      ),
+      buildAnnualImuMatrix(
+        'NICU_ASFIKSIA',
+        'NICU',
+        'Keberhasilan Penanganan Asfiksia Neonatorum',
+        'Jumlah bayi asfiksia inklusi berhasil ditangani (Num)',
+        'Total kasus asfiksia inklusi di NICU (Denum)',
+        '>=',
+        80,
+        '>= 80,00%',
+        (rows) => {
+          const denRows = rows.filter(
+            (r) =>
+              (r.kasusAsfiksia === 'Ya' || r.kasusAsfiksia === 'Iya Asfiksia' || r.kriteriaAsfiksiaApgar === 'Iya') &&
+              r.kriteriaInklusiAsfiksia !== 'Eksklusi'
+          );
+          const numRows = denRows.filter((r) => {
+            if (r.outcomeAsfiksia === 'Berhasil' || r.outcomeAsfiksia === 'Iya') return true;
+            if (r.outcomeAsfiksia === 'Gagal' || r.outcomeAsfiksia === 'Tidak') return false;
+            return r.statusRawat === 'DIRAWAT';
+          });
+          return { num: numRows.length, den: denRows.length };
+        }
+      )
+    );
+  }
+  if (selectedUnits.includes('PERINA')) {
+    annualImuReports.push(
+      buildAnnualImuMatrix(
+        'PERINA_IMD',
+        'PERINA',
+        'Pelaksanaan IMD Segera Setelah Lahir (1 Jam)',
+        'Jumlah bayi lahir dalam RSUD terlaksana IMD 1 jam (Num)',
+        'Total bayi lahir dalam RSUD inklusi IMD (Denum)',
+        '>=',
+        80,
+        '>= 80,00%',
+        (rows) => {
+          const d = rows.filter(
+            (r) =>
+              r.tempatLahir === 'Dalam RSUD' &&
+              r.pelaksanaanImd1Jam !== 'Eksklusi' &&
+              r.pelaksanaanImd1Jam !== 'N/A'
+          );
+          return { num: d.filter((r) => r.pelaksanaanImd1Jam === 'Ya').length, den: d.length };
+        }
+      ),
+      buildAnnualImuMatrix(
+        'PERINA_PMK',
+        'PERINA',
+        'Pelaksanaan Perawatan Metode Kanguru (PMK)',
+        'Jumlah bayi terlaksana PMK / Metode Kanguru (Num)',
+        'Total bayi memenuhi indikasi PMK (Denum)',
+        '>=',
+        80,
+        '>= 80,00%',
+        (rows) => {
+          const d = rows.filter((r) => r.pelaksanaanPmk === 'Ya' || r.pelaksanaanPmk === 'Tidak');
+          return { num: d.filter((r) => r.pelaksanaanPmk === 'Ya').length, den: d.length };
+        }
+      ),
+      buildAnnualImuMatrix(
+        'PERINA_ASI',
+        'PERINA',
+        'Edukasi Pemberian ASI Eksklusif',
+        'Jumlah pasien bayi mendapat edukasi ASI Eksklusif (Num)',
+        'Total pasien bayi di Perinatologi (Denum)',
+        '>=',
+        80,
+        '>= 80,00%',
+        (rows) => {
+          const d = rows.filter((r) => r.edukasiAsiEksklusif === 'Ya' || r.edukasiAsiEksklusif === 'Tidak');
+          return { num: d.filter((r) => r.edukasiAsiEksklusif === 'Ya').length, den: d.length };
+        }
+      )
+    );
+  }
+  annualImuReports.push(
+    buildAnnualImuMatrix(
+      'SKP_CEGAH_JATUH',
+      'KESELAMATAN',
+      'Kepatuhan Upaya Pencegahan Risiko Pasien Jatuh',
+      'Jumlah pasien patuh upaya pencegahan risiko jatuh (Num)',
+      'Total pasien risiko jatuh yang diobservasi (Denum)',
+      '>=',
+      100,
+      '100,00%',
+      (rows) => {
+        const d = rows.filter((r) => r.upayaCegahJatuh !== 'N/A');
+        return { num: d.filter((r) => (r.upayaCegahJatuh || 'Patuh') === 'Patuh').length, den: d.length };
+      }
+    )
+  );
+
   return {
     meta: {
       cakupan,
@@ -1089,6 +1556,7 @@ export function computeIpiAnalytics(params: {
     shiftCompliance: { filled: filledShifts, expected: expectedShifts, persen: shiftCompliancePct },
     unitComparison,
     imuList,
+    annualImuReports,
     readmissionCases,
     skpSummary,
     trends: { labels: trendLabels, masuk: trendMasuk, ventDays: trendVent },
@@ -1103,6 +1571,16 @@ export function computeIpiAnalytics(params: {
     sdmList,
     kendalaList,
     pdsaNarrative: pdsaPoints.join('\n'),
+    neonatalAnalytics: {
+      bblKeys,
+      bblTotals,
+      bblSeries12: bblSeries12.counts,
+      apgarKeys,
+      apgar1Totals,
+      apgar5Totals,
+      apgar1Series12: apgar1Series12.counts,
+      apgar5Series12: apgar5Series12.counts,
+    },
     annualBreakdown: {
       year: period.tahun,
       months: mNamesFull.map((label, i) => ({ label, shortLabel: mShortCap[i] })),
@@ -1116,6 +1594,14 @@ export function computeIpiAnalytics(params: {
           ['Pindah Ruang Rawat Inap', 'Pulang Sembuh / Perbaikan', 'Dirujuk RS Lain', 'Meninggal < 48 Jam', 'Meninggal >= 48 Jam'],
           (r) => r.caraKeluar
         ),
+        jenisInsiden: insidenSeries12,
+        sasaranKeselamatan: sasaranSeries12,
+        risikoJatuh: jatuhSeries12,
+        statusPasien: statusInfSeries12,
+        surveilansPpi: ppiSeries12,
+        bbl: bblSeries12,
+        apgar1: apgar1Series12,
+        apgar5: apgar5Series12,
       },
       mutuPelayanan: annualMutuPelayanan,
     },
