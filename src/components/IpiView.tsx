@@ -100,10 +100,11 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
 
   const canManageMaster = canManageIpiMaster(user);
 
-  const loadBootstrap = useCallback(async (silent = false) => {
+  const loadBootstrap = useCallback(async (silent = false, forceLocal = false) => {
     if (!silent) setLoading(true);
     try {
-      const data = await apiFetch<IpiBootstrapBundle>('/api/ipi/bootstrap');
+      const endpoint = forceLocal ? '/api/ipi/bootstrap?mode=local' : '/api/ipi/bootstrap';
+      const data = await apiFetch<IpiBootstrapBundle>(endpoint);
       setBundle(data);
       setError('');
     } catch (err) {
@@ -235,15 +236,46 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
 
   if (error || !bundle || !lifeSupport || !analytics) {
     return (
-      <div className="bg-white dark:bg-[#111D18] border border-red-200 dark:border-red-900 rounded-3xl p-8 text-center space-y-3">
-        <p className="text-sm font-bold text-red-600 dark:text-red-400">{error || 'Data modul tidak tersedia.'}</p>
-        <button
-          type="button"
-          onClick={() => loadBootstrap(false)}
-          className="px-4 py-2 rounded-xl bg-[#064E3B] text-white text-xs font-bold cursor-pointer"
-        >
-          Coba Lagi
-        </button>
+      <div className="bg-white dark:bg-[#111D18] border border-red-200 dark:border-red-900/70 rounded-3xl p-8 max-w-2xl mx-auto text-center space-y-4">
+        <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400">
+          <AlertTriangle className="w-5 h-5" />
+        </div>
+        <div className="space-y-1.5">
+          <h3 className="text-base font-extrabold text-[#0F1E17] dark:text-white">
+            Gagal Memuat Data Intensif &amp; Perinatologi
+          </h3>
+          <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">
+            Terjadi kendala saat menghubungkan tabel modul Intensif &amp; Perinatologi di Supabase.
+          </p>
+        </div>
+        <div className="rounded-2xl bg-red-50/70 dark:bg-red-950/30 border border-red-200/80 dark:border-red-900/60 px-4 py-3 text-left">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-red-700 dark:text-red-300 mb-1">
+            Detail Diagnostik Supabase
+          </p>
+          <p className="text-xs font-mono text-red-800 dark:text-red-200 break-words leading-relaxed">
+            {error || 'Data modul tidak tersedia.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => loadBootstrap(false, false)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#064E3B] hover:bg-[#053D2E] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Coba Lagi
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => loadBootstrap(false, true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-950/60 text-amber-800 dark:text-amber-200 border border-amber-300 dark:border-amber-800 text-xs font-bold cursor-pointer disabled:opacity-60"
+          >
+            <Database className="w-3.5 h-3.5" />
+            Buka Mode Lokal Sementara
+          </button>
+        </div>
       </div>
     );
   }

@@ -5,18 +5,22 @@
 -- Jalankan sekali di Supabase SQL Editor (idempoten / aman dijalankan ulang)
 -- ============================================================================
 
--- Helper akses modul Intensif & Perinatologi (Super Admin, Manajemen, atau unit ICU)
+-- Helper akses modul Intensif & Perinatologi (Super Admin, Manajemen, atau unit Intensif/Perinatologi)
 create or replace function public.can_access_ipi()
 returns boolean
 language sql
 stable
 security definer
+set search_path = public
 as $$
   select exists (
     select 1 from public.profiles p
     where p.id = auth.uid()
       and p.status_aktif = true
-      and (p.role in ('SUPER_ADMIN', 'MANAJEMEN') or p.unit_code = 'ICU')
+      and (
+        p.role in ('SUPER_ADMIN', 'MANAJEMEN')
+        or p.unit_code in ('ALL', 'ICU', 'PICU', 'NICU', 'PERINA', 'HCU')
+      )
   );
 $$;
 
@@ -25,6 +29,7 @@ returns boolean
 language sql
 stable
 security definer
+set search_path = public
 as $$
   select exists (
     select 1 from public.profiles p
@@ -32,7 +37,7 @@ as $$
       and p.status_aktif = true
       and (
         p.role in ('SUPER_ADMIN', 'MANAJEMEN')
-        or (p.role = 'KEPALA_UNIT' and p.unit_code = 'ICU')
+        or (p.role = 'KEPALA_UNIT' and p.unit_code in ('ALL', 'ICU', 'PICU', 'NICU', 'PERINA', 'HCU'))
       )
   );
 $$;
@@ -242,7 +247,7 @@ create table if not exists public.ipi_references (
   sub_info text not null default ''
 );
 
--- Aktifkan RLS & Kebijakan Akses
+-- Aktifkan RLS & Kebijakan Akses Eksplisit per Operasi
 alter table public.ipi_beds enable row level security;
 alter table public.ipi_episodes enable row level security;
 alter table public.ipi_shift_census enable row level security;
@@ -250,27 +255,84 @@ alter table public.ipi_skp_logs enable row level security;
 alter table public.ipi_logs enable row level security;
 alter table public.ipi_references enable row level security;
 
+-- ipi_beds
 drop policy if exists "ipi_beds_select" on public.ipi_beds;
-create policy "ipi_beds_select" on public.ipi_beds for select to authenticated using (public.can_access_ipi());
 drop policy if exists "ipi_beds_write" on public.ipi_beds;
-create policy "ipi_beds_write" on public.ipi_beds for all to authenticated using (public.can_access_ipi()) with check (public.can_access_ipi());
+drop policy if exists "ipi_beds_insert" on public.ipi_beds;
+drop policy if exists "ipi_beds_update" on public.ipi_beds;
+drop policy if exists "ipi_beds_delete" on public.ipi_beds;
+create policy "ipi_beds_select" on public.ipi_beds for select to authenticated using (public.can_access_ipi());
+create policy "ipi_beds_insert" on public.ipi_beds for insert to authenticated with check (public.can_access_ipi());
+create policy "ipi_beds_update" on public.ipi_beds for update to authenticated using (public.can_access_ipi()) with check (public.can_access_ipi());
+create policy "ipi_beds_delete" on public.ipi_beds for delete to authenticated using (public.can_manage_ipi_master());
 
+-- ipi_episodes
 drop policy if exists "ipi_episodes_all" on public.ipi_episodes;
-create policy "ipi_episodes_all" on public.ipi_episodes for all to authenticated using (public.can_access_ipi()) with check (public.can_access_ipi());
+drop policy if exists "ipi_episodes_select" on public.ipi_episodes;
+drop policy if exists "ipi_episodes_insert" on public.ipi_episodes;
+drop policy if exists "ipi_episodes_update" on public.ipi_episodes;
+drop policy if exists "ipi_episodes_delete" on public.ipi_episodes;
+create policy "ipi_episodes_select" on public.ipi_episodes for select to authenticated using (public.can_access_ipi());
+create policy "ipi_episodes_insert" on public.ipi_episodes for insert to authenticated with check (public.can_access_ipi());
+create policy "ipi_episodes_update" on public.ipi_episodes for update to authenticated using (public.can_access_ipi()) with check (public.can_access_ipi());
+create policy "ipi_episodes_delete" on public.ipi_episodes for delete to authenticated using (public.can_access_ipi());
 
+-- ipi_shift_census
 drop policy if exists "ipi_census_all" on public.ipi_shift_census;
-create policy "ipi_census_all" on public.ipi_shift_census for all to authenticated using (public.can_access_ipi()) with check (public.can_access_ipi());
+drop policy if exists "ipi_census_select" on public.ipi_shift_census;
+drop policy if exists "ipi_census_insert" on public.ipi_shift_census;
+drop policy if exists "ipi_census_update" on public.ipi_shift_census;
+drop policy if exists "ipi_census_delete" on public.ipi_shift_census;
+create policy "ipi_census_select" on public.ipi_shift_census for select to authenticated using (public.can_access_ipi());
+create policy "ipi_census_insert" on public.ipi_shift_census for insert to authenticated with check (public.can_access_ipi());
+create policy "ipi_census_update" on public.ipi_shift_census for update to authenticated using (public.can_access_ipi()) with check (public.can_access_ipi());
+create policy "ipi_census_delete" on public.ipi_shift_census for delete to authenticated using (public.can_access_ipi());
 
+-- ipi_skp_logs
 drop policy if exists "ipi_skp_all" on public.ipi_skp_logs;
-create policy "ipi_skp_all" on public.ipi_skp_logs for all to authenticated using (public.can_access_ipi()) with check (public.can_access_ipi());
+drop policy if exists "ipi_skp_select" on public.ipi_skp_logs;
+drop policy if exists "ipi_skp_insert" on public.ipi_skp_logs;
+drop policy if exists "ipi_skp_update" on public.ipi_skp_logs;
+drop policy if exists "ipi_skp_delete" on public.ipi_skp_logs;
+create policy "ipi_skp_select" on public.ipi_skp_logs for select to authenticated using (public.can_access_ipi());
+create policy "ipi_skp_insert" on public.ipi_skp_logs for insert to authenticated with check (public.can_access_ipi());
+create policy "ipi_skp_update" on public.ipi_skp_logs for update to authenticated using (public.can_access_ipi()) with check (public.can_access_ipi());
+create policy "ipi_skp_delete" on public.ipi_skp_logs for delete to authenticated using (public.can_access_ipi());
 
+-- ipi_logs
 drop policy if exists "ipi_logs_all" on public.ipi_logs;
-create policy "ipi_logs_all" on public.ipi_logs for all to authenticated using (public.can_access_ipi()) with check (public.can_access_ipi());
+drop policy if exists "ipi_logs_select" on public.ipi_logs;
+drop policy if exists "ipi_logs_insert" on public.ipi_logs;
+drop policy if exists "ipi_logs_update" on public.ipi_logs;
+drop policy if exists "ipi_logs_delete" on public.ipi_logs;
+create policy "ipi_logs_select" on public.ipi_logs for select to authenticated using (public.can_access_ipi());
+create policy "ipi_logs_insert" on public.ipi_logs for insert to authenticated with check (public.can_access_ipi());
+create policy "ipi_logs_update" on public.ipi_logs for update to authenticated using (public.can_access_ipi()) with check (public.can_access_ipi());
+create policy "ipi_logs_delete" on public.ipi_logs for delete to authenticated using (public.can_access_ipi());
 
+-- ipi_references
 drop policy if exists "ipi_ref_select" on public.ipi_references;
-create policy "ipi_ref_select" on public.ipi_references for select to authenticated using (public.can_access_ipi());
 drop policy if exists "ipi_ref_write" on public.ipi_references;
-create policy "ipi_ref_write" on public.ipi_references for all to authenticated using (public.can_manage_ipi_master()) with check (public.can_manage_ipi_master());
+drop policy if exists "ipi_ref_insert" on public.ipi_references;
+drop policy if exists "ipi_ref_update" on public.ipi_references;
+drop policy if exists "ipi_ref_delete" on public.ipi_references;
+create policy "ipi_ref_select" on public.ipi_references for select to authenticated using (public.can_access_ipi());
+create policy "ipi_ref_insert" on public.ipi_references for insert to authenticated with check (public.can_manage_ipi_master());
+create policy "ipi_ref_update" on public.ipi_references for update to authenticated using (public.can_manage_ipi_master()) with check (public.can_manage_ipi_master());
+create policy "ipi_ref_delete" on public.ipi_references for delete to authenticated using (public.can_manage_ipi_master());
+
+-- Hak Akses GRANT Eksplisit untuk Authenticated & Service Role
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on
+  public.ipi_beds,
+  public.ipi_episodes,
+  public.ipi_shift_census,
+  public.ipi_skp_logs,
+  public.ipi_logs,
+  public.ipi_references
+to authenticated, service_role;
+grant execute on function public.can_access_ipi() to authenticated;
+grant execute on function public.can_manage_ipi_master() to authenticated;
 
 -- Seed 24 Bed (19 Aktif + 5 Ekspansi HCU Non-Aktif) secara idempoten
 insert into public.ipi_beds (id_bed, kode_unit, nama_unit, lantai, tipe_bed, no_bed, is_active, status_bed, catatan_bed) values
@@ -317,6 +379,7 @@ returns jsonb
 language sql
 stable
 security definer
+set search_path = public
 as $$
   select jsonb_build_object(
     'updatedAt', now(),
@@ -351,4 +414,7 @@ as $$
   );
 $$;
 
-grant execute on function public.get_ipi_public_tv() to anon, authenticated;
+grant execute on function public.get_ipi_public_tv() to anon, authenticated, service_role;
+
+-- Segarkan cache skema PostgREST agar API Supabase langsung mengenali perubahan tabel & izin
+notify pgrst, 'reload schema';

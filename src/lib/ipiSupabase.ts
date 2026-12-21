@@ -64,6 +64,29 @@ function isMissingRelationOrRpc(err: { code?: string; message?: string } | null 
   );
 }
 
+function extractSupabaseErrorMessage(err: unknown, fallback: string): string {
+  if (!err) return fallback;
+  if (err instanceof Error) return err.message || fallback;
+  if (typeof err === 'object') {
+    const e = err as { code?: string; message?: string; details?: string; hint?: string };
+    const code = String(e.code || '').trim();
+    const msg = String(e.message || '').trim();
+    const details = String(e.details || '').trim();
+    const hint = String(e.hint || '').trim();
+    const rawDetail = [code ? `[${code}]` : '', msg, details, hint].filter(Boolean).join(' · ');
+
+    if (
+      code === '42501' ||
+      msg.toLowerCase().includes('permission denied') ||
+      msg.toLowerCase().includes('row-level security')
+    ) {
+      return `Izin akses tabel Intensif & Perinatologi ditolak oleh Supabase. Jalankan ulang file supabase_migrate_intensif_perina.sql terbaru di SQL Editor Supabase agar izin GRANT, RLS, dan cache skema diperbarui. (${rawDetail || '42501'})`;
+    }
+    if (rawDetail) return rawDetail;
+  }
+  return fallback;
+}
+
 function detectSifFromJam(jam: string): ShiftCode {
   const h = Number(String(jam || '08:00').slice(0, 2));
   if (h >= 7 && h < 14) return 'SIF 1';
@@ -931,7 +954,10 @@ function buildMutasiPair(
 // SUPABASE LIVE SEED & FETCH HELPERS
 // ============================================================================
 
-async function seedSupabaseIpiTables(forceOverwrite = false): Promise<IpiStateBundle> {
+async function seedSupabaseIpiTables(
+  forceOverwrite = false,
+  user: UserProfile | null = null
+): Promise<IpiStateBundle> {
   const sb = requireClient();
   const seed = createInitialIpiSeed();
 
@@ -941,15 +967,22 @@ async function seedSupabaseIpiTables(forceOverwrite = false): Promise<IpiStateBu
     await sb.from('ipi_shift_census').delete().neq('id_sensus', '');
     await sb.from('ipi_skp_logs').delete().neq('id_log', '');
     await sb.from('ipi_logs').delete().neq('id_record', '');
-    await sb.from('ipi_references').delete().neq('id', '');
+    if (!user || canManageIpiMaster(user)) {
+      await sb.from('ipi_references').delete().neq('id', '');
+    }
     await sb.from('ipi_beds').delete().neq('id_bed', '');
   }
 
   const { error: bedErr } = await sb.from('ipi_beds').upsert(seed.beds.map(bedToDb), { onConflict: 'id_bed' });
   if (bedErr) throw bedErr;
 
-  const { error: refErr } = await sb.from('ipi_references').upsert(seed.references.map(refToDb), { onConflict: 'id' });
-  if (refErr) throw refErr;
+  // Master references write is restricted to Admin/Kepala Unit; merge defaults safely if skipped
+  if (!user || canManageIpiMaster(user)) {
+    const { error: refErr } = await sb.from('ipi_references').upsert(seed.references.map(refToDb), { onConflict: 'id' });
+    if (refErr && String(refErr.code || '') !== '42501') {
+      throw refErr;
+    }
+  }
 
   const { error: epErr } = await sb.from('ipi_episodes').upsert(seed.episodes.map(episodeToDb), { onConflict: 'id_episode' });
   if (epErr) throw epErr;
@@ -972,7 +1005,14 @@ async function seedSupabaseIpiTables(forceOverwrite = false): Promise<IpiStateBu
   return seed;
 }
 
-async function fetchSupabaseIpiState(): Promise<IpiStateBundle> {
+function mergeDefaultReferences(existing: IpiRefItem[]): IpiRefItem[] {
+  const byId = new Map<string, IpiRefItem>();
+  IPI_DEFAULT_REFERENCES.forEach((r) => byId.set(r.id, { ...r }));
+  existing.forEach((r) => byId.set(r.id, r));
+  return Array.from(byId.values());
+}
+
+async function fetchSupabaseIpiState(user: UserProfile | null = null): Promise<IpiStateBundle> {
   const sb = requireClient();
   const [bedsRes, epRes, cenRes, skpRes, logRes, refRes] = await Promise.all([
     sb.from('ipi_beds').select('*').order('kode_unit', { ascending: true }).order('no_bed', { ascending: true }),
@@ -991,7 +1031,7 @@ async function fetchSupabaseIpiState(): Promise<IpiStateBundle> {
   const census = ((cenRes.data || []) as Record<string, unknown>[]).map(mapCensus);
   const skpLogs = ((skpRes.data || []) as Record<string, unknown>[]).map(mapSkp);
   const logs = ((logRes.data || []) as Record<string, unknown>[]).map(mapLog);
-  const references = ((refRes.data || []) as Record<string, unknown>[]).map(mapRef);
+  const references = mergeDefaultReferences(((refRes.data || []) as Record<string, unknown>[]).map(mapRef));
 
   // Auto-seed once when Supabase tables are freshly migrated and completely empty
   let alreadySeeded = false;
@@ -1006,7 +1046,7 @@ async function fetchSupabaseIpiState(): Promise<IpiStateBundle> {
     (!alreadySeeded && episodes.length === 0 && census.length === 0 && skpLogs.length === 0 && logs.length === 0);
 
   if (isBrandNewEmpty) {
-    return seedSupabaseIpiTables(false);
+    return seedSupabaseIpiTables(false, user);
   }
 
   return { beds, episodes, census, skpLogs, logs, references };
@@ -1448,10 +1488,14 @@ export async function handleIpiSupabaseRequest<T>(
     throw new Error('Akses ditolak. Hanya petugas Intensif/Perinatologi, Manajemen, atau Super Admin.');
   }
 
-  // On bootstrap, always re-probe Supabase so running SQL migration immediately transitions out of fallback
+  // On bootstrap, support explicit ?mode=local or probe live Supabase directly
   if (rawPath === '/api/ipi/bootstrap' && method === 'GET') {
+    if (params.get('mode') === 'local') {
+      fallbackActive = true;
+      return handleIpiLocalFallback<T>(rawPath, params, method, body, user);
+    }
     try {
-      const liveState = await fetchSupabaseIpiState();
+      const liveState = await fetchSupabaseIpiState(user);
       fallbackActive = false;
       return toBundleResponse(liveState, false) as unknown as T;
     } catch (err) {
@@ -1459,7 +1503,7 @@ export async function handleIpiSupabaseRequest<T>(
         fallbackActive = true;
         return handleIpiLocalFallback<T>(rawPath, params, method, body, user);
       }
-      throw new Error(err instanceof Error ? err.message : 'Gagal memuat data Intensif & Perinatologi dari Supabase.');
+      throw new Error(extractSupabaseErrorMessage(err, 'Gagal memuat data Intensif & Perinatologi dari Supabase.'));
     }
   }
 
@@ -1823,7 +1867,7 @@ export async function handleIpiSupabaseRequest<T>(
 
     if (rawPath === '/api/ipi/reset' && method === 'POST') {
       if (!canManageIpiMaster(user)) throw new Error('Hanya Admin/Kepala Unit yang dapat mereset data simulasi.');
-      const fresh = await seedSupabaseIpiTables(true);
+      const fresh = await seedSupabaseIpiTables(true, user);
       return { ...toBundleResponse(fresh, false), message: 'Data simulasi Intensif & Perinatologi berhasil direset di Supabase.' } as unknown as T;
     }
 
@@ -1833,6 +1877,6 @@ export async function handleIpiSupabaseRequest<T>(
       fallbackActive = true;
       return handleIpiLocalFallback<T>(rawPath, params, method, body, user);
     }
-    throw new Error(err instanceof Error ? err.message : 'Gagal memproses permintaan Intensif & Perinatologi.');
+    throw new Error(extractSupabaseErrorMessage(err, 'Gagal memproses permintaan Intensif & Perinatologi.'));
   }
 }
