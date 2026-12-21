@@ -15,7 +15,7 @@ as $$
   select exists (
     select 1 from public.profiles p
     where p.id = auth.uid()
-      and p.is_active = true
+      and p.status_aktif = true
       and (p.role in ('SUPER_ADMIN', 'MANAJEMEN') or p.unit_code = 'ICU')
   );
 $$;
@@ -29,7 +29,7 @@ as $$
   select exists (
     select 1 from public.profiles p
     where p.id = auth.uid()
-      and p.is_active = true
+      and p.status_aktif = true
       and (
         p.role in ('SUPER_ADMIN', 'MANAJEMEN')
         or (p.role = 'KEPALA_UNIT' and p.unit_code = 'ICU')
@@ -329,9 +329,24 @@ as $$
         'lantai', lantai,
         'tipeBed', tipe_bed,
         'noBed', no_bed,
+        'isActive', is_active,
         'statusBed', status_bed
       ) order by kode_unit, no_bed)
       from public.ipi_beds where is_active = true
+    ), '[]'::jsonb),
+    'equipmentUsed', jsonb_build_object(
+      'VENTILATOR', (select count(*) from public.ipi_episodes where status_rawat = 'DIRAWAT' and alat_bantu_napas = 'Ventilator Mekanik'),
+      'INCUBATOR', (select count(*) from public.ipi_episodes where status_rawat = 'DIRAWAT' and pakai_inkubator = true),
+      'CPAP', (select count(*) from public.ipi_episodes where status_rawat = 'DIRAWAT' and alat_bantu_napas = 'CPAP'),
+      'MONITOR', (select count(*) from public.ipi_episodes where status_rawat = 'DIRAWAT' and pakai_monitor = true)
+    ),
+    'equipmentTotals', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'kode', kode,
+        'nilai', nilai,
+        'subInfo', sub_info
+      ))
+      from public.ipi_references where kategori = 'ALAT_KRITIS'
     ), '[]'::jsonb)
   );
 $$;

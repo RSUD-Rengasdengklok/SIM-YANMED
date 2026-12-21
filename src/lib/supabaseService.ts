@@ -41,6 +41,7 @@ import { buildDuplicateKey, MAX_SIMRS_IMPORT_ROWS } from '../shared/simrsImport'
 import { handleBdrsSupabaseRequest } from './bdrsSupabase';
 import { fetchPublicRanapTvSupabase, handleRanapSupabaseRequest } from './ranapSupabase';
 import { fetchPublicIgdTvSupabase, handleIgdSupabaseRequest } from './igdSupabase';
+import { fetchPublicIpiTvSupabase, handleIpiSupabaseRequest } from './ipiSupabase';
 import { handleRmSupabaseRequest } from './rmSupabase';
 import { normalizeRanapZone } from '../shared/ranap';
 
@@ -477,6 +478,10 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
 
   if (rawPath === '/api/public/igd-tv' && method === 'GET') {
     return (await fetchPublicIgdTvSupabase()) as unknown as T;
+  }
+
+  if (rawPath === '/api/public/ipi-tv' && method === 'GET') {
+    return (await fetchPublicIpiTvSupabase()) as unknown as T;
   }
 
   if (rawPath === '/api/auth/login' && method === 'POST') {
@@ -1345,6 +1350,11 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const rmHandled = await handleRmSupabaseRequest<T>(rawPath, method, body, cachedProfile);
   if (rmHandled !== null) {
     return rmHandled;
+  }
+
+  const ipiHandled = await handleIpiSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
+  if (ipiHandled !== null) {
+    return ipiHandled;
   }
 
   throw new Error(`Endpoint ${method} ${rawPath} tidak didukung pada mode Supabase.`);

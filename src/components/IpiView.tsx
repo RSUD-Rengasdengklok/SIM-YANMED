@@ -266,6 +266,22 @@ export function IpiView({ user, refreshTrigger, onOpenTvDisplay, onToast }: IpiV
 
   return (
     <div className="space-y-5">
+      {bundle.supabaseFallbackNotice && (
+        <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <span>{bundle.supabaseFallbackNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadBootstrap(false)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Cek Ulang Supabase
+          </button>
+        </div>
+      )}
+
       {/* Emerald Module Header */}
       <div className="rounded-3xl bg-[#064E3B] text-white p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">

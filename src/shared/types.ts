@@ -1758,6 +1758,7 @@ export interface IpiBootstrapBundle {
   hcuActive: boolean;
   activeUnits: IpiUnitCode[];
   serverTime: string;
+  supabaseFallbackNotice?: string;
 }
 
 export interface IpiPublicTvUnitSummary {
