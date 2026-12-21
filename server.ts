@@ -21,6 +21,16 @@ import {
   IgdPatient,
   IgdStaff,
   IgdZoneCode,
+  IpiBed,
+  IpiBedStatus,
+  IpiBootstrapBundle,
+  IpiEpisode,
+  IpiLogRecord,
+  IpiRefCategory,
+  IpiRefItem,
+  IpiShiftCensus,
+  IpiSkpLog,
+  IpiUnitCode,
   NotificationItem,
   PeriodFilter,
   RanapBayiRawatGabung,
@@ -80,16 +90,31 @@ import { UNIT_MAP } from './src/shared/unitsData.ts';
 import {
   createInitialBdrsSeed,
   createInitialIgdSeed,
+  createInitialIpiSeed,
   createInitialRanapSeed,
   createInitialRmSeed,
   createInitialSeedState,
   hashPassword,
   IgdStateBundle,
+  IpiStateBundle,
   PersistedState,
   RmStateBundle,
   StoredUser,
   verifyPassword,
 } from './server/seedData.ts';
+import {
+  buildIpiPublicTvPayload,
+  calcIpiDaysBetween,
+  calcIpiKategoriBbl,
+  calcIpiKebutuhanPerawat,
+  calcIpiUsia,
+  canAccessIpiModule,
+  canManageIpiMaster,
+  detectIpiReadmission,
+  getActiveIpiUnits,
+  IPI_UNIT_LABELS,
+  toIpiQuarter,
+} from './src/shared/ipi.ts';
 import {
   buildIgdPublicTvPayload,
   canAccessIgdModule,
@@ -4580,6 +4605,869 @@ app.post('/api/rm/reset', requireAuth, (req: AuthedRequest, res) => {
   pushAudit(user, 'UPDATE', 'rm_claims', 'RESET', 'RM', 'Mereset data demo modul Rekam Medis (RM) ke kondisi awal', null, null);
   broadcastEvent('rm:updated', { action: 'reset' }, 'RM');
   res.json({ ...buildRmBootstrapResponse(), message: 'Data simulasi Rekam Medis (RM) berhasil direset.' });
+});
+
+// ===================== MODUL INTENSIF & PERINATOLOGI (ICU/PICU/NICU/PERINA/HCU) =====================
+function ensureIpiState(): IpiStateBundle {
+  if (!state.ipi || !Array.isArray(state.ipi.beds) || state.ipi.beds.length === 0) {
+    state.ipi = createInitialIpiSeed();
+    saveState(state);
+  }
+  return state.ipi;
+}
+
+function buildIpiBootstrapResponse(): IpiBootstrapBundle {
+  const ipi = ensureIpiState();
+  const activeUnits = getActiveIpiUnits(ipi.beds);
+  return {
+    beds: ipi.beds,
+    episodes: ipi.episodes,
+    census: ipi.census,
+    skpLogs: ipi.skpLogs,
+    logs: ipi.logs,
+    references: ipi.references,
+    hcuActive: activeUnits.includes('HCU'),
+    activeUnits,
+    serverTime: new Date().toISOString(),
+  };
+}
+
+function generateIpiEpisodeId(ipi: IpiStateBundle, tahun: string): string {
+  const prefix = `IPI-${tahun}-`;
+  let maxSeq = 0;
+  ipi.episodes.forEach((ep) => {
+    if (ep.idEpisode.startsWith(prefix)) {
+      const n = parseInt(ep.idEpisode.slice(prefix.length), 10);
+      if (!isNaN(n) && n > maxSeq) maxSeq = n;
+    }
+  });
+  return `${prefix}${String(maxSeq + 1).padStart(5, '0')}`;
+}
+
+// Public Zero-PII TV endpoint (Slide ke-3 Layar TV Terpadu)
+app.get('/api/public/ipi-tv', (_req, res) => {
+  const ipi = ensureIpiState();
+  res.json(buildIpiPublicTvPayload(ipi.beds, ipi.episodes, ipi.references));
+});
+
+app.get('/api/ipi/bootstrap', requireAuth, (req: AuthedRequest, res) => {
+  if (!canAccessIpiModule(req.user!)) {
+    res.status(403).json({ error: 'Akses terbatas untuk unit Intensif & Perinatologi (ICU/PICU/NICU/Perina), Manajemen, dan Super Admin.' });
+    return;
+  }
+  res.json(buildIpiBootstrapResponse());
+});
+
+app.get('/api/ipi/check-readmission', requireAuth, (req: AuthedRequest, res) => {
+  if (!canAccessIpiModule(req.user!)) {
+    res.status(403).json({ error: 'Tidak memiliki akses ke modul Intensif & Perinatologi.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const noRm = String(req.query.noRm || '').trim();
+  const kodeUnit = String(req.query.kodeUnit || 'ICU').toUpperCase() as IpiUnitCode;
+  const tglMasuk = normalizeIsoDate(String(req.query.tglMasuk || getTodayWibIso()));
+  const jamMasuk = String(req.query.jamMasuk || getCurrentWibTime());
+  res.json(detectIpiReadmission(ipi.episodes, noRm, kodeUnit, tglMasuk, jamMasuk));
+});
+
+// Admisi Pasien Adaptif
+app.post('/api/ipi/episodes', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessIpiModule(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin melakukan admisi Intensif & Perinatologi.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const idBed = String(b.idBed || '').trim();
+  const bed = ipi.beds.find((x) => x.idBed === idBed);
+  if (!bed || !bed.isActive) {
+    res.status(400).json({ error: 'Bed tujuan tidak ditemukan atau sedang non-aktif.' });
+    return;
+  }
+  if (bed.statusBed !== 'READY') {
+    res.status(409).json({ error: `Bed ${bed.noBed} berstatus ${bed.statusBed}, bukan READY.` });
+    return;
+  }
+  const noRm = String(b.noRm || '').trim().toUpperCase();
+  const namaPasien = String(b.namaPasien || '').trim();
+  if (!noRm || !namaPasien) {
+    res.status(400).json({ error: 'No. RM dan Nama Pasien wajib diisi.' });
+    return;
+  }
+
+  const tglMasuk = normalizeIsoDate(String(b.tglMasuk || getTodayWibIso()));
+  const jamMasuk = String(b.jamMasuk || getCurrentWibTime()).slice(0, 5);
+  const tahun = tglMasuk.slice(0, 4);
+  const bulan = tglMasuk.slice(5, 7);
+  const kodeUnit = bed.kodeUnit;
+  const tglLahir = b.tanggalLahir ? normalizeIsoDate(String(b.tanggalLahir)) : '';
+  const usia = calcIpiUsia(tglLahir, kodeUnit, tglMasuk);
+
+  const readmCheck = detectIpiReadmission(ipi.episodes, noRm, kodeUnit, tglMasuk, jamMasuk);
+  const confirmedSame = b.konfirmasiKasusSama !== false;
+  const isReadmissionIcu72j = readmCheck.isReadmission && kodeUnit === 'ICU' && confirmedSame;
+  const isReadmissionPicu48j = readmCheck.isReadmission && kodeUnit === 'PICU' && confirmedSame;
+
+  const isNeo = kodeUnit === 'NICU' || kodeUnit === 'PERINA';
+  const beratLahirGram = isNeo && b.beratLahirGram !== undefined && b.beratLahirGram !== '' && b.beratLahirGram !== null
+    ? Number(b.beratLahirGram)
+    : null;
+  const alatBantuNapas = String(b.alatBantuNapas || 'Tanpa Alat');
+  const pakaiVent = alatBantuNapas === 'Ventilator Mekanik';
+  const tglMulaiVent = pakaiVent ? normalizeIsoDate(String(b.tglMulaiVentilator || tglMasuk)) : '';
+  const idEpisode = generateIpiEpisodeId(ipi, tahun);
+
+  const ep: IpiEpisode = {
+    idEpisode,
+    timestampInput: new Date().toISOString(),
+    periodeBulan: bulan,
+    periodeTriwulan: toIpiQuarter(bulan),
+    tahun: Number(tahun),
+    sifMasuk: (String(b.sifMasuk || detectActiveShift()) as ShiftCode),
+    petugasInput: user.namaLengkap,
+    kodeUnit,
+    namaUnit: bed.namaUnit,
+    idBed: bed.idBed,
+    noBed: bed.noBed,
+    tipeBed: bed.tipeBed,
+    statusRawat: 'DIRAWAT',
+    noRm,
+    namaPasien,
+    nik: String(b.nik || '').trim(),
+    jenisKelamin: b.jenisKelamin === 'P' ? 'P' : 'L',
+    tanggalLahir: tglLahir,
+    usiaTeks: usia.usiaTeks,
+    kategoriUsia: usia.kategoriUsia,
+    jenisJaminan: String(b.jenisJaminan || 'BPJS Kesehatan'),
+    asalMasuk: String(b.asalMasuk || 'IGD'),
+    tglMasuk,
+    jamMasuk,
+    dpjpUtama: String(b.dpjpUtama || '').trim(),
+    dpjpKonsulen: String(b.dpjpKonsulen || '').trim(),
+    kodeIcd10: String(b.kodeIcd10 || '').trim().toUpperCase(),
+    diagnosisMasuk: String(b.diagnosisMasuk || '').trim(),
+    diagnosisKeluar: '',
+    alatBantuNapas,
+    tglMulaiVentilator: tglMulaiVent,
+    tglLepasVentilator: '',
+    totalHariVentilator: pakaiVent ? calcIpiDaysBetween(tglMulaiVent, getTodayWibIso()) : 0,
+    pakaiInkubator: Boolean(b.pakaiInkubator),
+    pakaiMonitor: b.pakaiMonitor !== false,
+    kriteriaPrioritasIcu: kodeUnit === 'ICU' ? String(b.kriteriaPrioritasIcu || 'Prioritas 1') : 'N/A',
+    skorApacheSofa: kodeUnit === 'ICU' ? String(b.skorApacheSofa || '') : 'N/A',
+    isReadmissionIcu72j,
+    jamSejakKeluarSebelumnya: readmCheck.isReadmission ? readmCheck.jamSelisih : null,
+    kejadianJatuhCacat: false,
+    kondisiPindahRanap: 'N/A',
+    isReadmissionPicu48j,
+    beratLahirGram,
+    kategoriBbl: isNeo && beratLahirGram ? calcIpiKategoriBbl(beratLahirGram) : 'N/A',
+    usiaGestasiMinggu: isNeo ? String(b.usiaGestasiMinggu || '') : 'N/A',
+    apgar15: isNeo ? String(b.apgar15 || '') : 'N/A',
+    tempatLahir: isNeo ? String(b.tempatLahir || 'Dalam RSUD') : 'N/A',
+    eksklusiKongenitalFatal: isNeo ? Boolean(b.eksklusiKongenitalFatal) : false,
+    kasusAsfiksia: kodeUnit === 'NICU' ? String(b.kasusAsfiksia || 'Tidak') : 'N/A',
+    outcomeAsfiksia: 'N/A',
+    pelaksanaanImd1Jam: kodeUnit === 'PERINA' ? String(b.pelaksanaanImd1Jam || 'Eksklusi') : 'N/A',
+    pelaksanaanPmk: kodeUnit === 'PERINA' ? String(b.pelaksanaanPmk || 'Eksklusi') : 'N/A',
+    edukasiAsiEksklusif: kodeUnit === 'PERINA' ? String(b.edukasiAsiEksklusif || 'Ya') : 'N/A',
+    tglKeluar: '',
+    jamKeluar: '',
+    caraKeluar: '',
+    unitTujuanPindah: '',
+    kategoriMeninggal: '',
+    lamaDirawatLos: 0,
+    kejadianVapHais: false,
+    catatanKlinis: String(b.catatanKlinis || '').trim(),
+  };
+
+  ipi.episodes.unshift(ep);
+  bed.statusBed = 'OCCUPIED';
+  bed.activeEpisodeId = idEpisode;
+  saveState(state);
+  pushAudit(user, 'INSERT', 'ipi_episodes', idEpisode, 'ICU', `Admisi ${ep.namaPasien} ke ${bed.noBed} (${kodeUnit})`, null, ep as unknown as Record<string, unknown>);
+  broadcastEvent('ipi:updated', { action: 'episode_created', id: idEpisode }, 'ICU');
+  res.status(201).json({
+    ...buildIpiBootstrapResponse(),
+    episode: ep,
+    message: `Pasien ${ep.namaPasien} berhasil masuk ke ${bed.noBed}${isReadmissionIcu72j || isReadmissionPicu48j ? ' (Ditandai Readmission)' : ''}.`,
+  });
+});
+
+// Update Perawatan & Mutu Klinis
+app.put('/api/ipi/episodes/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessIpiModule(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin memperbarui episode Intensif & Perinatologi.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const idx = ipi.episodes.findIndex((e) => e.idEpisode === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Episode tidak ditemukan.' });
+    return;
+  }
+  const old = ipi.episodes[idx];
+  const b = (req.body || {}) as Record<string, unknown>;
+  const updated: IpiEpisode = {
+    ...old,
+    namaPasien: b.namaPasien !== undefined ? String(b.namaPasien).trim() : old.namaPasien,
+    jenisJaminan: b.jenisJaminan !== undefined ? String(b.jenisJaminan) : old.jenisJaminan,
+    dpjpUtama: b.dpjpUtama !== undefined ? String(b.dpjpUtama) : old.dpjpUtama,
+    dpjpKonsulen: b.dpjpKonsulen !== undefined ? String(b.dpjpKonsulen) : old.dpjpKonsulen,
+    kodeIcd10: b.kodeIcd10 !== undefined ? String(b.kodeIcd10).trim().toUpperCase() : old.kodeIcd10,
+    diagnosisMasuk: b.diagnosisMasuk !== undefined ? String(b.diagnosisMasuk).trim() : old.diagnosisMasuk,
+    alatBantuNapas: b.alatBantuNapas !== undefined ? String(b.alatBantuNapas) : old.alatBantuNapas,
+    tglMulaiVentilator: b.tglMulaiVentilator !== undefined ? (b.tglMulaiVentilator ? normalizeIsoDate(String(b.tglMulaiVentilator)) : '') : old.tglMulaiVentilator,
+    tglLepasVentilator: b.tglLepasVentilator !== undefined ? (b.tglLepasVentilator ? normalizeIsoDate(String(b.tglLepasVentilator)) : '') : old.tglLepasVentilator,
+    pakaiInkubator: b.pakaiInkubator !== undefined ? Boolean(b.pakaiInkubator) : old.pakaiInkubator,
+    pakaiMonitor: b.pakaiMonitor !== undefined ? Boolean(b.pakaiMonitor) : old.pakaiMonitor,
+    kriteriaPrioritasIcu: b.kriteriaPrioritasIcu !== undefined ? String(b.kriteriaPrioritasIcu) : old.kriteriaPrioritasIcu,
+    skorApacheSofa: b.skorApacheSofa !== undefined ? String(b.skorApacheSofa) : old.skorApacheSofa,
+    kejadianJatuhCacat: b.kejadianJatuhCacat !== undefined ? Boolean(b.kejadianJatuhCacat) : old.kejadianJatuhCacat,
+    kejadianVapHais: b.kejadianVapHais !== undefined ? Boolean(b.kejadianVapHais) : old.kejadianVapHais,
+    eksklusiKongenitalFatal: b.eksklusiKongenitalFatal !== undefined ? Boolean(b.eksklusiKongenitalFatal) : old.eksklusiKongenitalFatal,
+    kasusAsfiksia: b.kasusAsfiksia !== undefined ? String(b.kasusAsfiksia) : old.kasusAsfiksia,
+    outcomeAsfiksia: b.outcomeAsfiksia !== undefined ? String(b.outcomeAsfiksia) : old.outcomeAsfiksia,
+    pelaksanaanImd1Jam: b.pelaksanaanImd1Jam !== undefined ? String(b.pelaksanaanImd1Jam) : old.pelaksanaanImd1Jam,
+    pelaksanaanPmk: b.pelaksanaanPmk !== undefined ? String(b.pelaksanaanPmk) : old.pelaksanaanPmk,
+    edukasiAsiEksklusif: b.edukasiAsiEksklusif !== undefined ? String(b.edukasiAsiEksklusif) : old.edukasiAsiEksklusif,
+    catatanKlinis: b.catatanKlinis !== undefined ? String(b.catatanKlinis) : old.catatanKlinis,
+  };
+  if (b.beratLahirGram !== undefined && b.beratLahirGram !== '' && b.beratLahirGram !== null) {
+    updated.beratLahirGram = Number(b.beratLahirGram);
+    updated.kategoriBbl = calcIpiKategoriBbl(updated.beratLahirGram);
+  }
+  if (updated.alatBantuNapas === 'Ventilator Mekanik' && !updated.tglMulaiVentilator) {
+    updated.tglMulaiVentilator = getTodayWibIso();
+  }
+  if (updated.tglMulaiVentilator) {
+    const endVent = updated.tglLepasVentilator || updated.tglKeluar || getTodayWibIso();
+    updated.totalHariVentilator = calcIpiDaysBetween(updated.tglMulaiVentilator, endVent);
+  } else {
+    updated.totalHariVentilator = 0;
+  }
+
+  ipi.episodes[idx] = updated;
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ipi_episodes', updated.idEpisode, 'ICU', `Update perawatan & mutu ${updated.namaPasien} (${updated.noBed})`, old as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
+  broadcastEvent('ipi:updated', { action: 'episode_updated', id: updated.idEpisode }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), episode: updated, message: `Data perawatan ${updated.namaPasien} diperbarui.` });
+});
+
+// Mutasi 1-Klik Step-Up / Step-Down
+app.post('/api/ipi/episodes/:id/mutasi', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessIpiModule(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mutasi pasien.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const oldEp = ipi.episodes.find((e) => e.idEpisode === req.params.id);
+  if (!oldEp) {
+    res.status(404).json({ error: 'Episode sumber tidak ditemukan.' });
+    return;
+  }
+  if (oldEp.statusRawat !== 'DIRAWAT' && oldEp.statusRawat !== 'RENCANA_PINDAH') {
+    res.status(400).json({ error: 'Hanya pasien berstatus aktif yang dapat dimutasi.' });
+    return;
+  }
+  const b = (req.body || {}) as Record<string, unknown>;
+  const targetBed = ipi.beds.find((x) => x.idBed === String(b.targetIdBed || ''));
+  if (!targetBed || !targetBed.isActive || targetBed.statusBed !== 'READY') {
+    res.status(409).json({ error: 'Bed tujuan tidak tersedia atau belum READY.' });
+    return;
+  }
+  const oldBed = ipi.beds.find((x) => x.idBed === oldEp.idBed);
+  const tglMutasi = normalizeIsoDate(String(b.tglMutasi || getTodayWibIso()));
+  const jamMutasi = String(b.jamMutasi || getCurrentWibTime()).slice(0, 5);
+  const alasan = String(b.alasan || 'Step-Up / Step-Down').trim();
+
+  // 1. Tutup episode lama & ubah bed lama -> CLEANING
+  oldEp.statusRawat = 'PINDAH_UNIT';
+  oldEp.tglKeluar = tglMutasi;
+  oldEp.jamKeluar = jamMutasi;
+  oldEp.diagnosisKeluar = oldEp.diagnosisMasuk;
+  oldEp.caraKeluar =
+    targetBed.kodeUnit === 'NICU' || targetBed.kodeUnit === 'PERINA'
+      ? 'Pindah NICU / Perinatologi'
+      : `Pindah Unit Intensif (${targetBed.kodeUnit})`;
+  oldEp.unitTujuanPindah = `${targetBed.namaUnit} (${targetBed.noBed})`;
+  oldEp.lamaDirawatLos = calcIpiDaysBetween(oldEp.tglMasuk, tglMutasi);
+  if (oldEp.tglMulaiVentilator && !oldEp.tglLepasVentilator) {
+    oldEp.tglLepasVentilator = tglMutasi;
+    oldEp.totalHariVentilator = calcIpiDaysBetween(oldEp.tglMulaiVentilator, tglMutasi);
+  }
+  if (oldEp.kodeUnit === 'NICU' && oldEp.kasusAsfiksia === 'Ya' && oldEp.outcomeAsfiksia === 'N/A') {
+    oldEp.outcomeAsfiksia = 'Berhasil';
+  }
+  oldEp.catatanKlinis = `${oldEp.catatanKlinis ? `${oldEp.catatanKlinis} | ` : ''}Mutasi ke ${targetBed.noBed}: ${alasan}`;
+  if (oldBed) {
+    oldBed.statusBed = 'CLEANING';
+    oldBed.activeEpisodeId = '';
+  }
+
+  // 2. Buat episode lanjutan otomatis di unit tujuan
+  const tahun = tglMutasi.slice(0, 4);
+  const bulan = tglMutasi.slice(5, 7);
+  const newId = generateIpiEpisodeId(ipi, tahun);
+  const asalLabel =
+    oldEp.kodeUnit === 'NICU'
+      ? 'NICU (Step-Down)'
+      : oldEp.kodeUnit === 'PERINA'
+        ? 'Perinatologi (Step-Up)'
+        : `Mutasi dari ${oldEp.kodeUnit}`;
+  const isTargetNeo = targetBed.kodeUnit === 'NICU' || targetBed.kodeUnit === 'PERINA';
+  const newAlat = targetBed.kodeUnit === 'PERINA' ? 'O2 Kanul/NRM' : oldEp.alatBantuNapas;
+  const pakaiVentBaru = newAlat === 'Ventilator Mekanik';
+
+  const newEp: IpiEpisode = {
+    ...oldEp,
+    idEpisode: newId,
+    timestampInput: new Date().toISOString(),
+    periodeBulan: bulan,
+    periodeTriwulan: toIpiQuarter(bulan),
+    tahun: Number(tahun),
+    sifMasuk: detectActiveShift(),
+    petugasInput: user.namaLengkap,
+    kodeUnit: targetBed.kodeUnit,
+    namaUnit: targetBed.namaUnit,
+    idBed: targetBed.idBed,
+    noBed: targetBed.noBed,
+    tipeBed: targetBed.tipeBed,
+    statusRawat: 'DIRAWAT',
+    usiaTeks: calcIpiUsia(oldEp.tanggalLahir, targetBed.kodeUnit, tglMutasi).usiaTeks,
+    asalMasuk: asalLabel,
+    tglMasuk: tglMutasi,
+    jamMasuk: jamMutasi,
+    diagnosisKeluar: '',
+    alatBantuNapas: newAlat,
+    tglMulaiVentilator: pakaiVentBaru ? tglMutasi : '',
+    tglLepasVentilator: '',
+    totalHariVentilator: pakaiVentBaru ? 1 : 0,
+    kriteriaPrioritasIcu: targetBed.kodeUnit === 'ICU' ? 'Prioritas 1' : 'N/A',
+    skorApacheSofa: targetBed.kodeUnit === 'ICU' ? '' : 'N/A',
+    isReadmissionIcu72j: false,
+    jamSejakKeluarSebelumnya: null,
+    kejadianJatuhCacat: false,
+    kondisiPindahRanap: 'N/A',
+    isReadmissionPicu48j: false,
+    beratLahirGram: isTargetNeo ? oldEp.beratLahirGram : null,
+    kategoriBbl: isTargetNeo ? oldEp.kategoriBbl : 'N/A',
+    usiaGestasiMinggu: isTargetNeo ? oldEp.usiaGestasiMinggu : 'N/A',
+    apgar15: isTargetNeo ? oldEp.apgar15 : 'N/A',
+    tempatLahir: isTargetNeo ? oldEp.tempatLahir : 'N/A',
+    eksklusiKongenitalFatal: isTargetNeo ? oldEp.eksklusiKongenitalFatal : false,
+    kasusAsfiksia: targetBed.kodeUnit === 'NICU' ? oldEp.kasusAsfiksia || 'Tidak' : 'N/A',
+    outcomeAsfiksia: 'N/A',
+    pelaksanaanImd1Jam: targetBed.kodeUnit === 'PERINA' ? 'Eksklusi' : 'N/A',
+    pelaksanaanPmk:
+      targetBed.kodeUnit === 'PERINA'
+        ? oldEp.kategoriBbl === 'BBLR (1500-2500g)'
+          ? 'Ya'
+          : 'Eksklusi'
+        : 'N/A',
+    edukasiAsiEksklusif: targetBed.kodeUnit === 'PERINA' ? 'Ya' : 'N/A',
+    tglKeluar: '',
+    jamKeluar: '',
+    caraKeluar: '',
+    unitTujuanPindah: '',
+    kategoriMeninggal: '',
+    lamaDirawatLos: 0,
+    kejadianVapHais: false,
+    catatanKlinis: `Lanjutan dari ${oldEp.noBed} (${oldEp.idEpisode}). ${alasan}`,
+    parentEpisodeId: oldEp.idEpisode,
+  };
+
+  ipi.episodes.unshift(newEp);
+  targetBed.statusBed = 'OCCUPIED';
+  targetBed.activeEpisodeId = newId;
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ipi_episodes', newId, 'ICU', `Mutasi 1-klik ${oldEp.namaPasien}: ${oldEp.noBed} -> ${targetBed.noBed}`, null, { oldEpisodeId: oldEp.idEpisode, newEpisodeId: newId });
+  broadcastEvent('ipi:updated', { action: 'episode_mutasi', id: newId }, 'ICU');
+  res.json({
+    ...buildIpiBootstrapResponse(),
+    newEpisode: newEp,
+    message: `Mutasi 1-klik berhasil: ${oldEp.namaPasien} dipindah dari ${oldEp.noBed} ke ${targetBed.noBed}. Bed lama kini CLEANING.`,
+  });
+});
+
+// Discharge Pasien
+app.post('/api/ipi/episodes/:id/discharge', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessIpiModule(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin memulangkan pasien.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const ep = ipi.episodes.find((e) => e.idEpisode === req.params.id);
+  if (!ep) {
+    res.status(404).json({ error: 'Episode tidak ditemukan.' });
+    return;
+  }
+  const b = (req.body || {}) as Record<string, unknown>;
+  const caraKeluar = String(b.caraKeluar || '').trim();
+  if (!caraKeluar) {
+    res.status(400).json({ error: 'Cara Keluar wajib dipilih.' });
+    return;
+  }
+  if (ep.kodeUnit === 'PICU' && caraKeluar === 'Pindah Ruang Rawat Inap') {
+    const kondisi = String(b.kondisiPindahRanap || '').trim();
+    if (!kondisi || kondisi === 'N/A') {
+      res.status(400).json({ error: 'Untuk pasien PICU pindah ke Rawat Inap, Kondisi Stabil / Belum Stabil wajib dipilih.' });
+      return;
+    }
+    ep.kondisiPindahRanap = kondisi;
+  }
+  if (ep.kodeUnit === 'NICU' && ep.kasusAsfiksia === 'Ya') {
+    const out = String(b.outcomeAsfiksia || '').trim();
+    if (!out || out === 'N/A') {
+      res.status(400).json({ error: 'Untuk kasus Asfiksia di NICU, Outcome Asfiksia wajib dikonfirmasi.' });
+      return;
+    }
+    ep.outcomeAsfiksia = out;
+  }
+
+  const tglKeluar = normalizeIsoDate(String(b.tglKeluar || getTodayWibIso()));
+  const jamKeluar = String(b.jamKeluar || getCurrentWibTime()).slice(0, 5);
+  ep.tglKeluar = tglKeluar;
+  ep.jamKeluar = jamKeluar;
+  ep.diagnosisKeluar = String(b.diagnosisKeluar || ep.diagnosisMasuk).trim();
+  ep.caraKeluar = caraKeluar;
+  ep.unitTujuanPindah = String(b.unitTujuanPindah || '').trim();
+  ep.lamaDirawatLos = calcIpiDaysBetween(ep.tglMasuk, tglKeluar);
+
+  if (caraKeluar === 'Meninggal < 48 Jam') {
+    ep.statusRawat = 'MENINGGAL';
+    ep.kategoriMeninggal = '<48 Jam';
+  } else if (caraKeluar === 'Meninggal >= 48 Jam') {
+    ep.statusRawat = 'MENINGGAL';
+    ep.kategoriMeninggal = '>=48 Jam';
+  } else if (caraKeluar === 'Dirujuk RS Lain') {
+    ep.statusRawat = 'DIRUJUK';
+    ep.kategoriMeninggal = '';
+  } else if (caraKeluar === 'Pindah Ruang Rawat Inap') {
+    ep.statusRawat = 'PINDAH_RANAP';
+    ep.kategoriMeninggal = '';
+  } else {
+    ep.statusRawat = 'PULANG';
+    ep.kategoriMeninggal = '';
+  }
+
+  if (ep.tglMulaiVentilator) {
+    if (!ep.tglLepasVentilator) ep.tglLepasVentilator = tglKeluar;
+    ep.totalHariVentilator = calcIpiDaysBetween(ep.tglMulaiVentilator, ep.tglLepasVentilator);
+  }
+  if (b.catatanKlinis) {
+    ep.catatanKlinis = `${ep.catatanKlinis ? `${ep.catatanKlinis} | ` : ''}${String(b.catatanKlinis).trim()}`;
+  }
+
+  const bed = ipi.beds.find((x) => x.idBed === ep.idBed && x.activeEpisodeId === ep.idEpisode);
+  if (bed) {
+    bed.statusBed = 'CLEANING';
+    bed.activeEpisodeId = '';
+  }
+
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ipi_episodes', ep.idEpisode, 'ICU', `Discharge ${ep.namaPasien} (${caraKeluar}) · Bed ${ep.noBed} CLEANING`, null, ep as unknown as Record<string, unknown>);
+  broadcastEvent('ipi:updated', { action: 'episode_discharged', id: ep.idEpisode }, 'ICU');
+  res.json({
+    ...buildIpiBootstrapResponse(),
+    message: `Pasien ${ep.namaPasien} selesai (${caraKeluar}). Bed ${ep.noBed} kini berstatus CLEANING.`,
+  });
+});
+
+app.delete('/api/ipi/episodes/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIpiMaster(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit Intensif, Manajemen, atau Super Admin yang dapat menghapus episode.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const idx = ipi.episodes.findIndex((e) => e.idEpisode === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Episode tidak ditemukan.' });
+    return;
+  }
+  const [removed] = ipi.episodes.splice(idx, 1);
+  const bed = ipi.beds.find((x) => x.activeEpisodeId === removed.idEpisode);
+  if (bed) {
+    bed.statusBed = 'READY';
+    bed.activeEpisodeId = '';
+  }
+  saveState(state);
+  pushAudit(user, 'DELETE', 'ipi_episodes', removed.idEpisode, 'ICU', `Menghapus episode ${removed.namaPasien} (${removed.noBed})`, removed as unknown as Record<string, unknown>, null);
+  broadcastEvent('ipi:updated', { action: 'episode_deleted', id: removed.idEpisode }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), message: `Episode ${removed.idEpisode} berhasil dihapus.` });
+});
+
+// Bed Status & Master Bed CRUD + Saklar HCU
+app.patch('/api/ipi/beds/:id/status', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessIpiModule(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mengubah status bed.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const bed = ipi.beds.find((b) => b.idBed === req.params.id);
+  if (!bed) {
+    res.status(404).json({ error: 'Bed tidak ditemukan.' });
+    return;
+  }
+  const nextStatus = String(req.body?.statusBed || '').toUpperCase() as IpiBedStatus;
+  if (!['READY', 'CLEANING', 'MAINTENANCE'].includes(nextStatus)) {
+    res.status(400).json({ error: 'Status bed tidak valid.' });
+    return;
+  }
+  if (bed.statusBed === 'OCCUPIED') {
+    res.status(409).json({ error: `Bed ${bed.noBed} sedang ditempati pasien aktif. Lakukan Discharge atau Mutasi terlebih dahulu.` });
+    return;
+  }
+  bed.statusBed = nextStatus;
+  if (nextStatus === 'READY') bed.activeEpisodeId = '';
+  if (req.body?.catatanBed !== undefined) bed.catatanBed = String(req.body.catatanBed);
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ipi_beds', bed.idBed, 'ICU', `Status bed ${bed.noBed} -> ${nextStatus}`, null, bed as unknown as Record<string, unknown>);
+  broadcastEvent('ipi:updated', { action: 'bed_status', id: bed.idBed }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), message: `Status bed ${bed.noBed} diubah menjadi ${nextStatus}.` });
+});
+
+app.post('/api/ipi/hcu-toggle', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIpiMaster(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit Intensif, Manajemen, atau Super Admin yang dapat mengatur saklar ekspansi HCU.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const activate = Boolean(req.body?.activate);
+  const hcuBeds = ipi.beds.filter((b) => b.kodeUnit === 'HCU');
+  if (!activate && hcuBeds.some((b) => b.statusBed === 'OCCUPIED')) {
+    res.status(409).json({ error: 'Tidak dapat menonaktifkan HCU karena masih terdapat bed HCU berstatus OCCUPIED. Pulangkan atau mutasikan pasien terlebih dahulu.' });
+    return;
+  }
+  hcuBeds.forEach((b) => {
+    b.isActive = activate;
+  });
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ipi_beds', 'HCU_TOGGLE', 'ICU', `${activate ? 'Mengaktifkan' : 'Menonaktifkan'} 5 Bed Ekspansi HCU Lantai 4`, null, { activate });
+  broadcastEvent('ipi:updated', { action: 'hcu_toggled', activate }, 'ICU');
+  res.json({
+    ...buildIpiBootstrapResponse(),
+    message: activate
+      ? '5 Bed Ekspansi HCU Lantai 4 AKTIF — otomatis masuk Bed Board, Layar TV & pembagi BOR.'
+      : '5 Bed Ekspansi HCU Lantai 4 dinonaktifkan (kembali ke kapasitas standar 19 bed).',
+  });
+});
+
+app.post('/api/ipi/beds', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIpiMaster(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin menambah Master Bed.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const kodeUnit = String(b.kodeUnit || 'ICU').toUpperCase() as IpiUnitCode;
+  const noBed = String(b.noBed || '').trim().toUpperCase();
+  if (!noBed) {
+    res.status(400).json({ error: 'Nomor Bed wajib diisi.' });
+    return;
+  }
+  if (ipi.beds.some((x) => x.noBed.toUpperCase() === noBed)) {
+    res.status(409).json({ error: `Nomor bed ${noBed} sudah terdaftar.` });
+    return;
+  }
+  const bed: IpiBed = {
+    idBed: `BED-${noBed.replace(/[^A-Z0-9-]/g, '')}-${Date.now().toString(36).slice(-3).toUpperCase()}`,
+    kodeUnit,
+    namaUnit: IPI_UNIT_LABELS[kodeUnit] || kodeUnit,
+    lantai: String(b.lantai || 'Lantai 3').trim(),
+    tipeBed: String(b.tipeBed || 'Reguler').trim(),
+    noBed,
+    isActive: b.isActive !== undefined ? Boolean(b.isActive) : kodeUnit !== 'HCU',
+    statusBed: 'READY',
+    activeEpisodeId: '',
+    catatanBed: String(b.catatanBed || '').trim(),
+  };
+  ipi.beds.push(bed);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'ipi_beds', bed.idBed, 'ICU', `Menambah bed ${bed.noBed} (${bed.kodeUnit})`, null, bed as unknown as Record<string, unknown>);
+  broadcastEvent('ipi:updated', { action: 'bed_created', id: bed.idBed }, 'ICU');
+  res.status(201).json({ ...buildIpiBootstrapResponse(), message: `Bed ${bed.noBed} berhasil ditambahkan.` });
+});
+
+app.delete('/api/ipi/beds/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIpiMaster(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin menghapus Master Bed.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const idx = ipi.beds.findIndex((x) => x.idBed === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Bed tidak ditemukan.' });
+    return;
+  }
+  if (ipi.beds[idx].statusBed === 'OCCUPIED') {
+    res.status(409).json({ error: 'Bed sedang ditempati pasien aktif, tidak dapat dihapus.' });
+    return;
+  }
+  const [removed] = ipi.beds.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'ipi_beds', removed.idBed, 'ICU', `Menghapus bed ${removed.noBed}`, removed as unknown as Record<string, unknown>, null);
+  broadcastEvent('ipi:updated', { action: 'bed_deleted', id: removed.idBed }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), message: `Bed ${removed.noBed} berhasil dihapus.` });
+});
+
+// Sensus Shift (3x Shift + Rasio Perawat)
+app.post('/api/ipi/census', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessIpiModule(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mencatat Sensus Shift.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const tanggal = normalizeIsoDate(String(b.tanggal || getTodayWibIso()));
+  const kodeUnit = String(b.kodeUnit || 'ICU').toUpperCase() as IpiUnitCode;
+  const sif = String(b.sif || detectActiveShift()) as ShiftCode;
+  const idSensus = `SNS-${tanggal.replace(/-/g, '')}-${kodeUnit}-${sif.replace(/\s+/g, '')}`;
+
+  const pasienAwal = Math.max(0, Number(b.pasienAwal || 0));
+  const pasienMasuk = Math.max(0, Number(b.pasienMasuk || 0));
+  const pindahMasuk = Math.max(0, Number(b.pindahMasuk || 0));
+  const keluarHidupPindah = Math.max(0, Number(b.keluarHidupPindah || 0));
+  const pulangAps = Math.max(0, Number(b.pulangAps || 0));
+  const dirujuk = Math.max(0, Number(b.dirujuk || 0));
+  const meninggalKurang48 = Math.max(0, Number(b.meninggalKurang48 || 0));
+  const meninggalLebih48 = Math.max(0, Number(b.meninggalLebih48 || 0));
+  const pasienSisaAkhir = Math.max(
+    0,
+    pasienAwal + pasienMasuk + pindahMasuk - keluarHidupPindah - pulangAps - dirujuk - meninggalKurang48 - meninggalLebih48
+  );
+  const jmlPasienVentilator = Math.max(0, Number(b.jmlPasienVentilator || 0));
+  const jmlPerawatJaga = Math.max(1, Number(b.jmlPerawatJaga || 1));
+  const minPerawat = calcIpiKebutuhanPerawat(kodeUnit, pasienSisaAkhir, jmlPasienVentilator);
+  const statusRasioPerawat = jmlPerawatJaga >= minPerawat ? 'Sesuai' : `Kurang (Min ${minPerawat})`;
+
+  const rec: IpiShiftCensus = {
+    idSensus,
+    tanggal,
+    periodeBulan: tanggal.slice(5, 7),
+    periodeTriwulan: toIpiQuarter(tanggal.slice(5, 7)),
+    tahun: Number(tanggal.slice(0, 4)),
+    kodeUnit,
+    namaUnit: IPI_UNIT_LABELS[kodeUnit] || kodeUnit,
+    sif,
+    petugasPj: String(b.petugasPj || user.namaLengkap).trim(),
+    pasienAwal,
+    pasienMasuk,
+    pindahMasuk,
+    keluarHidupPindah,
+    pulangAps,
+    dirujuk,
+    meninggalKurang48,
+    meninggalLebih48,
+    pasienSisaAkhir,
+    jmlPasienVentilator,
+    jmlPerawatJaga,
+    statusRasioPerawat,
+    statusKonfirmasi: String(b.statusKonfirmasi || (pasienSisaAkhir > 0 ? 'Ada Pasien/Mutasi' : 'Nihil Pasien/Mutasi')),
+    catatanOperan: String(b.catatanOperan || '').trim(),
+    timestampKonfirmasi: new Date().toISOString(),
+  };
+
+  const idx = ipi.census.findIndex((c) => c.idSensus === idSensus);
+  if (idx >= 0) ipi.census[idx] = rec;
+  else ipi.census.unshift(rec);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'ipi_shift_census', idSensus, 'ICU', `Sensus ${kodeUnit} ${sif} (${tanggal}) · Rasio: ${statusRasioPerawat}`, null, rec as unknown as Record<string, unknown>);
+  broadcastEvent('ipi:updated', { action: 'census_saved', id: idSensus }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), censusItem: rec, message: `Sensus ${kodeUnit} ${sif} tersimpan. Rasio perawat: ${statusRasioPerawat}.` });
+});
+
+// 6 SKP Daily Logs
+app.post('/api/ipi/skp', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessIpiModule(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mencatat observasi 6 SKP.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const tanggal = normalizeIsoDate(String(b.tanggal || getTodayWibIso()));
+  const kodeUnit = String(b.kodeUnit || 'ICU').toUpperCase() as IpiUnitCode;
+  const sif = String(b.sif || detectActiveShift()) as ShiftCode;
+  const idLog = String(b.idLog || `SKP-${tanggal.replace(/-/g, '')}-${kodeUnit}-${sif.replace(/\s+/g, '')}`);
+
+  const rec: IpiSkpLog = {
+    idLog,
+    tanggal,
+    periodeBulan: tanggal.slice(5, 7),
+    periodeTriwulan: toIpiQuarter(tanggal.slice(5, 7)),
+    tahun: Number(tanggal.slice(0, 4)),
+    kodeUnit,
+    sif,
+    skp1Num: Math.max(0, Number(b.skp1Num || 0)),
+    skp1Den: Math.max(0, Number(b.skp1Den || 0)),
+    skp2Num: Math.max(0, Number(b.skp2Num || 0)),
+    skp2Den: Math.max(0, Number(b.skp2Den || 0)),
+    skp3Num: Math.max(0, Number(b.skp3Num || 0)),
+    skp3Den: Math.max(0, Number(b.skp3Den || 0)),
+    skp4Num: Math.max(0, Number(b.skp4Num || 0)),
+    skp4Den: Math.max(0, Number(b.skp4Den || 0)),
+    skp5Num: Math.max(0, Number(b.skp5Num || 0)),
+    skp5Den: Math.max(0, Number(b.skp5Den || 0)),
+    skp6Num: Math.max(0, Number(b.skp6Num || 0)),
+    skp6Den: Math.max(0, Number(b.skp6Den || 0)),
+    petugasInput: user.namaLengkap,
+  };
+  const idx = ipi.skpLogs.findIndex((x) => x.idLog === idLog);
+  if (idx >= 0) ipi.skpLogs[idx] = rec;
+  else ipi.skpLogs.unshift(rec);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'ipi_skp_logs', idLog, 'ICU', `Observasi 6 SKP ${kodeUnit} ${sif} (${tanggal})`, null, rec as unknown as Record<string, unknown>);
+  broadcastEvent('ipi:updated', { action: 'skp_saved', id: idLog }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), message: `Observasi 6 SKP ${kodeUnit} berhasil disimpan.` });
+});
+
+app.delete('/api/ipi/skp/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessIpiModule(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin menghapus log 6 SKP.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const idx = ipi.skpLogs.findIndex((x) => x.idLog === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Log SKP tidak ditemukan.' });
+    return;
+  }
+  const [removed] = ipi.skpLogs.splice(idx, 1);
+  saveState(state);
+  broadcastEvent('ipi:updated', { action: 'skp_deleted', id: removed.idLog }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), message: 'Log observasi 6 SKP berhasil dihapus.' });
+});
+
+// SDM Unit, Kendala Alkes/Sarpras & Riwayat Laporan
+app.post('/api/ipi/logs', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessIpiModule(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mencatat log SDM/Kendala.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const idRecord = String(b.idRecord || `REC-${Date.now().toString(36).toUpperCase()}`);
+  const rec: IpiLogRecord = {
+    idRecord,
+    timestamp: new Date().toISOString(),
+    tipeRecord:
+      b.tipeRecord === 'SDM_UNIT' || b.tipeRecord === 'LAPORAN' ? b.tipeRecord : 'KENDALA_RTL',
+    periodeBulan: String(b.periodeBulan || getTodayWibIso().slice(5, 7)).padStart(2, '0'),
+    tahun: Number(b.tahun || getTodayWibIso().slice(0, 4)),
+    kodeUnit: (String(b.kodeUnit || 'ALL').toUpperCase() as IpiUnitCode | 'ALL'),
+    pembuat: String(b.pembuat || user.namaLengkap).trim(),
+    judulAtauKategori: String(b.judulAtauKategori || '').trim(),
+    detailDeskripsi: String(b.detailDeskripsi || '').trim(),
+    tindakLanjutAtauFormat: String(b.tindakLanjutAtauFormat || '').trim(),
+    statusTindakLanjut: String(b.statusTindakLanjut || 'Dalam Proses').trim(),
+  };
+  if (!rec.judulAtauKategori) {
+    res.status(400).json({ error: 'Judul / Kategori wajib diisi.' });
+    return;
+  }
+  const idx = ipi.logs.findIndex((x) => x.idRecord === idRecord);
+  if (idx >= 0) ipi.logs[idx] = rec;
+  else ipi.logs.unshift(rec);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'ipi_logs', idRecord, 'ICU', `Simpan ${rec.tipeRecord}: ${rec.judulAtauKategori}`, null, rec as unknown as Record<string, unknown>);
+  broadcastEvent('ipi:updated', { action: 'log_saved', id: idRecord }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), message: `Catatan ${rec.tipeRecord === 'SDM_UNIT' ? 'SDM Unit' : rec.tipeRecord === 'LAPORAN' ? 'Riwayat Laporan' : 'Kendala & RTL'} tersimpan.` });
+});
+
+app.delete('/api/ipi/logs/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canAccessIpiModule(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin menghapus catatan.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const idx = ipi.logs.findIndex((x) => x.idRecord === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Catatan tidak ditemukan.' });
+    return;
+  }
+  const [removed] = ipi.logs.splice(idx, 1);
+  saveState(state);
+  broadcastEvent('ipi:updated', { action: 'log_deleted', id: removed.idRecord }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), message: 'Catatan berhasil dihapus.' });
+});
+
+// Master Referensi CRUD (DPJP, Alat Kritis, Jaminan, Asal Masuk, Cara Keluar, ICD-10)
+app.post('/api/ipi/references', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIpiMaster(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin mengelola Master Referensi IPI.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const kategori = String(b.kategori || 'DPJP').toUpperCase() as IpiRefCategory;
+  const kode = String(b.kode || '').trim().toUpperCase();
+  const nilai = String(b.nilai || '').trim();
+  if (!kode || !nilai) {
+    res.status(400).json({ error: 'Kode dan Nilai wajib diisi.' });
+    return;
+  }
+  const id = String(b.id || `REF-${kategori}-${Date.now().toString(36).toUpperCase()}`);
+  const item: IpiRefItem = {
+    id,
+    kategori,
+    kode,
+    nilai,
+    subInfo: String(b.subInfo || '').trim(),
+  };
+  const idx = ipi.references.findIndex((r) => r.id === id);
+  if (idx >= 0) ipi.references[idx] = item;
+  else ipi.references.push(item);
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ipi_references', id, 'ICU', `Simpan Master ${kategori}: ${kode} - ${nilai}`, null, item as unknown as Record<string, unknown>);
+  broadcastEvent('ipi:updated', { action: 'ref_saved', id }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), message: `Referensi ${kategori} berhasil disimpan.` });
+});
+
+app.delete('/api/ipi/references/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIpiMaster(user)) {
+    res.status(403).json({ error: 'Tidak memiliki izin menghapus Master Referensi IPI.' });
+    return;
+  }
+  const ipi = ensureIpiState();
+  const idx = ipi.references.findIndex((r) => r.id === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Item referensi tidak ditemukan.' });
+    return;
+  }
+  const [removed] = ipi.references.splice(idx, 1);
+  saveState(state);
+  broadcastEvent('ipi:updated', { action: 'ref_deleted', id: removed.id }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), message: `Referensi ${removed.kode} berhasil dihapus.` });
+});
+
+app.post('/api/ipi/reset', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIpiMaster(user)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit Intensif, Manajemen, atau Super Admin yang dapat mereset data simulasi.' });
+    return;
+  }
+  state.ipi = createInitialIpiSeed();
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ipi_episodes', 'RESET', 'ICU', 'Mereset data demo modul Intensif & Perinatologi ke kondisi awal', null, null);
+  broadcastEvent('ipi:updated', { action: 'reset' }, 'ICU');
+  res.json({ ...buildIpiBootstrapResponse(), message: 'Data simulasi Intensif & Perinatologi berhasil direset.' });
 });
 
 // ===================== AUDIT LOGS =====================

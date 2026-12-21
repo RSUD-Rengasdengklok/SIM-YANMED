@@ -1351,3 +1351,390 @@ export interface RmImportSummary {
   message: string;
   warnings: string[];
 }
+
+/* ============================================================================
+ * MODUL INTENSIF & PERINATOLOGI (ICU, PICU, NICU, PERINA & EKSPANSI HCU)
+ * Standar SK Direktur No. 000.8.1.1/337/RSUD-Rdk/XI/2026 & Pedoman PMKP RSUD
+ * ============================================================================ */
+
+export type IpiUnitCode = 'ICU' | 'PICU' | 'NICU' | 'PERINA' | 'HCU';
+export type IpiScopeCode = 'ALL' | 'NICU_PERINA' | IpiUnitCode;
+export type IpiBedStatus = 'READY' | 'OCCUPIED' | 'CLEANING' | 'MAINTENANCE';
+export type IpiCareStatus =
+  | 'DIRAWAT'
+  | 'RENCANA_PINDAH'
+  | 'PINDAH_UNIT'
+  | 'PINDAH_RANAP'
+  | 'PULANG'
+  | 'DIRUJUK'
+  | 'MENINGGAL';
+export type IpiPeriodType = 'BULANAN' | 'TRIWULAN' | 'TAHUNAN';
+export type IpiImuStatus = 'TERCAPAI' | 'EVALUASI' | 'TDD';
+export type IpiRefCategory = 'DPJP' | 'ALAT_KRITIS' | 'JAMINAN' | 'ASAL_MASUK' | 'CARA_KELUAR' | 'ICD10';
+
+export interface IpiBed {
+  idBed: string;
+  kodeUnit: IpiUnitCode;
+  namaUnit: string;
+  lantai: string;
+  tipeBed: string; // 'Reguler' | 'Isolasi' | 'Inkubator' | 'Box Bayi'
+  noBed: string;
+  isActive: boolean; // HCU default false (ekspansi 5 bed)
+  statusBed: IpiBedStatus;
+  activeEpisodeId: string;
+  catatanBed: string;
+}
+
+export interface IpiRefItem {
+  id: string;
+  kategori: IpiRefCategory;
+  kode: string;
+  nilai: string;
+  subInfo: string;
+}
+
+export interface IpiEpisode {
+  idEpisode: string;
+  timestampInput: string;
+  periodeBulan: string; // '01'..'12'
+  periodeTriwulan: 'Q1' | 'Q2' | 'Q3' | 'Q4';
+  tahun: number;
+  sifMasuk: ShiftCode;
+  petugasInput: string;
+  kodeUnit: IpiUnitCode;
+  namaUnit: string;
+  idBed: string;
+  noBed: string;
+  tipeBed: string;
+  statusRawat: IpiCareStatus;
+  noRm: string;
+  namaPasien: string;
+  nik: string;
+  jenisKelamin: 'L' | 'P';
+  tanggalLahir: string; // YYYY-MM-DD
+  usiaTeks: string;
+  kategoriUsia: string;
+  jenisJaminan: string;
+  asalMasuk: string;
+  tglMasuk: string; // YYYY-MM-DD
+  jamMasuk: string; // HH:mm
+  dpjpUtama: string;
+  dpjpKonsulen: string;
+  kodeIcd10: string;
+  diagnosisMasuk: string;
+  diagnosisKeluar: string;
+  alatBantuNapas: string; // 'Tanpa Alat' | 'O2 Kanul/NRM' | 'HFNC' | 'CPAP' | 'Ventilator Mekanik'
+  tglMulaiVentilator: string;
+  tglLepasVentilator: string;
+  totalHariVentilator: number;
+  pakaiInkubator: boolean;
+  pakaiMonitor: boolean;
+  // ICU fields
+  kriteriaPrioritasIcu: string; // 'Prioritas 1' | 'Prioritas 2' | 'Prioritas 3' | 'N/A'
+  skorApacheSofa: string;
+  isReadmissionIcu72j: boolean;
+  jamSejakKeluarSebelumnya: number | null;
+  kejadianJatuhCacat: boolean;
+  // PICU fields
+  kondisiPindahRanap: string; // 'Stabil' | 'Belum Stabil' | 'N/A'
+  isReadmissionPicu48j: boolean;
+  // NICU & Perina fields
+  beratLahirGram: number | null;
+  kategoriBbl: string; // 'BBLSR (<1500g)' | 'BBLR (1500-2500g)' | 'Normal (>2500g)' | 'N/A'
+  usiaGestasiMinggu: string;
+  apgar15: string;
+  tempatLahir: string; // 'Dalam RSUD' | 'Luar RSUD / Rujukan' | 'N/A'
+  eksklusiKongenitalFatal: boolean;
+  kasusAsfiksia: string; // 'Ya' | 'Tidak' | 'N/A'
+  outcomeAsfiksia: string; // 'Berhasil' | 'Gagal' | 'N/A'
+  pelaksanaanImd1Jam: string; // 'Ya' | 'Tidak' | 'Eksklusi' | 'N/A'
+  pelaksanaanPmk: string; // 'Ya' | 'Tidak' | 'Eksklusi' | 'N/A'
+  edukasiAsiEksklusif: string; // 'Ya' | 'Tidak' | 'N/A'
+  // Discharge & Mutasi fields
+  tglKeluar: string;
+  jamKeluar: string;
+  caraKeluar: string;
+  unitTujuanPindah: string;
+  kategoriMeninggal: string; // '<48 Jam' | '>=48 Jam' | ''
+  lamaDirawatLos: number;
+  kejadianVapHais: boolean;
+  catatanKlinis: string;
+  parentEpisodeId?: string;
+}
+
+export interface IpiShiftCensus {
+  idSensus: string;
+  tanggal: string; // YYYY-MM-DD
+  periodeBulan: string;
+  periodeTriwulan: 'Q1' | 'Q2' | 'Q3' | 'Q4';
+  tahun: number;
+  kodeUnit: IpiUnitCode;
+  namaUnit: string;
+  sif: ShiftCode;
+  petugasPj: string;
+  pasienAwal: number;
+  pasienMasuk: number;
+  pindahMasuk: number;
+  keluarHidupPindah: number;
+  pulangAps: number;
+  dirujuk: number;
+  meninggalKurang48: number;
+  meninggalLebih48: number;
+  pasienSisaAkhir: number;
+  jmlPasienVentilator: number;
+  jmlPerawatJaga: number;
+  statusRasioPerawat: string;
+  statusKonfirmasi: string; // 'Ada Pasien/Mutasi' | 'Nihil Pasien/Mutasi'
+  catatanOperan: string;
+  timestampKonfirmasi: string;
+}
+
+export interface IpiSkpLog {
+  idLog: string;
+  tanggal: string; // YYYY-MM-DD
+  periodeBulan: string;
+  periodeTriwulan: 'Q1' | 'Q2' | 'Q3' | 'Q4';
+  tahun: number;
+  kodeUnit: IpiUnitCode;
+  sif: ShiftCode;
+  skp1Num: number;
+  skp1Den: number;
+  skp2Num: number;
+  skp2Den: number;
+  skp3Num: number;
+  skp3Den: number;
+  skp4Num: number;
+  skp4Den: number;
+  skp5Num: number;
+  skp5Den: number;
+  skp6Num: number;
+  skp6Den: number;
+  petugasInput: string;
+}
+
+export interface IpiLogRecord {
+  idRecord: string;
+  timestamp: string;
+  tipeRecord: 'SDM_UNIT' | 'KENDALA_RTL' | 'LAPORAN';
+  periodeBulan: string;
+  tahun: number;
+  kodeUnit: IpiUnitCode | 'ALL';
+  pembuat: string;
+  judulAtauKategori: string;
+  detailDeskripsi: string;
+  tindakLanjutAtauFormat: string;
+  statusTindakLanjut: string;
+}
+
+export interface IpiReadmissionCheck {
+  isReadmission: boolean;
+  thresholdHours: number;
+  jamSelisih: number | null;
+  idEpisodeSebelumnya?: string;
+  tglKeluarSebelumnya?: string;
+  diagnosisSebelumnya?: string;
+}
+
+export interface IpiLifeSupportItem {
+  kode: string;
+  nama: string;
+  used: number;
+  total: number;
+  available: number;
+}
+
+export interface IpiLifeSupportSummary {
+  ventilator: IpiLifeSupportItem;
+  incubator: IpiLifeSupportItem;
+  cpap: IpiLifeSupportItem;
+  monitor: IpiLifeSupportItem;
+  infantWarmer: IpiLifeSupportItem;
+  syringePump: IpiLifeSupportItem;
+  infusionPump: IpiLifeSupportItem;
+  beds: {
+    ready: number;
+    occupied: number;
+    cleaning: number;
+    maintenance: number;
+    total: number;
+  };
+}
+
+export interface IpiUnitMetrics {
+  kodeUnit: IpiUnitCode;
+  namaUnit: string;
+  kapasitasBed: number;
+  hariPeriode: number;
+  hp: number;
+  ld: number;
+  masuk: number;
+  keluar: number;
+  meninggalKurang48: number;
+  meninggalLebih48: number;
+  bor: number;
+  alos: number;
+  toi: number;
+  bto: number;
+  ndr: number;
+  gdr: number;
+  ventDays: number;
+  vur: number;
+}
+
+export interface IpiImuItem {
+  kode: string;
+  unit: IpiUnitCode;
+  nama: string;
+  numerator: number;
+  denominator: number;
+  capaian: number | null;
+  targetText: string;
+  targetVal: number;
+  targetOp: '>=' | '<' | '<=' | '==';
+  status: IpiImuStatus;
+  keterangan: string;
+}
+
+export interface IpiSkpSummaryItem {
+  key: string;
+  nama: string;
+  num: number;
+  den: number;
+  capaian: number | null;
+  target: number;
+  status: IpiImuStatus;
+}
+
+export interface IpiAnnualSeriesMatrix {
+  keys: string[];
+  counts: Record<string, number[]>;
+}
+
+export interface IpiAnalyticsResult {
+  meta: {
+    cakupan: IpiScopeCode;
+    cakupanLabel: string;
+    tipePeriode: IpiPeriodType;
+    periodeLabel: string;
+    tahun: number;
+    generatedAt: string;
+  };
+  summary: {
+    kapasitasBed: number;
+    hariPeriode: number;
+    hp: number;
+    ld: number;
+    masuk: number;
+    keluar: number;
+    bor: number;
+    borStatus: 'IDEAL' | 'UNDER' | 'OVERLOAD';
+    alos: number;
+    toi: number;
+    bto: number;
+    ndr: number;
+    gdr: number;
+    ventDays: number;
+    vur: number;
+  };
+  shiftCompliance: {
+    filled: number;
+    expected: number;
+    persen: number;
+  };
+  unitComparison: IpiUnitMetrics[];
+  imuList: IpiImuItem[];
+  readmissionCases: Array<{
+    unit: string;
+    idEpisode: string;
+    noRm: string;
+    nama: string;
+    tglMasuk: string;
+    jamSelisih: number | null;
+    diagnosis: string;
+  }>;
+  skpSummary: IpiSkpSummaryItem[];
+  trends: {
+    labels: string[];
+    masuk: number[];
+    ventDays: number[];
+  };
+  distributions: {
+    jaminan: Record<string, number>;
+    asalMasuk: Record<string, number>;
+    caraKeluar: Record<string, number>;
+    gender: { L: number; P: number };
+    usia: Record<string, number>;
+  };
+  top10Icd: Array<{ label: string; jumlah: number }>;
+  sdmList: IpiLogRecord[];
+  kendalaList: IpiLogRecord[];
+  pdsaNarrative: string;
+  annualBreakdown: {
+    year: number;
+    months: Array<{ label: string; shortLabel: string }>;
+    series: {
+      sif: IpiAnnualSeriesMatrix;
+      unit: IpiAnnualSeriesMatrix;
+      gender: IpiAnnualSeriesMatrix;
+      jaminan: IpiAnnualSeriesMatrix;
+      asal: IpiAnnualSeriesMatrix;
+      caraKeluar: IpiAnnualSeriesMatrix;
+    };
+    mutuPelayanan: Array<{
+      bor: number;
+      alos: number;
+      toi: number;
+      bto: number;
+      ndr: number;
+      gdr: number;
+    }>;
+  };
+}
+
+export interface IpiBootstrapBundle {
+  beds: IpiBed[];
+  episodes: IpiEpisode[];
+  census: IpiShiftCensus[];
+  skpLogs: IpiSkpLog[];
+  logs: IpiLogRecord[];
+  references: IpiRefItem[];
+  hcuActive: boolean;
+  activeUnits: IpiUnitCode[];
+  serverTime: string;
+}
+
+export interface IpiPublicTvUnitSummary {
+  kodeUnit: IpiUnitCode;
+  namaUnit: string;
+  lantai: string;
+  total: number;
+  ready: number;
+  occupied: number;
+  cleaning: number;
+  maintenance: number;
+  borPercent: number;
+  beds: Array<{
+    idBed: string;
+    noBed: string;
+    tipeBed: string;
+    statusBed: IpiBedStatus;
+  }>;
+}
+
+export interface IpiPublicTvPayload {
+  updatedAt: string;
+  hcuActive: boolean;
+  lifeSupport: IpiLifeSupportSummary;
+  units: IpiPublicTvUnitSummary[];
+}
+
+export interface IpiReportSignatories {
+  jabatanPembuat: string;
+  namaPembuat: string;
+  nipPembuat: string;
+  jabatanMengetahui: string;
+  namaMengetahui: string;
+  nipMengetahui: string;
+  rtlPdsa: string;
+}
+

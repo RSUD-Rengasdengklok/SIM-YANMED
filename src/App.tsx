@@ -17,6 +17,7 @@ import {
   Droplets,
   FileBarChart2,
   FileCheck2,
+  HeartPulse,
   KeyRound,
   LayoutGrid,
   LogOut,
@@ -52,6 +53,7 @@ import {
 import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from './shared/unitsData';
 import { RANAP_ZONE_MAP } from './shared/ranap';
 import { canAccessIgdModule } from './shared/igd';
+import { canAccessIpiModule } from './shared/ipi';
 import { canAccessRmModule } from './shared/rmCasemix';
 import { detectActiveShift, formatDmy, formatPct } from './shared/dateUtils';
 import { apiFetch, buildFilterQuery, getAuthToken, setAuthToken } from './lib/api';
@@ -75,6 +77,7 @@ import { SimrsImportModal } from './components/SimrsImportModal';
 import { BdrsView } from './components/BdrsView';
 import { RanapView } from './components/RanapView';
 import { IgdView } from './components/IgdView';
+import { IpiView } from './components/IpiView';
 import { RmView } from './components/RmView';
 import { TvSlideTab, UnifiedTvDisplay } from './components/UnifiedTvDisplay';
 import rsudLogo from './assets/images/logo-rsud-rengasdengklok.png';
@@ -84,6 +87,7 @@ type NavTab =
   | 'operasional'
   | 'igd'
   | 'ranap'
+  | 'ipi'
   | 'bdrs'
   | 'rm'
   | 'integrasi'
@@ -139,6 +143,7 @@ export default function App() {
   const [bdrsRefreshTick, setBdrsRefreshTick] = useState(0);
   const [ranapRefreshTick, setRanapRefreshTick] = useState(0);
   const [igdRefreshTick, setIgdRefreshTick] = useState(0);
+  const [ipiRefreshTick, setIpiRefreshTick] = useState(0);
   const [rmRefreshTick, setRmRefreshTick] = useState(0);
   const [tvState, setTvState] = useState<{ open: boolean; defaultTab: TvSlideTab }>({
     open: false,
@@ -414,6 +419,8 @@ export default function App() {
             setRanapRefreshTick((n) => n + 1);
           } else if (msg.event === 'igd:updated') {
             setIgdRefreshTick((n) => n + 1);
+          } else if (msg.event === 'ipi:updated') {
+            setIpiRefreshTick((n) => n + 1);
           } else if (msg.event === 'rm:updated') {
             setRmRefreshTick((n) => n + 1);
           } else if (msg.event === 'record:deleted') {
@@ -630,6 +637,7 @@ export default function App() {
 
   const canIgd = canAccessIgdModule(user);
   const canRanap = user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode);
+  const canIpi = canAccessIpiModule(user);
   const canBdrs = user.unitCode === 'ALL' || user.unitCode === 'BDR';
   const canRm = canAccessRmModule(user);
 
@@ -638,6 +646,7 @@ export default function App() {
     { key: 'operasional', label: 'Operasional', shortLabel: 'Operasional', icon: ClipboardList, show: can('dashboard') },
     { key: 'igd', label: 'IGD & PONEK', shortLabel: 'IGD', icon: Siren, show: canIgd },
     { key: 'ranap', label: 'Rawat Inap', shortLabel: 'Rawat Inap', icon: BedDouble, show: canRanap },
+    { key: 'ipi', label: 'Intensif & Perina', shortLabel: 'Intensif', icon: HeartPulse, show: canIpi },
     { key: 'bdrs', label: 'BDRS', shortLabel: 'BDRS', icon: Droplets, show: canBdrs },
     { key: 'rm', label: 'Rekam Medis', shortLabel: 'Rekam Medis', icon: FileCheck2, show: canRm },
     { key: 'integrasi', label: 'Integrasi Rujukan', shortLabel: 'Integrasi', icon: ArrowLeftRight, show: can('integrasi_rujukan') },
@@ -1025,6 +1034,7 @@ export default function App() {
                   referrals={referrals}
                   canAccessIgd={canIgd}
                   canAccessRanap={canRanap}
+                  canAccessIpi={canIpi}
                   canAccessBdrs={canBdrs}
                   canAccessRm={canRm}
                   canAccessIntegrasi={can('integrasi_rujukan')}
@@ -1366,6 +1376,15 @@ export default function App() {
                   refreshTrigger={ranapRefreshTick}
                 />
               )}
+
+            {activeTab === 'ipi' && canIpi && (
+              <IpiView
+                user={user}
+                refreshTrigger={ipiRefreshTick}
+                onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ipi' })}
+                onToast={pushToast}
+              />
+            )}
 
             {activeTab === 'bdrs' && (user.unitCode === 'ALL' || user.unitCode === 'BDR') && (
               <BdrsView

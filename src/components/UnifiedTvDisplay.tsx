@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Activity,
   ArrowLeft,
+  Baby,
   BedDouble,
   Eye,
   EyeOff,
+  HeartPulse,
   Lock,
   Maximize2,
   Minimize2,
@@ -11,11 +14,13 @@ import {
   Play,
   RefreshCw,
   Siren,
+  Wind,
 } from 'lucide-react';
 import type {
   IgdPublicTvPayload,
   IgdSupportStatus,
   IgdTriageLevel,
+  IpiPublicTvPayload,
   RanapPublicTvSummary,
 } from '../shared/types';
 import {
@@ -33,7 +38,7 @@ import {
 import { apiFetch } from '../lib/api';
 import rsudLogo from '../assets/images/logo-rsud-rengasdengklok.png';
 
-export type TvSlideTab = 'ranap' | 'igd';
+export type TvSlideTab = 'ranap' | 'igd' | 'ipi';
 
 interface UnifiedTvDisplayProps {
   defaultTab?: TvSlideTab;
@@ -74,6 +79,10 @@ export function UnifiedTvDisplay({
   const [igdData, setIgdData] = useState<IgdPublicTvPayload | null>(null);
   const [igdError, setIgdError] = useState('');
   const [igdLoading, setIgdLoading] = useState(true);
+
+  const [ipiData, setIpiData] = useState<IpiPublicTvPayload | null>(null);
+  const [ipiError, setIpiError] = useState('');
+  const [ipiLoading, setIpiLoading] = useState(true);
 
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState('');
@@ -124,26 +133,43 @@ export function UnifiedTvDisplay({
     }
   }, []);
 
+  const loadIpi = useCallback(async (silent = false) => {
+    if (!silent) setIpiLoading(true);
+    try {
+      const res = await apiFetch<IpiPublicTvPayload>('/api/public/ipi-tv');
+      setIpiData(res);
+      setIpiError('');
+      markSyncTime();
+    } catch (err) {
+      setIpiError(err instanceof Error ? err.message : 'Gagal memuat ketersediaan bed Intensif & Perinatologi.');
+    } finally {
+      if (!silent) setIpiLoading(false);
+    }
+  }, []);
+
   const syncAll = useCallback(async () => {
     setSyncing(true);
     try {
-      await Promise.all([loadRanap(true), loadIgd(true)]);
+      await Promise.all([loadRanap(true), loadIgd(true), loadIpi(true)]);
     } finally {
       setSyncing(false);
     }
-  }, [loadRanap, loadIgd]);
+  }, [loadRanap, loadIgd, loadIpi]);
 
-  // Initial load + background polling (Ranap 30s, IGD 15s)
+  // Initial load + background polling (Ranap 30s, IGD 15s, IPI 20s)
   useEffect(() => {
     loadRanap(false);
     loadIgd(false);
+    loadIpi(false);
     const ranapPoll = window.setInterval(() => loadRanap(true), 30000);
     const igdPoll = window.setInterval(() => loadIgd(true), 15000);
+    const ipiPoll = window.setInterval(() => loadIpi(true), 20000);
     return () => {
       window.clearInterval(ranapPoll);
       window.clearInterval(igdPoll);
+      window.clearInterval(ipiPoll);
     };
-  }, [loadRanap, loadIgd]);
+  }, [loadRanap, loadIgd, loadIpi]);
 
   // Live 1-second clock & LOS timer tick
   useEffect(() => {
@@ -151,13 +177,13 @@ export function UnifiedTvDisplay({
     return () => window.clearInterval(id);
   }, []);
 
-  // Auto-rotation countdown
+  // Auto-rotation countdown across 3 slides: ranap -> igd -> ipi -> ranap
   useEffect(() => {
     if (!autoRotate) return;
     const id = window.setInterval(() => {
       setElapsedSec((prev) => {
         if (prev + 1 >= rotateSeconds) {
-          setActiveSlide((cur) => (cur === 'ranap' ? 'igd' : 'ranap'));
+          setActiveSlide((cur) => (cur === 'ranap' ? 'igd' : cur === 'igd' ? 'ipi' : 'ranap'));
           return 0;
         }
         return prev + 1;
@@ -168,15 +194,16 @@ export function UnifiedTvDisplay({
 
   // Keyboard shortcuts
   useEffect(() => {
+    const order: TvSlideTab[] = ['ranap', 'igd', 'ipi'];
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (e.key === 'Escape') {
         onClose();
       } else if (e.key === 'ArrowLeft') {
-        setActiveSlide('ranap');
+        setActiveSlide((cur) => order[(order.indexOf(cur) + order.length - 1) % order.length]);
         setElapsedSec(0);
       } else if (e.key === 'ArrowRight') {
-        setActiveSlide('igd');
+        setActiveSlide((cur) => order[(order.indexOf(cur) + 1) % order.length]);
         setElapsedSec(0);
       } else if (e.key === ' ' && tag !== 'BUTTON' && tag !== 'SELECT' && tag !== 'INPUT') {
         e.preventDefault();
@@ -292,6 +319,23 @@ export function UnifiedTvDisplay({
               IGD &amp; PONEK
               {igdSummary ? (
                 <span className="font-mono tabular-nums opacity-85">({igdSummary.activeCount})</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSlide === 'ipi'}
+              onClick={() => switchSlide('ipi')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                activeSlide === 'ipi'
+                  ? 'bg-emerald-500 text-[#052218] shadow-xs'
+                  : 'text-emerald-100/80 hover:text-white'
+              }`}
+            >
+              <HeartPulse className="w-3.5 h-3.5" />
+              Intensif &amp; Perina
+              {ipiData ? (
+                <span className="font-mono tabular-nums opacity-85">({ipiData.lifeSupport.beds.ready})</span>
               ) : null}
             </button>
           </div>
@@ -495,7 +539,7 @@ export function UnifiedTvDisplay({
               </>
             ) : null}
           </div>
-        ) : (
+        ) : activeSlide === 'igd' ? (
           <div className="space-y-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
@@ -703,6 +747,129 @@ export function UnifiedTvDisplay({
                 </tbody>
               </table>
             </div>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-lg sm:text-xl font-extrabold text-white">
+                  Ketersediaan Bed Kritis &amp; Alat Life-Support (ICU · PICU · NICU · Perinatologi{ipiData?.hcuActive ? ' · HCU' : ''})
+                </h2>
+                <p className="text-xs text-emerald-100/75 mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <span>Pembaruan otomatis setiap 20 detik · Zero-PII Publik (tanpa identitas pasien)</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                    <Lock className="w-3 h-3" /> Privasi Terlindungi
+                  </span>
+                </p>
+              </div>
+              <span className="font-mono text-xs text-emerald-200/80 xl:hidden tabular-nums">
+                {wibClock} WIB
+              </span>
+            </div>
+
+            {ipiLoading && !ipiData ? (
+              <div className="py-24 text-center text-emerald-100/80 text-sm">
+                Memuat ketersediaan bed &amp; alat bantu hidup Intensif &amp; Perinatologi...
+              </div>
+            ) : ipiError ? (
+              <div className="rounded-2xl bg-rose-950/60 border border-rose-800 p-5 text-sm text-rose-100">
+                {ipiError}
+              </div>
+            ) : ipiData ? (
+              <>
+                {/* Life-Support Real-Time Counters */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  {[
+                    { item: ipiData.lifeSupport.ventilator, icon: Wind, tone: 'text-sky-300', box: 'bg-[#0C212E] border-sky-700/60' },
+                    { item: ipiData.lifeSupport.incubator, icon: Baby, tone: 'text-teal-300', box: 'bg-[#0B2825] border-teal-700/60' },
+                    { item: ipiData.lifeSupport.cpap, icon: Activity, tone: 'text-amber-300', box: 'bg-[#29200C] border-amber-700/60' },
+                    { item: ipiData.lifeSupport.monitor, icon: HeartPulse, tone: 'text-emerald-300', box: 'bg-[#0B2E20] border-emerald-600/60' },
+                  ].map(({ item, icon: Icon, tone, box }) => (
+                    <div key={item.kode} className={`rounded-2xl border p-5 ${box}`}>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-emerald-100/80">{item.nama}</span>
+                        <Icon className={`w-4 h-4 ${tone}`} />
+                      </div>
+                      <div className={`text-4xl font-extrabold font-mono tabular-nums mt-2 ${tone}`}>
+                        {item.available}
+                        <span className="text-base font-semibold text-white/55"> / {item.total}</span>
+                      </div>
+                      <div className="text-[11px] text-emerald-100/70 mt-1">
+                        Siap Pakai · Terpakai {item.used} unit
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Bed Totals Bar */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  {[
+                    ['Total Bed Aktif', ipiData.lifeSupport.beds.total, 'text-white'],
+                    ['Tersedia (Ready)', ipiData.lifeSupport.beds.ready, 'text-emerald-300'],
+                    ['Terisi (Occupied)', ipiData.lifeSupport.beds.occupied, 'text-sky-300'],
+                    ['Dekontaminasi', ipiData.lifeSupport.beds.cleaning, 'text-amber-300'],
+                    ['Perbaikan', ipiData.lifeSupport.beds.maintenance, 'text-rose-300'],
+                  ].map(([lbl, val, cls]) => (
+                    <div key={lbl as string} className="rounded-2xl bg-[#0D1F18] border border-emerald-900/80 px-4 py-3">
+                      <div className="text-[11px] font-semibold text-emerald-200/75">{lbl as string}</div>
+                      <div className={`font-mono text-2xl font-extrabold tabular-nums mt-1 ${cls as string}`}>
+                        {val as number}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Per-Unit Availability & Zero-PII Bed Tiles */}
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+                  {ipiData.units.map((u) => (
+                    <div
+                      key={u.kodeUnit}
+                      className="rounded-2xl bg-[#0D1F18] border border-emerald-900/80 p-5 flex flex-col justify-between gap-4"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xs font-bold text-emerald-300">
+                            {u.kodeUnit} · {u.lantai}
+                          </span>
+                          <span className="font-mono text-xs font-bold text-emerald-200/80">
+                            BOR {u.borPercent}%
+                          </span>
+                        </div>
+                        <h3 className="text-base font-extrabold text-white mt-0.5">{u.namaUnit}</h3>
+                        <div className="flex items-baseline justify-between mt-3">
+                          <span className="text-xs text-emerald-100/75">Bed Siap Terima</span>
+                          <span className="font-mono text-3xl font-extrabold tabular-nums text-emerald-300">
+                            {u.ready}
+                            <span className="text-sm font-medium text-emerald-100/55"> / {u.total}</span>
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {u.beds.map((b) => (
+                          <div
+                            key={b.idBed}
+                            className={`rounded-xl border px-2 py-1.5 text-center ${
+                              b.statusBed === 'READY'
+                                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                                : b.statusBed === 'OCCUPIED'
+                                  ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                                  : b.statusBed === 'CLEANING'
+                                    ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                                    : 'bg-rose-500/20 border-rose-400/40 text-rose-200'
+                            }`}
+                          >
+                            <div className="font-mono text-[11px] font-extrabold truncate">{b.noBed}</div>
+                            <div className="text-[9px] uppercase font-bold opacity-85">{b.statusBed}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : null}
           </div>
         )}
       </main>

@@ -7,6 +7,7 @@ import {
   Droplets,
   FileBarChart2,
   FileCheck2,
+  HeartPulse,
   MonitorPlay,
   Plus,
   Siren,
@@ -34,6 +35,7 @@ export type OverviewNavTarget =
   | 'operasional'
   | 'igd'
   | 'ranap'
+  | 'ipi'
   | 'bdrs'
   | 'rm'
   | 'integrasi'
@@ -50,6 +52,7 @@ interface OverviewBentoProps {
   referrals: CrossUnitReferral[];
   canAccessIgd: boolean;
   canAccessRanap: boolean;
+  canAccessIpi: boolean;
   canAccessBdrs: boolean;
   canAccessRm: boolean;
   canAccessIntegrasi: boolean;
@@ -73,6 +76,7 @@ export function OverviewBento({
   referrals,
   canAccessIgd,
   canAccessRanap,
+  canAccessIpi,
   canAccessBdrs,
   canAccessRm,
   canAccessIntegrasi,
@@ -155,6 +159,15 @@ export function OverviewBento({
         onClick: () => onNavigateTab('ranap'),
       });
     }
+    if (canAccessIpi) {
+      items.push({
+        id: 'ipi',
+        label: 'Intensif',
+        icon: HeartPulse,
+        iconColor: 'text-emerald-700 dark:text-emerald-400',
+        onClick: () => onNavigateTab('ipi'),
+      });
+    }
     if (canAccessRm) {
       items.push({
         id: 'rm',
@@ -224,10 +237,11 @@ export function OverviewBento({
       });
     }
 
-    return items.slice(0, 8);
+    return items.slice(0, 9);
   }, [
     canAccessIgd,
     canAccessRanap,
+    canAccessIpi,
     canAccessRm,
     canAccessBdrs,
     canAccessIntegrasi,
@@ -351,7 +365,7 @@ export function OverviewBento({
           <div className="flex-1 h-px bg-[#DCE7DF] dark:bg-[#1E3129]" />
         </div>
 
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-3 sm:gap-4">
+        <div className="grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-9 gap-3 sm:gap-4">
           {categoryShortcuts.map((item) => {
             const Icon = item.icon;
             return (
