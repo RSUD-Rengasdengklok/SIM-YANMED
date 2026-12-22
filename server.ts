@@ -33,6 +33,15 @@ import {
   IpiUnitCode,
   NotificationItem,
   PeriodFilter,
+  RajalIdentifikasiSurvey,
+  RajalJamBuka,
+  RajalPoli,
+  RajalRefItem,
+  RajalSensus,
+  RajalSkpKendalaLog,
+  RajalStateBundle,
+  RajalVisit,
+  RajalYesNo,
   RanapBayiRawatGabung,
   RanapBayiStatus,
   RanapBed,
@@ -57,6 +66,22 @@ import {
   UnitCode,
   UserProfile,
 } from './src/shared/types.ts';
+import {
+  calcAgeYears,
+  canAccessRajalModule,
+  canAccessRajalPoli,
+  canDeleteRajal,
+  canEditRajalOperational,
+  canManageRajalMaster,
+  computeIdentifikasiPatuh,
+  computeJamBukaMeta,
+  computeRajalPmkpSyncMetrics,
+  computeRajalPublicTvPayload,
+  computeStatusWtrj,
+  computeWtrjMinutes,
+  getWibNowHhmm,
+  getWibToday,
+} from './src/shared/rajal.ts';
 import {
   buildPublicTvSummary,
   calculateLosDays,
@@ -92,6 +117,7 @@ import {
   createInitialIgdSeed,
   createInitialIpiSeed,
   createInitialPmkpSeed,
+  createInitialRajalSeed,
   createInitialRanapSeed,
   createInitialRmSeed,
   createInitialSeedState,
@@ -1519,11 +1545,17 @@ app.post('/api/users', requireAuth, requireFeature('manajemen_user_role'), (req:
   const b = req.body || {};
   const username = String(b.username || '').trim().toLowerCase();
   const namaLengkap = String(b.namaLengkap || '').trim();
-  const role: RoleCode =
-    b.role === 'SUPER_ADMIN' || b.role === 'MANAJEMEN' || b.role === 'KEPALA_UNIT' ? b.role : 'STAF_UNIT';
+  const validRoles: RoleCode[] = ['SUPER_ADMIN', 'MANAJEMEN', 'KA_INSTALASI', 'KEPALA_UNIT', 'MOD', 'STAF_UNIT'];
+  const role: RoleCode = validRoles.includes(b.role as RoleCode) ? (b.role as RoleCode) : 'STAF_UNIT';
   const unitCode: UnitCode | 'ALL' =
-    role === 'SUPER_ADMIN' || role === 'MANAJEMEN' ? 'ALL' : ((String(b.unitCode || 'RAD') as UnitCode) in UNIT_MAP ? (String(b.unitCode || 'RAD') as UnitCode) : 'RAD');
+    role === 'SUPER_ADMIN' || role === 'MANAJEMEN' || role === 'MOD'
+      ? 'ALL'
+      : ((String(b.unitCode || 'RAD') as UnitCode) in UNIT_MAP ? (String(b.unitCode || 'RAD') as UnitCode) : 'RAD');
   const ranapZone = unitCode === 'RI' && role === 'STAF_UNIT' ? normalizeRanapZone(b.ranapZone) : null;
+  const rajalPoliScope =
+    unitCode === 'RJ' && Array.isArray(b.rajalPoliScope)
+      ? (b.rajalPoliScope as unknown[]).map((s) => String(s).trim()).filter(Boolean)
+      : null;
   if (!username || !namaLengkap) {
     res.status(400).json({ error: 'Username dan Nama Lengkap wajib diisi.' });
     return;
@@ -1538,6 +1570,7 @@ app.post('/api/users', requireAuth, requireFeature('manajemen_user_role'), (req:
     existing.role = role;
     existing.unitCode = unitCode;
     existing.ranapZone = ranapZone;
+    existing.rajalPoliScope = rajalPoliScope;
     existing.statusAktif = b.statusAktif !== false;
     if (b.password && String(b.password).length >= 6) {
       const { hash, salt } = hashPassword(String(b.password));
@@ -1586,11 +1619,17 @@ app.put('/api/users/:username', requireAuth, requireFeature('manajemen_user_role
     res.status(400).json({ error: 'Nama Lengkap wajib diisi.' });
     return;
   }
-  const role: RoleCode =
-    b.role === 'SUPER_ADMIN' || b.role === 'MANAJEMEN' || b.role === 'KEPALA_UNIT' ? b.role : 'STAF_UNIT';
+  const validRoles: RoleCode[] = ['SUPER_ADMIN', 'MANAJEMEN', 'KA_INSTALASI', 'KEPALA_UNIT', 'MOD', 'STAF_UNIT'];
+  const role: RoleCode = validRoles.includes(b.role as RoleCode) ? (b.role as RoleCode) : 'STAF_UNIT';
   const unitCode: UnitCode | 'ALL' =
-    role === 'SUPER_ADMIN' || role === 'MANAJEMEN' ? 'ALL' : ((String(b.unitCode || 'RAD') as UnitCode) in UNIT_MAP ? (String(b.unitCode || 'RAD') as UnitCode) : 'RAD');
+    role === 'SUPER_ADMIN' || role === 'MANAJEMEN' || role === 'MOD'
+      ? 'ALL'
+      : ((String(b.unitCode || 'RAD') as UnitCode) in UNIT_MAP ? (String(b.unitCode || 'RAD') as UnitCode) : 'RAD');
   const ranapZone = unitCode === 'RI' && role === 'STAF_UNIT' ? normalizeRanapZone(b.ranapZone) : null;
+  const rajalPoliScope =
+    unitCode === 'RJ' && Array.isArray(b.rajalPoliScope)
+      ? (b.rajalPoliScope as unknown[]).map((s) => String(s).trim()).filter(Boolean)
+      : null;
 
   const old = toPublicUser(existing);
   existing.namaLengkap = namaLengkap;
@@ -1599,6 +1638,7 @@ app.put('/api/users/:username', requireAuth, requireFeature('manajemen_user_role
   existing.role = role;
   existing.unitCode = unitCode;
   existing.ranapZone = ranapZone;
+  existing.rajalPoliScope = rajalPoliScope;
   existing.statusAktif = existing.id === actor.id ? true : b.statusAktif !== false;
   pushAudit(actor, 'UPDATE', 'users', existing.id, unitCode, `Mengedit profil akun petugas: ${existing.username} (${role})`, old as unknown as Record<string, unknown>, toPublicUser(existing) as unknown as Record<string, unknown>);
   saveState(state);
@@ -5932,6 +5972,24 @@ function computePmkpAutoMetricsForMonth(month: string): Map<string, PmkpAutoMetr
     add('IMU-RM-02', c.statusKoding === 'Sudah' ? 1 : 0, 1, 'Modul Rekam Medis (Coding)');
   }
 
+  // 5. Auto-sync live Rawat Jalan (WTRJ <=60 mnt, Jam Buka Poli, Survey INM Identifikasi Pasien)
+  if (state.rajal) {
+    const [yStr, mStr] = month.split('-');
+    const sync = computeRajalPmkpSyncMetrics(state.rajal, Number(yStr), Number(mStr));
+    if (sync.wtrj.hasData) {
+      add('INM-05', sync.wtrj.numerator, sync.wtrj.denominator, 'Modul Rawat Jalan (WTRJ ≤60 mnt)');
+      add('IMPRS-09', sync.wtrj.numerator, sync.wtrj.denominator, 'Modul Rawat Jalan (WTRJ ≤60 mnt)');
+      add('IMU-RJ-01', sync.wtrj.numerator, sync.wtrj.denominator, 'Modul Rawat Jalan (WTRJ ≤60 mnt)');
+    }
+    if (sync.jamBuka.hasData) {
+      add('IMU-RJ-02', sync.jamBuka.numerator, sync.jamBuka.denominator, 'Modul Rawat Jalan (Jam Buka Poli)');
+    }
+    if (sync.identifikasi.hasData) {
+      add('INM-03', sync.identifikasi.numerator, sync.identifikasi.denominator, 'Survey INM Identifikasi Rajal');
+      add('IMPRS-01', sync.identifikasi.numerator, sync.identifikasi.denominator, 'Survey INM Identifikasi Rajal');
+    }
+  }
+
   const out = new Map<string, PmkpAutoMetric>();
   for (const def of PMKP_INDICATORS) {
     const bucket = acc.get(def.id);
@@ -6264,8 +6322,8 @@ app.put('/api/pmkp/entries/:indicatorId', requireAuth, (req: AuthedRequest, res)
 
 app.post('/api/pmkp/entries/:indicatorId/verify-karu', requireAuth, (req: AuthedRequest, res) => {
   const user = req.user!;
-  if (!['KEPALA_UNIT', 'MANAJEMEN', 'SUPER_ADMIN'].includes(user.role)) {
-    res.status(403).json({ error: 'Hanya Kepala Unit, Manajemen, atau Super Admin yang dapat memverifikasi Tahap 2.' });
+  if (!['KEPALA_UNIT', 'KA_INSTALASI', 'MOD', 'MANAJEMEN', 'SUPER_ADMIN'].includes(user.role)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit, Ka. Instalasi, MOD, Manajemen, atau Super Admin yang dapat memverifikasi Tahap 2.' });
     return;
   }
 
@@ -6588,8 +6646,8 @@ app.post('/api/pmkp/ikp', requireAuth, (req: AuthedRequest, res) => {
 
 app.put('/api/pmkp/ikp/:id', requireAuth, (req: AuthedRequest, res) => {
   const user = req.user!;
-  if (!['KEPALA_UNIT', 'MANAJEMEN', 'SUPER_ADMIN'].includes(user.role)) {
-    res.status(403).json({ error: 'Hanya Kepala Unit, Manajemen, atau Super Admin yang dapat memperbarui investigasi IKP.' });
+  if (!['KEPALA_UNIT', 'KA_INSTALASI', 'MOD', 'MANAJEMEN', 'SUPER_ADMIN'].includes(user.role)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit, Ka. Instalasi, MOD, Manajemen, atau Super Admin yang dapat memperbarui investigasi IKP.' });
     return;
   }
 
@@ -6730,6 +6788,548 @@ app.delete('/api/pmkp/culture/:id', requireAuth, (req: AuthedRequest, res) => {
   saveState(state);
   broadcastEvent('pmkp:updated', { action: 'culture_deleted', id }, 'ALL');
   res.json({ ok: true });
+});
+
+// ===================== RAWAT JALAN (SIM-RAWAT JALAN) =====================
+function ensureRajalState(): RajalStateBundle {
+  if (!state.rajal) {
+    state.rajal = createInitialRajalSeed();
+    saveState(state);
+  }
+  return state.rajal;
+}
+
+function asRajalYesNo(v: unknown): RajalYesNo {
+  return v === 'Ya' || v === true || v === 'true' ? 'Ya' : 'Tidak';
+}
+
+function requireRajalAccess(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!canAccessRajalModule(req.user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki hak akses ke modul Rawat Jalan.' });
+    return;
+  }
+  next();
+}
+
+// Public Zero-PII TV Display endpoint
+app.get('/api/public/rajal-tv', (_req, res) => {
+  const rajal = ensureRajalState();
+  res.json(computeRajalPublicTvPayload(rajal, getWibToday()));
+});
+
+app.get('/api/rajal/bootstrap', requireAuth, requireRajalAccess, (_req, res) => {
+  const rajal = ensureRajalState();
+  res.json({
+    ...rajal,
+    serverTime: new Date().toISOString(),
+  });
+});
+
+app.get('/api/rajal/patients/lookup/:noRm', requireAuth, requireRajalAccess, (req, res) => {
+  const rajal = ensureRajalState();
+  const noRm = decodeURIComponent(req.params.noRm || '').trim().toLowerCase();
+  const matched = rajal.visits
+    .filter((v) => v.noRm.toLowerCase() === noRm)
+    .sort((a, b) => (b.tanggal + b.jamDaftar).localeCompare(a.tanggal + a.jamDaftar));
+  if (matched.length === 0) {
+    res.json({ found: false });
+    return;
+  }
+  const latest = matched[0];
+  res.json({
+    found: true,
+    patient: {
+      noRm: latest.noRm,
+      namaPasien: latest.namaPasien,
+      jk: latest.jk,
+      tglLahir: latest.tglLahir,
+      umur: latest.umur,
+      jaminan: latest.jaminan,
+      totalKunjungan: matched.length,
+      lastTanggal: latest.tanggal,
+      lastPoli: latest.kodePoli,
+    },
+  });
+});
+
+app.post('/api/rajal/visits', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditRajalOperational(user)) {
+    res.status(403).json({ error: 'Role Manajemen hanya memiliki akses baca pada transaksi kunjungan.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const kodePoli = String(b.kodePoli || '').trim();
+  if (!kodePoli || !canAccessRajalPoli(user, kodePoli)) {
+    res.status(403).json({ error: 'Anda tidak memiliki hak akses input untuk poliklinik ini.' });
+    return;
+  }
+  const noRm = String(b.noRm || '').trim();
+  const namaPasien = String(b.namaPasien || '').trim();
+  if (!noRm || !namaPasien) {
+    res.status(400).json({ error: 'No. RM dan Nama Pasien wajib diisi.' });
+    return;
+  }
+  const tanggal = String(b.tanggal || getWibToday()).slice(0, 10);
+  const jamDaftar = String(b.jamDaftar || '08:00').slice(0, 5);
+  const jamSkrining = String(b.jamSkrining || '').slice(0, 5);
+  const jamDokter = String(b.jamDokter || '').slice(0, 5);
+  const jamSelesai = String(b.jamSelesai || '').slice(0, 5);
+  const eksklusiWtrj = Boolean(b.eksklusiWtrj);
+  const wtrjMenit = jamDokter ? computeWtrjMinutes(jamDaftar, jamDokter) : null;
+  const tglLahir = String(b.tglLahir || '').slice(0, 10);
+  const visit: RajalVisit = {
+    id: `RJ-KJ-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    tanggal,
+    kodePoli,
+    noRm,
+    namaPasien,
+    jk: b.jk === 'P' ? 'P' : 'L',
+    tglLahir,
+    umur: Number(b.umur) || calcAgeYears(tglLahir),
+    jenisPasien: b.jenisPasien === 'Baru' ? 'Baru' : 'Lama',
+    caraDaftar: String(b.caraDaftar || 'Loket / APM Mandiri'),
+    jaminan: String(b.jaminan || 'BPJS Kesehatan'),
+    dpjp: String(b.dpjp || ''),
+    jamDaftar,
+    jamSkrining,
+    jamDokter,
+    jamSelesai,
+    wtrjMenit,
+    statusWtrj: computeStatusWtrj(wtrjMenit, eksklusiWtrj),
+    penyebabTungguLama: String(b.penyebabTungguLama || ''),
+    eksklusiWtrj,
+    icd10: String(b.icd10 || ''),
+    diagnosa: String(b.diagnosa || ''),
+    penunjangLab: Boolean(b.penunjangLab),
+    penunjangRad: Boolean(b.penunjangRad),
+    penunjangFarmasi: Boolean(b.penunjangFarmasi),
+    rmeLengkap24j: b.rmeLengkap24j !== false,
+    asesmenRisikoJatuh: b.asesmenRisikoJatuh !== false,
+    skriningRisikoJatuh:
+      b.skriningRisikoJatuh === 'Tinggi' || b.skriningRisikoJatuh === 'Sedang' ? b.skriningRisikoJatuh : 'Rendah',
+    disposisi: String(b.disposisi || 'Pulang (Selesai Pelayanan)'),
+    statusKunjungan: (b.statusKunjungan as RajalVisit['statusKunjungan']) || (jamSelesai ? 'Selesai' : 'Menunggu'),
+    catatan: String(b.catatan || ''),
+    createdBy: user.username,
+    updatedAt: new Date().toISOString(),
+  };
+  rajal.visits.unshift(visit);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'rajal_visits', visit.id, 'RJ', `Mencatat kunjungan Rajal ${kodePoli} (${noRm})`, null, { kodePoli, statusWtrj: visit.statusWtrj });
+  broadcastEvent('rajal:updated', { action: 'visit_created', id: visit.id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'rajal_synced' }, 'ALL');
+  res.status(201).json({ visit });
+});
+
+app.put('/api/rajal/visits/:id', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditRajalOperational(user)) {
+    res.status(403).json({ error: 'Role Manajemen hanya memiliki akses baca.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const id = String(req.params.id || '');
+  const idx = rajal.visits.findIndex((v) => v.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Data kunjungan tidak ditemukan.' });
+    return;
+  }
+  const cur = rajal.visits[idx];
+  const b = (req.body || {}) as Record<string, unknown>;
+  const nextPoli = String(b.kodePoli || cur.kodePoli);
+  if (!canAccessRajalPoli(user, cur.kodePoli) || !canAccessRajalPoli(user, nextPoli)) {
+    res.status(403).json({ error: 'Anda tidak memiliki hak akses mengubah kunjungan poliklinik ini.' });
+    return;
+  }
+  const jamDaftar = String(b.jamDaftar ?? cur.jamDaftar).slice(0, 5);
+  const jamDokter = String(b.jamDokter ?? cur.jamDokter).slice(0, 5);
+  const eksklusiWtrj = b.eksklusiWtrj !== undefined ? Boolean(b.eksklusiWtrj) : cur.eksklusiWtrj;
+  const wtrjMenit = jamDokter ? computeWtrjMinutes(jamDaftar, jamDokter) : null;
+  const tglLahir = String(b.tglLahir ?? cur.tglLahir).slice(0, 10);
+  const updated: RajalVisit = {
+    ...cur,
+    ...b,
+    id: cur.id,
+    kodePoli: nextPoli,
+    tglLahir,
+    umur: b.umur !== undefined ? Number(b.umur) : calcAgeYears(tglLahir),
+    jamDaftar,
+    jamDokter,
+    eksklusiWtrj,
+    wtrjMenit,
+    statusWtrj: computeStatusWtrj(wtrjMenit, eksklusiWtrj),
+    updatedAt: new Date().toISOString(),
+  };
+  rajal.visits[idx] = updated;
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'rajal_visits', updated.id, 'RJ', `Memperbarui kunjungan Rajal ${nextPoli}`, null, { kodePoli: nextPoli, statusWtrj: updated.statusWtrj });
+  broadcastEvent('rajal:updated', { action: 'visit_updated', id: updated.id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'rajal_synced' }, 'ALL');
+  res.json({ visit: updated });
+});
+
+app.delete('/api/rajal/visits/:id', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteRajal(user)) {
+    res.status(403).json({ error: 'Role Anda tidak memiliki izin menghapus kunjungan.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const id = String(req.params.id || '');
+  const idx = rajal.visits.findIndex((v) => v.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Data kunjungan tidak ditemukan.' });
+    return;
+  }
+  if (!canAccessRajalPoli(user, rajal.visits[idx].kodePoli)) {
+    res.status(403).json({ error: 'Anda tidak memiliki hak akses menghapus kunjungan poliklinik ini.' });
+    return;
+  }
+  rajal.visits.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'rajal_visits', id, 'RJ', `Menghapus kunjungan Rajal ${id}`, null, null);
+  broadcastEvent('rajal:updated', { action: 'visit_deleted', id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'rajal_synced' }, 'ALL');
+  res.json({ ok: true });
+});
+
+app.post('/api/rajal/jam-buka', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditRajalOperational(user)) {
+    res.status(403).json({ error: 'Role Manajemen hanya memiliki akses baca.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const kodePoli = String(b.kodePoli || '').trim();
+  if (!kodePoli || !canAccessRajalPoli(user, kodePoli)) {
+    res.status(403).json({ error: 'Anda tidak memiliki akses input jam buka poliklinik ini.' });
+    return;
+  }
+  const poli = rajal.polis.find((p) => p.kodePoli === kodePoli);
+  const jamStandar = String(b.jamStandar || poli?.jamBukaStd || '07:30').slice(0, 5);
+  const jamAktual = String(b.jamAktual || jamStandar).slice(0, 5);
+  const override = b.status === 'Tidak Praktik' ? 'Tidak Praktik' : undefined;
+  const meta = computeJamBukaMeta(jamStandar, jamAktual, override);
+  const item: RajalJamBuka = {
+    id: `RJ-JB-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    tanggal: String(b.tanggal || getWibToday()).slice(0, 10),
+    kodePoli,
+    dpjp: String(b.dpjp || poli?.dpjpUtama || ''),
+    jamStandar,
+    jamAktual,
+    selisihMenit: meta.selisihMenit,
+    status: meta.status,
+    alasan: String(b.alasan || ''),
+    tindakLanjut: String(b.tindakLanjut || ''),
+    createdBy: user.username,
+    updatedAt: new Date().toISOString(),
+  };
+  const existingIdx = rajal.jamBuka.findIndex((j) => j.tanggal === item.tanggal && j.kodePoli === item.kodePoli);
+  if (existingIdx >= 0) {
+    item.id = rajal.jamBuka[existingIdx].id;
+    rajal.jamBuka[existingIdx] = item;
+  } else {
+    rajal.jamBuka.unshift(item);
+  }
+  saveState(state);
+  pushAudit(user, existingIdx >= 0 ? 'UPDATE' : 'INSERT', 'rajal_jam_buka', item.id, 'RJ', `Jam buka ${kodePoli}: ${item.jamAktual} (${item.status})`, null, item as unknown as Record<string, unknown>);
+  broadcastEvent('rajal:updated', { action: 'jam_buka_saved', id: item.id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'rajal_synced' }, 'ALL');
+  res.json({ jamBuka: item });
+});
+
+app.delete('/api/rajal/jam-buka/:id', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteRajal(user)) {
+    res.status(403).json({ error: 'Role Anda tidak memiliki izin menghapus log jam buka.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const id = String(req.params.id || '');
+  const idx = rajal.jamBuka.findIndex((j) => j.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Log jam buka tidak ditemukan.' });
+    return;
+  }
+  rajal.jamBuka.splice(idx, 1);
+  saveState(state);
+  broadcastEvent('rajal:updated', { action: 'jam_buka_deleted', id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'rajal_synced' }, 'ALL');
+  res.json({ ok: true });
+});
+
+app.post('/api/rajal/sensus/close', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditRajalOperational(user)) {
+    res.status(403).json({ error: 'Role Manajemen hanya memiliki akses baca.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const kodePoli = String(b.kodePoli || '').trim();
+  if (!kodePoli || !canAccessRajalPoli(user, kodePoli)) {
+    res.status(403).json({ error: 'Anda tidak memiliki akses menutup sensus poliklinik ini.' });
+    return;
+  }
+  const tanggal = String(b.tanggal || getWibToday()).slice(0, 10);
+  const visits = rajal.visits.filter((v) => v.tanggal === tanggal && v.kodePoli === kodePoli);
+  const active = visits.filter((v) => v.statusKunjungan !== 'Batal');
+  const wEligible = active.filter((v) => !v.eksklusiWtrj && v.wtrjMenit !== null);
+  const waktuTutup = String(b.waktuTutup || getWibNowHhmm()).slice(0, 5);
+  const [hh, mm] = waktuTutup.split(':').map(Number);
+  const late = Number.isFinite(hh) && (hh > 14 || (hh === 14 && (mm || 0) > 15));
+  const sensusItem: RajalSensus = {
+    id: `RJ-SN-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    tanggal,
+    kodePoli,
+    totalKunjungan: visits.length,
+    pasienBaru: visits.filter((v) => v.jenisPasien === 'Baru').length,
+    pasienLama: visits.filter((v) => v.jenisPasien === 'Lama').length,
+    totalSelesai: visits.filter((v) => v.statusKunjungan === 'Selesai').length,
+    totalBatal: visits.filter((v) => v.statusKunjungan === 'Batal').length,
+    avgWtrjMenit:
+      wEligible.length > 0
+        ? Number((wEligible.reduce((s, v) => s + (v.wtrjMenit ?? 0), 0) / wEligible.length).toFixed(1))
+        : 0,
+    patuhWtrjCount: wEligible.filter((v) => (v.wtrjMenit ?? 999) <= 60).length,
+    statusTutup: late ? 'Tutup Terlambat' : 'Tutup Tepat Waktu',
+    waktuTutup,
+    catatan: String(b.catatan || ''),
+    closedBy: user.namaLengkap,
+    updatedAt: new Date().toISOString(),
+  };
+  const existingIdx = rajal.sensus.findIndex((s) => s.tanggal === tanggal && s.kodePoli === kodePoli);
+  if (existingIdx >= 0) {
+    sensusItem.id = rajal.sensus[existingIdx].id;
+    rajal.sensus[existingIdx] = sensusItem;
+  } else {
+    rajal.sensus.unshift(sensusItem);
+  }
+  saveState(state);
+  pushAudit(user, 'INSERT', 'rajal_sensus', sensusItem.id, 'RJ', `Tutup poli ${kodePoli} tanggal ${tanggal}`, null, sensusItem as unknown as Record<string, unknown>);
+  broadcastEvent('rajal:updated', { action: 'sensus_closed', id: sensusItem.id }, 'ALL');
+  res.json({ sensus: sensusItem });
+});
+
+app.post('/api/rajal/identifikasi', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditRajalOperational(user)) {
+    res.status(403).json({ error: 'Role Manajemen hanya memiliki akses baca.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const kodePoli = String(b.kodePoli || '').trim();
+  if (!kodePoli || !canAccessRajalPoli(user, kodePoli)) {
+    res.status(403).json({ error: 'Anda tidak memiliki akses input survey poliklinik ini.' });
+    return;
+  }
+  const tn = asRajalYesNo(b.tanyaNama);
+  const tl = asRajalYesNo(b.tanyaTglLahir);
+  const vb = asRajalYesNo(b.verbal);
+  const vs = asRajalYesNo(b.visual);
+  const survey: RajalIdentifikasiSurvey = {
+    id: `RJ-ID-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    tanggal: String(b.tanggal || getWibToday()).slice(0, 10),
+    kodePoli,
+    profesi: String(b.profesi || 'Perawat'),
+    namaPetugas: String(b.namaPetugas || ''),
+    momen: String(b.momen || 'Sebelum Pemeriksaan Pasien'),
+    noRm: String(b.noRm || ''),
+    tanyaNama: tn,
+    tanyaTglLahir: tl,
+    verbal: vb,
+    visual: vs,
+    patuh: computeIdentifikasiPatuh(tn, tl, vb, vs),
+    catatan: String(b.catatan || ''),
+    observer: user.namaLengkap,
+    updatedAt: new Date().toISOString(),
+  };
+  rajal.identifikasi.unshift(survey);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'rajal_identifikasi', survey.id, 'RJ', `Survey Identifikasi ${kodePoli} (${survey.patuh ? 'Patuh' : 'Tidak Patuh'})`, null, survey as unknown as Record<string, unknown>);
+  broadcastEvent('rajal:updated', { action: 'identifikasi_created', id: survey.id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'rajal_synced' }, 'ALL');
+  res.status(201).json({ survey });
+});
+
+app.delete('/api/rajal/identifikasi/:id', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteRajal(user)) {
+    res.status(403).json({ error: 'Role Anda tidak memiliki izin menghapus observasi.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const id = String(req.params.id || '');
+  const idx = rajal.identifikasi.findIndex((s) => s.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Observasi tidak ditemukan.' });
+    return;
+  }
+  rajal.identifikasi.splice(idx, 1);
+  saveState(state);
+  broadcastEvent('rajal:updated', { action: 'identifikasi_deleted', id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'rajal_synced' }, 'ALL');
+  res.json({ ok: true });
+});
+
+app.post('/api/rajal/logs', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const b = (req.body || {}) as Record<string, unknown>;
+  if (b.kategori !== 'LAPORAN' && !canEditRajalOperational(user)) {
+    res.status(403).json({ error: 'Role Manajemen hanya memiliki akses baca log operasional.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const judul = String(b.judul || '').trim();
+  if (!judul) {
+    res.status(400).json({ error: 'Judul log wajib diisi.' });
+    return;
+  }
+  const logItem: RajalSkpKendalaLog = {
+    id: `RJ-LOG-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    tanggal: String(b.tanggal || getWibToday()).slice(0, 10),
+    kategori: (b.kategori as RajalSkpKendalaLog['kategori']) || 'SKP',
+    kodePoli: String(b.kodePoli || 'ALL'),
+    judul,
+    subKategori: String(b.subKategori || 'SKP-1'),
+    nilaiNumerik: b.nilaiNumerik === null || b.nilaiNumerik === '' || b.nilaiNumerik === undefined ? null : Number(b.nilaiNumerik),
+    denominator: b.denominator === null || b.denominator === '' || b.denominator === undefined ? null : Number(b.denominator),
+    status: (b.status as RajalSkpKendalaLog['status']) || 'Open',
+    uraian: String(b.uraian || ''),
+    rtlPdsa: String(b.rtlPdsa || ''),
+    pic: String(b.pic || user.namaLengkap),
+    targetSelesai: String(b.targetSelesai || '').slice(0, 10),
+    createdBy: user.username,
+    updatedAt: new Date().toISOString(),
+  };
+  rajal.logs.unshift(logItem);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'rajal_logs', logItem.id, 'RJ', `Menambahkan log ${logItem.kategori}: ${logItem.judul}`, null, logItem as unknown as Record<string, unknown>);
+  broadcastEvent('rajal:updated', { action: 'log_created', id: logItem.id }, 'ALL');
+  res.status(201).json({ log: logItem });
+});
+
+app.put('/api/rajal/logs/:id', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditRajalOperational(user)) {
+    res.status(403).json({ error: 'Role Manajemen hanya memiliki akses baca.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const id = String(req.params.id || '');
+  const idx = rajal.logs.findIndex((l) => l.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Log tidak ditemukan.' });
+    return;
+  }
+  const updated: RajalSkpKendalaLog = {
+    ...rajal.logs[idx],
+    ...((req.body || {}) as Record<string, unknown>),
+    id,
+    updatedAt: new Date().toISOString(),
+  };
+  rajal.logs[idx] = updated;
+  saveState(state);
+  broadcastEvent('rajal:updated', { action: 'log_updated', id }, 'ALL');
+  res.json({ log: updated });
+});
+
+app.delete('/api/rajal/logs/:id', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteRajal(user)) {
+    res.status(403).json({ error: 'Role Anda tidak memiliki izin menghapus log.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const id = String(req.params.id || '');
+  const idx = rajal.logs.findIndex((l) => l.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Log tidak ditemukan.' });
+    return;
+  }
+  rajal.logs.splice(idx, 1);
+  saveState(state);
+  broadcastEvent('rajal:updated', { action: 'log_deleted', id }, 'ALL');
+  res.json({ ok: true });
+});
+
+app.put('/api/rajal/master/polis', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageRajalMaster(user)) {
+    res.status(403).json({ error: 'Hanya Super Admin, Manajemen, atau Ka. Instalasi yang dapat mengubah master poliklinik.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const kodePoli = String(b.kodePoli || '').trim().toUpperCase();
+  if (!kodePoli) {
+    res.status(400).json({ error: 'Kode poliklinik wajib diisi.' });
+    return;
+  }
+  const next: RajalPoli = {
+    kodePoli,
+    namaPoli: String(b.namaPoli || kodePoli).trim(),
+    lokasi: String(b.lokasi || 'Lantai 1').trim(),
+    isKlinis: b.isKlinis !== false,
+    jamBukaStd: String(b.jamBukaStd || '07:30').slice(0, 5),
+    jamTutupStd: String(b.jamTutupStd || '14:30').slice(0, 5),
+    hariPraktik: String(b.hariPraktik || 'Senin - Jumat'),
+    dpjpUtama: String(b.dpjpUtama || ''),
+    kuotaHarian: Math.max(0, Number(b.kuotaHarian) || 0),
+    statusAktif: b.statusAktif !== false,
+  };
+  const idx = rajal.polis.findIndex((p) => p.kodePoli === kodePoli);
+  if (idx >= 0) rajal.polis[idx] = next;
+  else rajal.polis.push(next);
+  saveState(state);
+  broadcastEvent('rajal:updated', { action: 'master_poli_saved', kodePoli }, 'ALL');
+  res.json({ polis: rajal.polis });
+});
+
+app.post('/api/rajal/master/references', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageRajalMaster(user)) {
+    res.status(403).json({ error: 'Hanya Super Admin, Manajemen, atau Ka. Instalasi yang dapat mengubah referensi.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const item: RajalRefItem = {
+    id: String(b.id || `RJREF-${Date.now()}`),
+    kategori: (b.kategori as RajalRefItem['kategori']) || 'ICD10',
+    kode: String(b.kode || '').trim(),
+    label: String(b.label || '').trim(),
+    extra: String(b.extra || '').trim(),
+    statusAktif: b.statusAktif !== false,
+  };
+  if (!item.kode || !item.label) {
+    res.status(400).json({ error: 'Kode dan label referensi wajib diisi.' });
+    return;
+  }
+  const idx = rajal.references.findIndex((r) => r.id === item.id);
+  if (idx >= 0) rajal.references[idx] = item;
+  else rajal.references.push(item);
+  saveState(state);
+  broadcastEvent('rajal:updated', { action: 'master_ref_saved', id: item.id }, 'ALL');
+  res.json({ references: rajal.references });
+});
+
+app.delete('/api/rajal/master/references/:id', requireAuth, requireRajalAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageRajalMaster(user)) {
+    res.status(403).json({ error: 'Hanya Super Admin, Manajemen, atau Ka. Instalasi yang dapat menghapus referensi.' });
+    return;
+  }
+  const rajal = ensureRajalState();
+  const id = decodeURIComponent(req.params.id || '');
+  rajal.references = rajal.references.filter((r) => r.id !== id);
+  saveState(state);
+  broadcastEvent('rajal:updated', { action: 'master_ref_deleted', id }, 'ALL');
+  res.json({ references: rajal.references });
 });
 
 // ===================== AUDIT LOGS =====================

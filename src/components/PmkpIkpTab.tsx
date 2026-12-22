@@ -129,7 +129,11 @@ export const PmkpIkpTab: React.FC<PmkpIkpTabProps> = ({
 
   const canDelete = user.role === 'SUPER_ADMIN' || user.role === 'MANAJEMEN';
   const canUpdateInvestigation =
-    user.role === 'SUPER_ADMIN' || user.role === 'MANAJEMEN' || user.role === 'KEPALA_UNIT';
+    user.role === 'SUPER_ADMIN' ||
+    user.role === 'MANAJEMEN' ||
+    user.role === 'KA_INSTALASI' ||
+    user.role === 'KEPALA_UNIT' ||
+    user.role === 'MOD';
 
   const previewGrading = useMemo(
     () => computeIkpRiskGrading(dampakScore, probabilitasScore),

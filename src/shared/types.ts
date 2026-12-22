@@ -17,7 +17,13 @@ export type UnitCode =
   | 'IBS'
   | 'VK';
 
-export type RoleCode = 'SUPER_ADMIN' | 'MANAJEMEN' | 'KEPALA_UNIT' | 'STAF_UNIT';
+export type RoleCode =
+  | 'SUPER_ADMIN'
+  | 'MANAJEMEN'
+  | 'KA_INSTALASI'
+  | 'KEPALA_UNIT'
+  | 'MOD'
+  | 'STAF_UNIT';
 
 export type FeatureKey =
   | 'dashboard'
@@ -66,6 +72,7 @@ export interface UserProfile {
   role: RoleCode;
   unitCode: UnitCode | 'ALL';
   ranapZone?: RanapZoneCode | null;
+  rajalPoliScope?: string[] | null;
   statusAktif: boolean;
 }
 
@@ -1835,4 +1842,347 @@ export interface IpiReportSignatories {
   nipMengetahui: string;
   rtlPdsa: string;
 }
+
+// =========================================================================
+// RAWAT JALAN (SIM-RAWAT JALAN) — 10 UNIT (LOKET-RAJAL + 9 POLIKLINIK)
+// =========================================================================
+
+export type RajalPoliCode =
+  | 'LOKET-RAJAL'
+  | 'POLI-PD'
+  | 'POLI-BDH'
+  | 'POLI-ANK'
+  | 'POLI-OBG'
+  | 'POLI-SRF'
+  | 'POLI-GIGI'
+  | 'POLI-VAKSIN'
+  | 'POLI-MCU'
+  | 'POLI-DOTS';
+
+export type RajalPoliStatus = 'Buka' | 'Istirahat' | 'Tutup' | 'Tidak Praktik' | 'Penuh';
+export type RajalJamBukaStatus = 'Tepat Waktu' | 'Terlambat' | 'Tidak Praktik' | 'Buka Lebih Awal';
+export type RajalVisitStatus = 'Menunggu' | 'Skrining' | 'Diperiksa' | 'Penunjang' | 'Selesai' | 'Batal';
+export type RajalJenisPasien = 'Baru' | 'Lama';
+export type RajalYesNo = 'Ya' | 'Tidak';
+export type RajalSkpLogCategory = 'SKP' | 'IKM' | 'SDM' | 'KENDALA' | 'LAPORAN';
+export type RajalRefCategory =
+  | 'DPJP'
+  | 'JAMINAN'
+  | 'CARA_DAFTAR'
+  | 'DISPOSISI'
+  | 'PENYEBAB_LAMA'
+  | 'MOMEN_ID'
+  | 'PROFESI'
+  | 'ICD10'
+  | 'TARGET_MUTU';
+
+export interface RajalPoli {
+  kodePoli: RajalPoliCode | string;
+  namaPoli: string;
+  lokasi: string;
+  isKlinis: boolean;
+  jamBukaStd: string; // HH:mm
+  jamTutupStd: string; // HH:mm
+  hariPraktik: string;
+  dpjpUtama: string;
+  kuotaHarian: number;
+  statusAktif: boolean;
+}
+
+export interface RajalVisit {
+  id: string;
+  tanggal: string; // YYYY-MM-DD
+  kodePoli: string;
+  noRm: string;
+  namaPasien: string;
+  jk: 'L' | 'P';
+  tglLahir: string; // YYYY-MM-DD
+  umur: number;
+  jenisPasien: RajalJenisPasien;
+  caraDaftar: string; // Onsite | Mobile JKN | Online | Anjungan | Rujukan
+  jaminan: string;
+  dpjp: string;
+  jamDaftar: string; // HH:mm
+  jamSkrining: string; // HH:mm
+  jamDokter: string; // HH:mm
+  jamSelesai: string; // HH:mm
+  wtrjMenit: number | null;
+  statusWtrj: 'Patuh (<=60m)' | 'Tidak Patuh (>60m)' | 'Eksklusi' | 'Belum Dihitung';
+  penyebabTungguLama: string;
+  eksklusiWtrj: boolean;
+  icd10: string;
+  diagnosa: string;
+  penunjangLab: boolean;
+  penunjangRad: boolean;
+  penunjangFarmasi: boolean;
+  rmeLengkap24j: boolean;
+  asesmenRisikoJatuh: boolean;
+  skriningRisikoJatuh: 'Rendah' | 'Sedang' | 'Tinggi';
+  disposisi: string;
+  statusKunjungan: RajalVisitStatus;
+  catatan: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface RajalJamBuka {
+  id: string;
+  tanggal: string; // YYYY-MM-DD
+  kodePoli: string;
+  dpjp: string;
+  jamStandar: string; // HH:mm
+  jamAktual: string; // HH:mm
+  selisihMenit: number;
+  status: RajalJamBukaStatus;
+  alasan: string;
+  tindakLanjut: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface RajalSensus {
+  id: string;
+  tanggal: string; // YYYY-MM-DD
+  kodePoli: string;
+  totalKunjungan: number;
+  pasienBaru: number;
+  pasienLama: number;
+  totalSelesai: number;
+  totalBatal: number;
+  avgWtrjMenit: number;
+  patuhWtrjCount: number;
+  statusTutup: 'Tutup Tepat Waktu' | 'Tutup Terlambat';
+  waktuTutup: string; // HH:mm
+  catatan: string;
+  closedBy: string;
+  updatedAt: string;
+}
+
+export interface RajalIdentifikasiSurvey {
+  id: string;
+  tanggal: string; // YYYY-MM-DD
+  kodePoli: string;
+  profesi: string;
+  namaPetugas: string;
+  momen: string;
+  noRm: string;
+  tanyaNama: RajalYesNo;
+  tanyaTglLahir: RajalYesNo;
+  verbal: RajalYesNo;
+  visual: RajalYesNo;
+  patuh: boolean;
+  catatan: string;
+  observer: string;
+  updatedAt: string;
+}
+
+export interface RajalSkpKendalaLog {
+  id: string;
+  tanggal: string; // YYYY-MM-DD
+  kategori: RajalSkpLogCategory;
+  kodePoli: string;
+  judul: string;
+  subKategori: string; // SKP-1..SKP-6, IKM, SDM, Kendala, PDF/PPTX
+  nilaiNumerik: number | null;
+  denominator: number | null;
+  status: 'Open' | 'Proses' | 'Selesai' | 'Tercapai' | 'Perlu Perbaikan';
+  uraian: string;
+  rtlPdsa: string;
+  pic: string;
+  targetSelesai: string; // YYYY-MM-DD
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface RajalRefItem {
+  id: string;
+  kategori: RajalRefCategory;
+  kode: string;
+  label: string;
+  extra?: string;
+  statusAktif: boolean;
+}
+
+export interface RajalStateBundle {
+  polis: RajalPoli[];
+  visits: RajalVisit[];
+  jamBuka: RajalJamBuka[];
+  sensus: RajalSensus[];
+  identifikasi: RajalIdentifikasiSurvey[];
+  logs: RajalSkpKendalaLog[];
+  references: RajalRefItem[];
+}
+
+export interface RajalBootstrapBundle extends RajalStateBundle {
+  serverTime: string;
+  supabaseFallbackNotice?: string;
+}
+
+export interface RajalPublicTvPoliCard {
+  kodePoli: string;
+  namaPoli: string;
+  lokasi: string;
+  isKlinis: boolean;
+  jamBukaStd: string;
+  jamTutupStd: string;
+  jamAktual: string | null;
+  statusJamBuka: RajalJamBukaStatus | 'Belum Input';
+  statusSensus: 'Sudah Tutup' | 'Berjalan' | 'Belum Input';
+  totalKunjunganHariIni: number;
+  menunggu: number;
+  selesai: number;
+  avgWtrjMenit: number | null;
+  patuhWtrjPercent: number | null;
+}
+
+export interface RajalPublicTvPayload {
+  updatedAt: string;
+  tanggal: string;
+  totalKunjunganHariIni: number;
+  avgWtrjMenit: number | null;
+  patuhWtrjPercent: number | null;
+  jamBukaTepatPercent: number | null;
+  poliTutupCount: number;
+  poliKlinisTotal: number;
+  polis: RajalPublicTvPoliCard[];
+}
+
+export interface RajalReminderItem {
+  kodePoli: string;
+  namaPoli: string;
+  jenis: 'BELUM_JAM_BUKA' | 'BELUM_TUTUP_SENSUS' | 'WTRJ_RENDAH' | 'IDENTIFIKASI_BELUM_CUKUP';
+  severity: 'info' | 'warning' | 'critical';
+  pesan: string;
+}
+
+export interface RajalMonthlyMatrixRow {
+  month: number; // 1..12
+  label: string;
+  kunjungan: number;
+  pasienBaru: number;
+  pasienLama: number;
+  wtrjNum: number;
+  wtrjDen: number;
+  wtrjPercent: number | null;
+  avgWtrj: number | null;
+  jamBukaNum: number;
+  jamBukaDen: number;
+  jamBukaPercent: number | null;
+  idNum: number;
+  idDen: number;
+  idPercent: number | null;
+  rmeNum: number;
+  rmeDen: number;
+  rmePercent: number | null;
+  jatuhNum: number;
+  jatuhDen: number;
+  jatuhPercent: number | null;
+  penunjangCount: number;
+  rujukInapCount: number;
+  rujukBalikCount: number;
+  batalCount: number;
+  ikmScore: number | null;
+  skpAvgPercent: number | null;
+}
+
+export interface RajalPoliComparisonRow {
+  kodePoli: string;
+  namaPoli: string;
+  isKlinis: boolean;
+  kunjungan: number;
+  pasienBaru: number;
+  pasienLama: number;
+  wtrjPercent: number | null;
+  avgWtrj: number | null;
+  jamBukaPercent: number | null;
+  idPercent: number | null;
+  rmePercent: number | null;
+  jatuhPercent: number | null;
+  sensusTutupCount: number;
+}
+
+export interface RajalDailyComplianceCell {
+  day: number;
+  dateStr: string;
+  jamBukaOk: boolean;
+  hasVisit: boolean;
+  sensusClosed: boolean;
+  visitCount: number;
+  status: 'LENGKAP' | 'PARSIAL' | 'BELUM' | 'LIBUR';
+}
+
+export interface RajalDailyComplianceRow {
+  kodePoli: string;
+  namaPoli: string;
+  days: RajalDailyComplianceCell[];
+  closedDays: number;
+  totalWorkDays: number;
+  compliancePercent: number;
+}
+
+export interface RajalAnalyticsResult {
+  year: number;
+  month: number; // 0 = all months
+  selectedPoli: string; // 'ALL' or kodePoli
+  kpi: {
+    totalKunjungan: number;
+    pasienBaru: number;
+    pasienLama: number;
+    wtrjPercent: number | null;
+    wtrjNum: number;
+    wtrjDen: number;
+    avgWtrjMenit: number | null;
+    jamBukaPercent: number | null;
+    jamBukaNum: number;
+    jamBukaDen: number;
+    idPercent: number | null;
+    idNum: number;
+    idDen: number;
+    idSampleTarget: number;
+    idSampleTargetSlovin: number;
+  };
+  clinicalStrip: {
+    rmeLengkapPercent: number | null;
+    rmeNum: number;
+    rmeDen: number;
+    risikoJatuhPercent: number | null;
+    jatuhNum: number;
+    jatuhDen: number;
+    penunjangOrderCount: number;
+    penunjangPercent: number | null;
+    rujukInapCount: number;
+    rujukBalikCount: number;
+    batalCount: number;
+  };
+  monthlyMatrix: RajalMonthlyMatrixRow[];
+  poliComparison: RajalPoliComparisonRow[];
+  topDiagnosa: Array<{ icd10: string; diagnosa: string; count: number }>;
+  jaminanBreakdown: Array<{ label: string; count: number }>;
+  caraDaftarBreakdown: Array<{ label: string; count: number }>;
+  penyebabLamaBreakdown: Array<{ label: string; count: number }>;
+  identifikasiByProfesi: Array<{ profesi: string; patuh: number; total: number; percent: number }>;
+  identifikasiByMomen: Array<{ momen: string; patuh: number; total: number; percent: number }>;
+  dailyCompliance: RajalDailyComplianceRow[];
+  skpSummary: Array<{ subKategori: string; label: string; percent: number | null; count: number }>;
+  ikmAvg: number | null;
+}
+
+export interface RajalReportSignatories {
+  jabatanPembuat: string;
+  namaPembuat: string;
+  nipPembuat: string;
+  jabatanMengetahui: string;
+  namaMengetahui: string;
+  nipMengetahui: string;
+  rtlPdsa: string;
+}
+
+export interface RajalPmkpSyncMetrics {
+  year: number;
+  month: number;
+  wtrj: { numerator: number; denominator: number; hasData: boolean };
+  jamBuka: { numerator: number; denominator: number; hasData: boolean };
+  identifikasi: { numerator: number; denominator: number; hasData: boolean };
+}
+
 

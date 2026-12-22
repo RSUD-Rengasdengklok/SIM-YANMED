@@ -30,6 +30,7 @@ import {
   ShieldCheck,
   Siren,
   Sparkles,
+  Stethoscope,
   Sun,
   Trash2,
   UserCog,
@@ -55,6 +56,7 @@ import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from './shared/unitsData';
 import { RANAP_ZONE_MAP } from './shared/ranap';
 import { canAccessIgdModule } from './shared/igd';
 import { canAccessIpiModule } from './shared/ipi';
+import { canAccessRajalModule } from './shared/rajal';
 import { canAccessRmModule } from './shared/rmCasemix';
 import { detectActiveShift, formatDmy, formatPct } from './shared/dateUtils';
 import { apiFetch, buildFilterQuery, getAuthToken, setAuthToken } from './lib/api';
@@ -81,12 +83,14 @@ import { IgdView } from './components/IgdView';
 import { IpiView } from './components/IpiView';
 import { RmView } from './components/RmView';
 import { PmkpView } from './components/PmkpView';
+import { RajalView } from './components/RajalView';
 import { TvSlideTab, UnifiedTvDisplay } from './components/UnifiedTvDisplay';
 import rsudLogo from './assets/images/logo-rsud-rengasdengklok.png';
 
 type NavTab =
   | 'ringkasan'
   | 'operasional'
+  | 'rajal'
   | 'igd'
   | 'ranap'
   | 'ipi'
@@ -147,6 +151,7 @@ export default function App() {
   const [ranapRefreshTick, setRanapRefreshTick] = useState(0);
   const [igdRefreshTick, setIgdRefreshTick] = useState(0);
   const [ipiRefreshTick, setIpiRefreshTick] = useState(0);
+  const [rajalRefreshTick, setRajalRefreshTick] = useState(0);
   const [rmRefreshTick, setRmRefreshTick] = useState(0);
   const [pmkpRefreshTick, setPmkpRefreshTick] = useState(0);
   const [tvState, setTvState] = useState<{ open: boolean; defaultTab: TvSlideTab }>({
@@ -429,6 +434,9 @@ export default function App() {
           } else if (msg.event === 'ipi:updated') {
             setIpiRefreshTick((n) => n + 1);
             setPmkpRefreshTick((n) => n + 1);
+          } else if (msg.event === 'rajal:updated') {
+            setRajalRefreshTick((n) => n + 1);
+            setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'rm:updated') {
             setRmRefreshTick((n) => n + 1);
             setPmkpRefreshTick((n) => n + 1);
@@ -648,6 +656,7 @@ export default function App() {
   }
 
   const canIgd = canAccessIgdModule(user);
+  const canRajal = canAccessRajalModule(user);
   const canRanap = user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode);
   const canIpi = canAccessIpiModule(user);
   const canBdrs = user.unitCode === 'ALL' || user.unitCode === 'BDR';
@@ -656,6 +665,7 @@ export default function App() {
   const navItems: Array<{ key: NavTab; label: string; shortLabel: string; icon: typeof LayoutGrid; show: boolean }> = [
     { key: 'ringkasan', label: 'Overview', shortLabel: 'Beranda', icon: LayoutGrid, show: can('dashboard') },
     { key: 'operasional', label: 'Operasional', shortLabel: 'Operasional', icon: ClipboardList, show: can('dashboard') },
+    { key: 'rajal', label: 'Rawat Jalan', shortLabel: 'Rajal', icon: Stethoscope, show: canRajal },
     { key: 'igd', label: 'IGD & PONEK', shortLabel: 'IGD', icon: Siren, show: canIgd },
     { key: 'ranap', label: 'Rawat Inap', shortLabel: 'Rawat Inap', icon: BedDouble, show: canRanap },
     { key: 'ipi', label: 'Intensif & Perina', shortLabel: 'Intensif', icon: HeartPulse, show: canIpi },
@@ -1425,6 +1435,15 @@ export default function App() {
                 user={user}
                 isDark={darkMode}
                 refreshTrigger={pmkpRefreshTick}
+                onToast={pushToast}
+              />
+            )}
+
+            {activeTab === 'rajal' && canRajal && (
+              <RajalView
+                user={user}
+                refreshTrigger={rajalRefreshTick}
+                onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'rajal' })}
                 onToast={pushToast}
               />
             )}

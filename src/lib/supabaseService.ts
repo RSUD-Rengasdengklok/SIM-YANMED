@@ -42,9 +42,12 @@ import { handleBdrsSupabaseRequest } from './bdrsSupabase';
 import { fetchPublicRanapTvSupabase, handleRanapSupabaseRequest } from './ranapSupabase';
 import { fetchPublicIgdTvSupabase, handleIgdSupabaseRequest } from './igdSupabase';
 import { fetchPublicIpiTvSupabase, handleIpiSupabaseRequest } from './ipiSupabase';
+import { fetchPublicRajalTvSupabase, handleRajalSupabaseRequest } from './rajalSupabase';
 import { handlePmkpSupabaseRequest } from './pmkpSupabase';
 import { handleRmSupabaseRequest } from './rmSupabase';
 import { normalizeRanapZone } from '../shared/ranap';
+
+export { fetchPublicRajalTvSupabase };
 
 let cachedProfile: UserProfile | null = null;
 let cachedPermissions: RolePermissionsMap = structuredClone(DEFAULT_ROLE_PERMISSIONS);
@@ -238,6 +241,7 @@ function mapDbProfile(row: Record<string, unknown>): UserProfile {
     role: String(row.role) as RoleCode,
     unitCode: String(row.unit_code || 'RAD') as UnitCode | 'ALL',
     ranapZone: normalizeRanapZone(row.ranap_zone),
+    rajalPoliScope: Array.isArray(row.rajal_poli_scope) ? (row.rajal_poli_scope as string[]) : null,
     statusAktif: Boolean(row.status_aktif),
   };
 }
@@ -483,6 +487,10 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
 
   if (rawPath === '/api/public/ipi-tv' && method === 'GET') {
     return (await fetchPublicIpiTvSupabase()) as unknown as T;
+  }
+
+  if (rawPath === '/api/public/rajal-tv' && method === 'GET') {
+    return (await fetchPublicRajalTvSupabase()) as unknown as T;
   }
 
   if (rawPath === '/api/auth/login' && method === 'POST') {
@@ -1152,16 +1160,20 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     if (!namaLengkap) throw new Error('Nama Lengkap wajib diisi.');
     const jabatan = String(body.jabatan || '').trim();
     const nipStr = String(body.nipStr || '').trim() || null;
-    const validRoles: RoleCode[] = ['SUPER_ADMIN', 'MANAJEMEN', 'KEPALA_UNIT', 'STAF_UNIT'];
+    const validRoles: RoleCode[] = ['SUPER_ADMIN', 'MANAJEMEN', 'KA_INSTALASI', 'KEPALA_UNIT', 'MOD', 'STAF_UNIT'];
     const role: RoleCode = validRoles.includes(body.role as RoleCode) ? (body.role as RoleCode) : 'STAF_UNIT';
     const rawUnit = String(body.unitCode || 'RAD');
     const unitCode: UnitCode | 'ALL' =
-      role === 'SUPER_ADMIN' || role === 'MANAJEMEN'
+      role === 'SUPER_ADMIN' || role === 'MANAJEMEN' || role === 'MOD'
         ? 'ALL'
         : rawUnit in UNIT_MAP
           ? (rawUnit as UnitCode)
           : 'RAD';
     const ranapZone = unitCode === 'RI' && role === 'STAF_UNIT' ? normalizeRanapZone(body.ranapZone) : null;
+    const rajalPoliScope =
+      unitCode === 'RJ' && Array.isArray(body.rajalPoliScope)
+        ? (body.rajalPoliScope as string[]).filter(Boolean)
+        : null;
     const isSelf = targetUsername === user.username.toLowerCase();
     const statusAktif = isSelf ? true : body.statusAktif !== false;
 
@@ -1173,18 +1185,23 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     if (findErr) throw new Error(findErr.message);
     if (!oldProf) throw new Error('Akun petugas tidak ditemukan.');
 
+    const updatePayload: Record<string, unknown> = {
+      nama_lengkap: namaLengkap,
+      jabatan,
+      nip_str: nipStr,
+      role,
+      unit_code: unitCode,
+      ranap_zone: ranapZone,
+      status_aktif: statusAktif,
+      updated_at: new Date().toISOString(),
+    };
+    if (rajalPoliScope !== null || 'rajal_poli_scope' in oldProf) {
+      updatePayload.rajal_poli_scope = rajalPoliScope;
+    }
+
     const { data: updatedProf, error: updErr } = await sb
       .from('profiles')
-      .update({
-        nama_lengkap: namaLengkap,
-        jabatan,
-        nip_str: nipStr,
-        role,
-        unit_code: unitCode,
-        ranap_zone: ranapZone,
-        status_aktif: statusAktif,
-        updated_at: new Date().toISOString(),
-      })
+      .update(updatePayload)
       .eq('id', oldProf.id)
       .select()
       .single();
@@ -1356,6 +1373,11 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const ipiHandled = await handleIpiSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
   if (ipiHandled !== null) {
     return ipiHandled;
+  }
+
+  const rajalHandled = await handleRajalSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
+  if (rajalHandled !== null) {
+    return rajalHandled;
   }
 
   const pmkpHandled = await handlePmkpSupabaseRequest<T>(

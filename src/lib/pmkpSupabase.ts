@@ -21,6 +21,8 @@ import {
   type PmkpValidationStatus,
 } from '../shared/pmkp';
 import { createInitialPmkpSeed } from '../shared/pmkpSeed';
+import { computeRajalPmkpSyncMetrics } from '../shared/rajal';
+import { getCachedRajalStateForPmkp } from './rajalSupabase';
 
 const LOCAL_FALLBACK_KEY = 'sim_yanmed_pmkp_local_fallback_v1';
 const SEEDED_SB_KEY = 'sim_yanmed_pmkp_seeded_sb_v1';
@@ -411,6 +413,25 @@ function computePmkpAutoMetricsForMonth(month: string, records: ServiceRecord[])
         const onTime = Number(r.durasiMenit || 0) <= 120;
         add('IMU-LAB-02', onTime ? 1 : 0, 1, 'Transaksi Laboratorium (TAT)');
       }
+    }
+  }
+
+  // Sync live Rawat Jalan data (Survey Identifikasi, WTRJ <=60m, Jam Buka Poli)
+  const rajalState = getCachedRajalStateForPmkp();
+  if (rajalState) {
+    const [yStr, mStr] = month.split('-');
+    const sync = computeRajalPmkpSyncMetrics(rajalState, Number(yStr), Number(mStr));
+    if (sync.wtrj.hasData) {
+      add('INM-05', sync.wtrj.numerator, sync.wtrj.denominator, 'Modul Rawat Jalan (WTRJ ≤60 mnt)');
+      add('IMPRS-09', sync.wtrj.numerator, sync.wtrj.denominator, 'Modul Rawat Jalan (WTRJ ≤60 mnt)');
+      add('IMU-RJ-01', sync.wtrj.numerator, sync.wtrj.denominator, 'Modul Rawat Jalan (WTRJ ≤60 mnt)');
+    }
+    if (sync.jamBuka.hasData) {
+      add('IMU-RJ-02', sync.jamBuka.numerator, sync.jamBuka.denominator, 'Modul Rawat Jalan (Jam Buka Poli)');
+    }
+    if (sync.identifikasi.hasData) {
+      add('INM-03', sync.identifikasi.numerator, sync.identifikasi.denominator, 'Survey INM Identifikasi Rajal');
+      add('IMPRS-01', sync.identifikasi.numerator, sync.identifikasi.denominator, 'Survey INM Identifikasi Rajal');
     }
   }
 

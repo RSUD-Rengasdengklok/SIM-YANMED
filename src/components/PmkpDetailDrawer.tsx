@@ -78,7 +78,7 @@ export const PmkpDetailDrawer: React.FC<PmkpDetailDrawerProps> = ({
 
   const isIndex = item.def.unitMeasure === 'INDEX';
   const unitInfo = PMKP_UNIT_MAP.get(item.def.unitCode);
-  const canVerifyKaru = ['KEPALA_UNIT', 'MANAJEMEN', 'SUPER_ADMIN'].includes(user.role);
+  const canVerifyKaru = ['KEPALA_UNIT', 'KA_INSTALASI', 'MOD', 'MANAJEMEN', 'SUPER_ADMIN'].includes(user.role);
   const canValidatePmkp = ['MANAJEMEN', 'SUPER_ADMIN'].includes(user.role);
 
   // Entry form state

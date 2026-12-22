@@ -3,6 +3,7 @@ import { KeyRound, Pencil, Plus, Save, Shield, Trash2, Users, X } from 'lucide-r
 import { FeatureKey, RanapZoneCode, RoleCode, RolePermissionsMap, UnitCode, UserProfile } from '../shared/types';
 import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
 import { RANAP_ZONE_MAP, RANAP_ZONES } from '../shared/ranap';
+import { RAJAL_DEFAULT_POLIS } from '../shared/rajal';
 import { apiFetch } from '../lib/api';
 import { isSupabaseEnabled } from '../lib/supabase';
 
@@ -25,7 +26,14 @@ const FEATURES: Array<{ key: FeatureKey; label: string }> = [
   { key: 'akses_lintas_unit', label: 'Akses Semua 15 Unit' },
 ];
 
-const ROLES: RoleCode[] = ['SUPER_ADMIN', 'MANAJEMEN', 'KEPALA_UNIT', 'STAF_UNIT'];
+const ROLES: RoleCode[] = [
+  'SUPER_ADMIN',
+  'MANAJEMEN',
+  'KA_INSTALASI',
+  'KEPALA_UNIT',
+  'MOD',
+  'STAF_UNIT',
+];
 
 export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -40,6 +48,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
   const [role, setRole] = useState<RoleCode>('STAF_UNIT');
   const [unitCode, setUnitCode] = useState<UnitCode>('RAD');
   const [ranapZone, setRanapZone] = useState<'' | RanapZoneCode>('');
+  const [rajalPoliScope, setRajalPoliScope] = useState<string[]>([]);
   const [password, setPassword] = useState('');
 
   const [resetTarget, setResetTarget] = useState<UserProfile | null>(null);
@@ -56,6 +65,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
   const [editRole, setEditRole] = useState<RoleCode>('STAF_UNIT');
   const [editUnit, setEditUnit] = useState<UnitCode>('RAD');
   const [editRanapZone, setEditRanapZone] = useState<'' | RanapZoneCode>('');
+  const [editRajalPoliScope, setEditRajalPoliScope] = useState<string[]>([]);
   const [editAktif, setEditAktif] = useState(true);
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -67,13 +77,19 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
     setEditRole(u.role);
     setEditUnit(u.unitCode === 'ALL' ? 'RAD' : u.unitCode);
     setEditRanapZone(u.ranapZone || '');
+    setEditRajalPoliScope(Array.isArray(u.rajalPoliScope) ? u.rajalPoliScope : []);
     setEditAktif(u.statusAktif);
   };
+
+  const toggleScopeCode = (list: string[], code: string): string[] =>
+    list.includes(code) ? list.filter((c) => c !== code) : [...list, code];
 
   const handleSaveEdit = async (e: FormEvent) => {
     e.preventDefault();
     if (!editTarget) return;
     setSavingEdit(true);
+    const isAllUnitRole = editRole === 'SUPER_ADMIN' || editRole === 'MANAJEMEN' || editRole === 'MOD';
+    const isScopedRajal = !isAllUnitRole && editRole !== 'KA_INSTALASI' && editUnit === 'RJ';
     try {
       const res = await apiFetch<{ users: UserProfile[]; rolePermissions: RolePermissionsMap }>(
         `/api/users/${encodeURIComponent(editTarget.username)}`,
@@ -84,11 +100,12 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
             jabatan: editJabatan.trim(),
             nipStr: editNipStr.trim(),
             role: editRole,
-            unitCode: editRole === 'SUPER_ADMIN' || editRole === 'MANAJEMEN' ? 'ALL' : editUnit,
+            unitCode: isAllUnitRole ? 'ALL' : editUnit,
             ranapZone:
               editRole === 'STAF_UNIT' && editUnit === 'RI' && editRanapZone
                 ? editRanapZone
                 : null,
+            rajalPoliScope: isScopedRajal && editRajalPoliScope.length > 0 ? editRajalPoliScope : null,
             statusAktif: editAktif,
           }),
         }
@@ -153,8 +170,10 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
   const handleCreateUser = async (e: FormEvent) => {
     e.preventDefault();
     try {
+      const isAllUnitRole = role === 'SUPER_ADMIN' || role === 'MANAJEMEN' || role === 'MOD';
       const assignedZone =
         role === 'STAF_UNIT' && unitCode === 'RI' && ranapZone ? ranapZone : null;
+      const isScopedRajal = !isAllUnitRole && role !== 'KA_INSTALASI' && unitCode === 'RJ';
       const res = await apiFetch<{ users: UserProfile[]; rolePermissions: RolePermissionsMap }>('/api/users', {
         method: 'POST',
         body: JSON.stringify({
@@ -163,8 +182,9 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
           namaLengkap,
           jabatan,
           role,
-          unitCode,
+          unitCode: isAllUnitRole ? 'ALL' : unitCode,
           ranapZone: assignedZone,
+          rajalPoliScope: isScopedRajal && rajalPoliScope.length > 0 ? rajalPoliScope : null,
           password,
         }),
       });
@@ -173,6 +193,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
       setEmail('');
       setNamaLengkap('');
       setRanapZone('');
+      setRajalPoliScope([]);
       setPassword('');
       onToast('Akun petugas berhasil disimpan.', 'success');
     } catch (err) {
@@ -352,7 +373,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
           </select>
           <select
             value={unitCode}
-            disabled={role === 'SUPER_ADMIN' || role === 'MANAJEMEN'}
+            disabled={role === 'SUPER_ADMIN' || role === 'MANAJEMEN' || role === 'MOD'}
             onChange={(e) => setUnitCode(e.target.value as UnitCode)}
             className="px-3 py-2 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white disabled:opacity-50"
           >
@@ -383,6 +404,33 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
             </span>
           </div>
         )}
+        {role !== 'SUPER_ADMIN' &&
+          role !== 'MANAJEMEN' &&
+          role !== 'MOD' &&
+          role !== 'KA_INSTALASI' &&
+          unitCode === 'RJ' && (
+            <div className="pt-1 space-y-1.5">
+              <div className="text-xs font-semibold text-[#0F1E17] dark:text-white">
+                Cakupan Poliklinik Rawat Jalan (opsional — kosongkan untuk akses seluruh poliklinik):
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {RAJAL_DEFAULT_POLIS.map((p) => (
+                  <label
+                    key={p.kodePoli}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] bg-[#F3F6F4] dark:bg-[#0B1410] text-xs cursor-pointer"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={rajalPoliScope.includes(p.kodePoli)}
+                      onChange={() => setRajalPoliScope((prev) => toggleScopeCode(prev, p.kodePoli))}
+                      className="w-3.5 h-3.5 accent-[#15803D]"
+                    />
+                    <span>{p.namaPoli.replace('Poliklinik ', '')}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
         <div className="flex justify-end">
           <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-semibold cursor-pointer">
             <Plus className="w-4 h-4" /> Simpan Akun
@@ -425,7 +473,13 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
                     ? 'Semua 15 Unit'
                     : u.unitCode === 'RI'
                       ? `Rawat Inap · ${u.ranapZone ? RANAP_ZONE_MAP[u.ranapZone]?.nama : 'Semua 5 Zona'}`
-                      : UNIT_MAP[u.unitCode]?.shortName}
+                      : u.unitCode === 'RJ'
+                        ? `Rawat Jalan · ${
+                            u.rajalPoliScope && u.rajalPoliScope.length > 0
+                              ? `${u.rajalPoliScope.length} poli (${u.rajalPoliScope.join(', ')})`
+                              : 'Semua Poliklinik'
+                          }`
+                        : UNIT_MAP[u.unitCode]?.shortName}
                 </td>
                 <td className="py-3 px-4 text-right">
                   <div className="inline-flex items-center gap-2">
@@ -608,7 +662,7 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
                   <label className="block text-xs font-semibold text-[#0F1E17] dark:text-white mb-1">Akses Unit</label>
                   <select
                     value={editUnit}
-                    disabled={editRole === 'SUPER_ADMIN' || editRole === 'MANAJEMEN'}
+                    disabled={editRole === 'SUPER_ADMIN' || editRole === 'MANAJEMEN' || editRole === 'MOD'}
                     onChange={(e) => setEditUnit(e.target.value as UnitCode)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white disabled:opacity-50"
                   >
@@ -638,6 +692,35 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
                   </select>
                 </div>
               )}
+              {editRole !== 'SUPER_ADMIN' &&
+                editRole !== 'MANAJEMEN' &&
+                editRole !== 'MOD' &&
+                editRole !== 'KA_INSTALASI' &&
+                editUnit === 'RJ' && (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold text-[#0F1E17] dark:text-white">
+                      Cakupan Poliklinik (kosong = semua poliklinik)
+                    </label>
+                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                      {RAJAL_DEFAULT_POLIS.map((p) => (
+                        <label
+                          key={p.kodePoli}
+                          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-[#DCE5DF] dark:border-[#243B31] bg-[#F3F6F4] dark:bg-[#0B1410] text-[11px] cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={editRajalPoliScope.includes(p.kodePoli)}
+                            onChange={() =>
+                              setEditRajalPoliScope((prev) => toggleScopeCode(prev, p.kodePoli))
+                            }
+                            className="w-3 h-3 accent-[#15803D]"
+                          />
+                          <span>{p.namaPoli.replace('Poliklinik ', '')}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
               <label className="flex items-center gap-2.5 pt-1 text-xs font-medium text-[#0F1E17] dark:text-white cursor-pointer">
                 <input
                   type="checkbox"

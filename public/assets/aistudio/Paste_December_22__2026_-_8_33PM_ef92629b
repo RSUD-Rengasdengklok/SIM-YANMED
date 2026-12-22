@@ -1,0 +1,1880 @@
+/**
+ * ============================================================================
+ * SIM-RAWAT JALAN | RSUD RENGASDENGKLOK KABUPATEN KARAWANG
+ * FILE: Code.gs (Backend Lengkap Google Apps Script — Database 9 Sheet, CRUD,
+ *       Strict RBAC 6 Role + Toggle Fitur, Password Self-Service/Reset,
+ *       Layar TV Publik Zero-PII, Survey INM Identifikasi Pasien, Analitik
+ *       12 Bulan, & Otomatisasi Trigger)
+ * ============================================================================
+ * CARA INSTALASI DI GOOGLE APPS SCRIPT:
+ * 1. Buka Google Spreadsheet baru -> Extensions -> Apps Script.
+ * 2. Ganti seluruh isi file Code.gs dengan skrip ini.
+ * 3. Buat file HTML baru bernama "Index" (Index.html) dan salin file Index.html.
+ * 4. Simpan, lalu jalankan fungsi `initDatabaseRajal()` sekali (beri izin akses).
+ * 5. (Opsional) Jalankan `generateDummyDataRajal()` untuk mengisi data uji coba.
+ * 6. Klik Deploy -> New deployment -> Web app -> Execute as: Me, Access: Anyone.
+ * ============================================================================
+ */
+
+var TZ = 'Asia/Jakarta';
+var APP_TITLE = 'SIM-RAWAT JALAN | RSUD RENGASDENGKLOK';
+
+var SHEET_NAMES = {
+  KUNJUNGAN: 'TRX_KUNJUNGAN_RAJAL',
+  JAM_BUKA: 'LOG_JAM_BUKA_POLI',
+  SENSUS: 'SENSUS_HARIAN_POLI',
+  SURVEY: 'SURVEY_IDENTIFIKASI_RAJAL',
+  SKP_KENDALA: 'LOG_SKP_KENDALA_RAJAL',
+  POLIKLINIK: 'MASTER_POLIKLINIK',
+  REFERENSI: 'MASTER_REFERENSI',
+  USERS: 'USERS_PETUGAS',
+  ROLE_PERMISSIONS: 'ROLE_PERMISSIONS'
+};
+
+var BULAN_LIST = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+];
+
+var BULAN_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGT', 'SEP', 'OKT', 'NOV', 'DES'];
+
+var PERM_COLUMNS = [
+  'menu_dashboard', 'menu_pelayanan', 'menu_riwayat', 'menu_survey_inm',
+  'menu_kepatuhan_skp', 'menu_laporan', 'menu_master_data', 'menu_hak_akses',
+  'act_kunjungan_crud', 'act_jambuka_crud', 'act_sensus_crud',
+  'act_survey_crud', 'act_skp_crud', 'act_kendala_crud', 'act_export_laporan'
+];
+
+// Konfigurasi Notifikasi Telegram & Email (opsional diisi sebelum pasang trigger)
+var NOTIF_CONFIG = {
+  TELEGRAM_BOT_TOKEN: 'ISI_TELEGRAM_BOT_TOKEN_ANDA',
+  TELEGRAM_CHAT_ID: 'ISI_TELEGRAM_CHAT_ID_GRUP_RAJAL',
+  EMAIL_PENERIMA: 'yanmed.rsudrengasdengklok2025@gmail.com'
+};
+
+// ============================================================================
+// 1. WEB APP ENTRY POINT & CUSTOM SPREADSHEET MENU
+// ============================================================================
+
+function doGet(e) {
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle(APP_TITLE)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('SIM-RAJAL RSUD')
+      .addItem('1. Inisialisasi Database (9 Sheet)', 'initDatabaseRajal')
+      .addItem('2. Generate Data Dummy Lengkap', 'generateDummyDataRajal')
+      .addSeparator()
+      .addItem('3. Pasang Trigger Pengingat Otomatis', 'pasangTriggerRajalOtomatis')
+      .addToUi();
+  } catch (err) {
+    // Abaikan jika dijalankan di luar konteks UI Spreadsheet
+  }
+}
+
+// ============================================================================
+// 2. INISIALISASI DATABASE 9 SHEET & MASTER DATA RSUD RENGASDENGKLOK
+// ============================================================================
+
+function initDatabaseRajal() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  var schemas = [
+    {
+      name: SHEET_NAMES.KUNJUNGAN,
+      headers: [
+        'ID_Kunjungan', 'Timestamp_Input', 'Tanggal_Kunjungan', 'Periode_Bulan', 'Periode_Triwulan',
+        'Tahun', 'Sesi_Pelayanan', 'Petugas_Input', 'Kode_Poli', 'Nama_Poli',
+        'DPJP', 'Cara_Daftar', 'Jenis_Kunjungan', 'No_RM', 'Nama_Pasien',
+        'NIK', 'Jenis_Kelamin', 'Tanggal_Lahir', 'Usia_Thn', 'Kategori_Usia',
+        'Jenis_Jaminan', 'Jam_Daftar', 'Jam_Skrining_Perawat', 'Jam_Dilayani_Dokter', 'Jam_Selesai_Poli',
+        'Durasi_Tunggu_Menit', 'Status_Waktu_Tunggu', 'Penyebab_Tunggu_Lama', 'Kode_ICD10', 'Diagnosis',
+        'Penunjang_Dirujuk', 'Kelengkapan_RME_24J', 'Skrining_Risiko_Jatuh', 'Disposisi_Akhir', 'Catatan_Klinis'
+      ]
+    },
+    {
+      name: SHEET_NAMES.JAM_BUKA,
+      headers: [
+        'ID_JamBuka', 'Tanggal', 'Periode_Bulan', 'Periode_Triwulan', 'Tahun',
+        'Kode_Poli', 'Nama_Poli', 'DPJP_Praktik', 'Status_Jadwal', 'Jam_Jadwal_Buka',
+        'Jam_Aktual_Buka', 'Selisih_Menit', 'Status_Ketepatan', 'Alasan_Keterlambatan', 'Petugas_Input',
+        'Timestamp_Input'
+      ]
+    },
+    {
+      name: SHEET_NAMES.SENSUS,
+      headers: [
+        'ID_Sensus', 'Tanggal', 'Periode_Bulan', 'Periode_Triwulan', 'Tahun',
+        'Kode_Poli', 'Nama_Poli', 'Petugas_PJ', 'Total_Pasien_Hari_Ini', 'Pasien_Baru',
+        'Pasien_Lama', 'Sesuai_WTRJ_60Mnt', 'Melebihi_WTRJ_60Mnt', 'Status_Operasional_Hari', 'Catatan_Operan_Poli',
+        'Timestamp_Konfirmasi'
+      ]
+    },
+    {
+      name: SHEET_NAMES.SURVEY,
+      headers: [
+        'ID_Observasi', 'Timestamp_Input', 'Tanggal_Observasi', 'Jam_Observasi', 'Periode_Bulan',
+        'Periode_Triwulan', 'Tahun', 'Nama_Surveyor', 'Role_Surveyor', 'No_RM_Pasien',
+        'Nama_Pasien', 'Tgl_Lahir_Pasien', 'Kode_Poli', 'Unit_Ruangan', 'Profesi_Petugas',
+        'Nama_Petugas', 'Moment_Identifikasi', 'Tanya_Nama', 'Tanya_TglLahir', 'Metode_Verbal',
+        'Metode_Visual', 'Catatan_Verbal_Visual', 'Status_Kepatuhan', 'Keterangan_Tambahan'
+      ]
+    },
+    {
+      name: SHEET_NAMES.SKP_KENDALA,
+      headers: [
+        'ID_Record', 'Timestamp', 'Tipe_Record', 'Periode_Bulan', 'Tahun',
+        'Kode_Poli', 'Pembuat', 'Judul_Atau_Kategori', 'Nilai_Num_Atau_Jumlah', 'Nilai_Denum_Atau_Target',
+        'Persentase_Capaian', 'Detail_Deskripsi', 'Tindak_Lanjut_PDSA', 'Status_Tindak_Lanjut', 'Format_File'
+      ]
+    },
+    {
+      name: SHEET_NAMES.POLIKLINIK,
+      headers: [
+        'Kode_Poli', 'Nama_Poli', 'Lokasi_Lantai', 'Hari_Praktik',
+        'Jam_Buka_Standar', 'Jam_Tutup_Standar', 'Is_Poli_Klinis', 'Status_Aktif'
+      ]
+    },
+    {
+      name: SHEET_NAMES.REFERENSI,
+      headers: ['Kategori', 'Kode', 'Nilai', 'Sub_Info']
+    },
+    {
+      name: SHEET_NAMES.USERS,
+      headers: ['Username', 'PIN', 'Nama_Lengkap', 'Jabatan', 'Role', 'Kode_Poli_Akses', 'Status_Aktif']
+    },
+    {
+      name: SHEET_NAMES.ROLE_PERMISSIONS,
+      headers: ['Role', 'Label_Role'].concat(PERM_COLUMNS)
+    }
+  ];
+
+  schemas.forEach(function(schema) {
+    var sheet = ss.getSheetByName(schema.name);
+    if (!sheet) {
+      sheet = ss.insertSheet(schema.name);
+    }
+    var lastRow = sheet.getLastRow();
+    if (lastRow === 0) {
+      sheet.getRange(1, 1, 1, schema.headers.length).setValues([schema.headers]);
+    } else if (schema.name === SHEET_NAMES.ROLE_PERMISSIONS && sheet.getLastColumn() < schema.headers.length) {
+      sheet.getRange(1, 1, 1, schema.headers.length).setValues([schema.headers]);
+    }
+    var headerRange = sheet.getRange(1, 1, 1, schema.headers.length);
+    headerRange
+      .setBackground('#15803D')
+      .setFontColor('#FFFFFF')
+      .setFontWeight('bold')
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle');
+    sheet.setFrozenRows(1);
+    sheet.setRowHeight(1, 28);
+  });
+
+  // Seed MASTER_POLIKLINIK (10 titik layanan resmi Perdir RSUD Rengasdengklok)
+  var shPoli = ss.getSheetByName(SHEET_NAMES.POLIKLINIK);
+  if (shPoli.getLastRow() <= 1) {
+    var poliRows = [
+      ['LOKET-RAJAL', 'Pendaftaran / Admision Rawat Jalan', 'Lantai 1', 'Senin - Jumat', '07:00', '14:00', false, true],
+      ['POLI-PD', 'Poliklinik Penyakit Dalam', 'Lantai 1', 'Senin - Jumat', '07:30', '14:30', true, true],
+      ['POLI-BDH', 'Poliklinik Bedah Umum', 'Lantai 1', 'Senin - Jumat', '07:30', '14:30', true, true],
+      ['POLI-ANK', 'Poliklinik Anak', 'Lantai 1', 'Senin - Jumat', '07:30', '14:30', true, true],
+      ['POLI-OBG', 'Poliklinik Kebidanan dan Kandungan (Obgyn)', 'Lantai 1', 'Senin - Jumat', '07:30', '14:30', true, true],
+      ['POLI-SRF', 'Poliklinik Saraf / Neurologi', 'Lantai 1', 'Senin - Jumat', '07:30', '14:30', true, true],
+      ['POLI-GIGI', 'Poliklinik Gigi dan Mulut', 'Lantai 1', 'Senin - Jumat', '07:30', '14:30', true, true],
+      ['POLI-VAKSIN', 'Poliklinik Vaksin', 'Lantai 1', 'Senin - Jumat', '08:00', '14:00', true, true],
+      ['POLI-MCU', 'Poliklinik Medical Check Up (MCU)', 'Lantai 1', 'Senin - Jumat', '08:00', '14:00', true, true],
+      ['POLI-DOTS', 'Poliklinik TB DOTS', 'Lantai 1', 'Senin - Jumat', '07:30', '14:00', true, true]
+    ];
+    shPoli.getRange(2, 1, poliRows.length, poliRows[0].length).setValues(poliRows);
+  }
+
+  // Seed MASTER_REFERENSI
+  var shRef = ss.getSheetByName(SHEET_NAMES.REFERENSI);
+  if (shRef.getLastRow() <= 1) {
+    var refRows = [
+      ['DPJP', 'DPJP-01', 'dr. Ryan Tresna Putra, Sp.PD', 'POLI-PD'],
+      ['DPJP', 'DPJP-02', 'dr. Ditto Rudifar Pribadi, Sp.B', 'POLI-BDH'],
+      ['DPJP', 'DPJP-03', 'dr. Nia Kaniasari Definingsih, Sp.A', 'POLI-ANK'],
+      ['DPJP', 'DPJP-04', 'dr. Erick Kristianto Adityatama, Sp.A', 'POLI-ANK'],
+      ['DPJP', 'DPJP-05', 'dr. Yandi Jayaprana, Sp.OG', 'POLI-OBG'],
+      ['DPJP', 'DPJP-06', 'dr. Jeffri Syahputra, Sp.OG', 'POLI-OBG'],
+      ['DPJP', 'DPJP-07', 'dr. Pasca Alfajra, Sp.OG', 'POLI-OBG'],
+      ['DPJP', 'DPJP-08', 'Dokter Spesialis Saraf, Sp.N', 'POLI-SRF'],
+      ['DPJP', 'DPJP-09', 'Dokter Gigi Poliklinik, drg.', 'POLI-GIGI'],
+      ['DPJP', 'DPJP-10', 'Dokter PJ MCU / Vaksin', 'POLI-MCU,POLI-VAKSIN'],
+      ['DPJP', 'DPJP-11', 'Dokter Tim DOTS RSUD', 'POLI-DOTS'],
+      ['MOMENT_IDENTIFIKASI', 'MOM-01', 'Sebelum Pemeriksaan Pasien', 'Skrining perawat/bidan & pemeriksaan dokter'],
+      ['MOMENT_IDENTIFIKASI', 'MOM-02', 'Sebelum Melakukan Prosedur Diagnostik dan Terapi', 'USG, EKG, tindakan gigi, rawat luka, nebulizer, MCU'],
+      ['MOMENT_IDENTIFIKASI', 'MOM-03', 'Sebelum Pemberian Obat / Injeksi / Vaksinasi', 'Poli Vaksin, injeksi poli, pemberian OAT DOTS'],
+      ['MOMENT_IDENTIFIKASI', 'MOM-04', 'Sebelum Pengambilan Darah / Spesimen', 'Sputum TB DOTS, swab, pap smear'],
+      ['MOMENT_IDENTIFIKASI', 'MOM-05', 'Saat Pendaftaran / Verifikasi Admision & Penyerahan Dokumen', 'Loket/APM, penyerahan SEP/SPRI/Rujukan'],
+      ['MOMENT_IDENTIFIKASI', 'MOM-06', 'Sebelum Pemberian Cairan Intravena / Tindakan Khusus Poli', 'Tindakan infus/terapi parenteral poli'],
+      ['PROFESI_PETUGAS', 'PRF-01', 'Dokter', 'Medis'],
+      ['PROFESI_PETUGAS', 'PRF-02', 'Perawat', 'Keperawatan'],
+      ['PROFESI_PETUGAS', 'PRF-03', 'Bidan', 'Kebidanan'],
+      ['PROFESI_PETUGAS', 'PRF-04', 'Admision / Petugas Loket', 'Registrasi'],
+      ['PROFESI_PETUGAS', 'PRF-05', 'Perawat Gigi', 'Keperawatan Gigi'],
+      ['PROFESI_PETUGAS', 'PRF-06', 'Petugas TB DOTS', 'Program DOTS'],
+      ['PROFESI_PETUGAS', 'PRF-07', 'Apoteker / Asisten', 'Farmasi'],
+      ['JAMINAN', 'JAM-01', 'BPJS Kesehatan', 'JKN'],
+      ['JAMINAN', 'JAM-02', 'UHC / Karawang Sehat', 'Pemda'],
+      ['JAMINAN', 'JAM-03', 'Umum', 'Mandiri'],
+      ['JAMINAN', 'JAM-04', 'Jasa Raharja', 'KLL'],
+      ['JAMINAN', 'JAM-05', 'Asuransi Swasta', 'Swasta'],
+      ['JAMINAN', 'JAM-06', 'Perusahaan', 'Korporasi'],
+      ['JAMINAN', 'JAM-07', 'Kemenkes RI', 'Program'],
+      ['CARA_DAFTAR', 'DFR-01', 'Loket / APM Mandiri', 'Onsite'],
+      ['CARA_DAFTAR', 'DFR-02', 'Mobile JKN', 'Online BPJS'],
+      ['CARA_DAFTAR', 'DFR-03', 'WhatsApp / Pendaftaran Daring', 'Online RSUD'],
+      ['DISPOSISI', 'DSP-01', 'Pulang (Selesai Pelayanan)', 'Selesai'],
+      ['DISPOSISI', 'DSP-02', 'Kontrol Ulang Poliklinik', 'Kontrol'],
+      ['DISPOSISI', 'DSP-03', 'Rujuk Balik (PRB ke FKTP)', 'PRB'],
+      ['DISPOSISI', 'DSP-04', 'Rawat Inap (SPRI)', 'Ranap'],
+      ['DISPOSISI', 'DSP-05', 'Alih Rawat ke IGD', 'IGD'],
+      ['DISPOSISI', 'DSP-06', 'Dirujuk ke RS Lain', 'Rujuk'],
+      ['TARGET_MUTU', 'Target_WTRJ_Menit', '60', 'Menit'],
+      ['TARGET_MUTU', 'Target_WTRJ_Persen', '80', 'Persen'],
+      ['TARGET_MUTU', 'Target_JamBuka_Persen', '100', 'Persen'],
+      ['TARGET_MUTU', 'Target_Identifikasi_INM', '100', 'Persen'],
+      ['TARGET_MUTU', 'Target_RME_24J_Persen', '100', 'Persen'],
+      ['TARGET_MUTU', 'Target_Kepuasan_SPM', '90', 'Persen'],
+      ['TARGET_MUTU', 'SKP1_Identifikasi', '100', 'Persen'],
+      ['TARGET_MUTU', 'SKP2_Komunikasi', '95', 'Persen'],
+      ['TARGET_MUTU', 'SKP3_HighAlert', '100', 'Persen'],
+      ['TARGET_MUTU', 'SKP4_TepatProsedur', '100', 'Persen'],
+      ['TARGET_MUTU', 'SKP5_HandHygiene', '85', 'Persen'],
+      ['TARGET_MUTU', 'SKP6_Jatuh', '100', 'Persen'],
+      ['ICD10', 'I10', 'Hipertensi Esensial (Primer)', 'POLI-PD'],
+      ['ICD10', 'E11.9', 'Diabetes Melitus Tipe 2 Tanpa Komplikasi', 'POLI-PD'],
+      ['ICD10', 'K30', 'Dispepsia Fungsional', 'POLI-PD'],
+      ['ICD10', 'I25.9', 'Penyakit Jantung Iskemik Kronik', 'POLI-PD'],
+      ['ICD10', 'J06.9', 'Infeksi Saluran Pernapasan Akut (ISPA)', 'POLI-ANK'],
+      ['ICD10', 'A15.0', 'Tuberkulosis Paru Terkonfirmasi Bakteriologis', 'POLI-DOTS'],
+      ['ICD10', 'A16.2', 'Tuberkulosis Paru Tanpa Konfirmasi Bakteriologis', 'POLI-DOTS'],
+      ['ICD10', 'Z34.9', 'Pengawasan Kehamilan Normal (ANC)', 'POLI-OBG'],
+      ['ICD10', 'O80', 'Kontrol Nifas Persalinan Normal', 'POLI-OBG'],
+      ['ICD10', 'O82', 'Kontrol Pasca Operasi Sesar (SC)', 'POLI-OBG'],
+      ['ICD10', 'N92.0', 'Menstruasi Berlebih / Menoragia', 'POLI-OBG'],
+      ['ICD10', 'K02.9', 'Karies Gigi Tidak Spesifik', 'POLI-GIGI'],
+      ['ICD10', 'K04.0', 'Pulpitis Akut / Kronik', 'POLI-GIGI'],
+      ['ICD10', 'K05.1', 'Gingivitis Kronik', 'POLI-GIGI'],
+      ['ICD10', 'I69.3', 'Sekuele Infark Serebri (Pasca Stroke)', 'POLI-SRF'],
+      ['ICD10', 'G44.2', 'Tension-Type Headache', 'POLI-SRF'],
+      ['ICD10', 'M54.5', 'Low Back Pain (Nyeri Punggung Bawah)', 'POLI-SRF'],
+      ['ICD10', 'G40.9', 'Epilepsi Tidak Spesifik', 'POLI-SRF'],
+      ['ICD10', 'K40.9', 'Hernia Inguinalis Tanpa Obstruksi', 'POLI-BDH'],
+      ['ICD10', 'L02.9', 'Abses Kutis / Furunkel', 'POLI-BDH'],
+      ['ICD10', 'K64.9', 'Hemoroid Tidak Spesifik', 'POLI-BDH'],
+      ['ICD10', 'D17.9', 'Lipoma Tidak Spesifik', 'POLI-BDH'],
+      ['ICD10', 'J18.9', 'Bronkopneumonia Tidak Spesifik', 'POLI-ANK'],
+      ['ICD10', 'A09', 'Gastroenteritis / Diare Akut', 'POLI-ANK'],
+      ['ICD10', 'R50.9', 'Febris / Demam Tidak Spesifik', 'POLI-ANK'],
+      ['ICD10', 'J45.9', 'Asma Bronkial Tidak Spesifik', 'POLI-PD'],
+      ['ICD10', 'N39.0', 'Infeksi Saluran Kemih (ISK)', 'POLI-PD'],
+      ['ICD10', 'Z00.0', 'Pemeriksaan Kesehatan Umum (Medical Check Up)', 'POLI-MCU'],
+      ['ICD10', 'Z23', 'Kebutuhan Imunisasi / Vaksinasi', 'POLI-VAKSIN'],
+      ['ICD10', 'Z09.0', 'Kontrol Pasca Tindakan Bedah', 'POLI-BDH']
+    ];
+    shRef.getRange(2, 1, refRows.length, refRows[0].length).setValues(refRows);
+  }
+
+  // Seed USERS_PETUGAS (6 Role Resmi)
+  var shUsers = ss.getSheetByName(SHEET_NAMES.USERS);
+  if (shUsers.getLastRow() <= 1) {
+    var userRows = [
+      ['superadmin', '999999', 'Super Admin SIM-Rajal', 'Super Admin Sistem', 'SUPER_ADMIN', 'ALL', true],
+      ['ka_instalasi_rajal', '112233', 'Kepala Instalasi Rawat Jalan', 'Kepala Instalasi Rawat Jalan', 'KEPALA_INSTALASI', 'ALL', true],
+      ['koord_rajal', '123456', 'Koordinator & IPCLN Rawat Jalan', 'Koordinator Rajal / IPCLN', 'KOORDINATOR_RAJAL', 'ALL', true],
+      ['mod_mpp', '222222', 'MOD / MPP RSUD Rengasdengklok', 'MOD / Manajer Pelayanan Pasien', 'MOD_MPP', 'ALL', true],
+      ['manajemen', '333333', 'Manajemen RSUD Rengasdengklok', 'Manajemen / Direksi / Yanmed', 'MANAJEMEN', 'ALL', true],
+      ['poli_dalam', '000000', 'Perawat Poli Penyakit Dalam & DOTS', 'Perawat Poliklinik', 'PERAWAT_POLI', 'POLI-PD,POLI-DOTS', true],
+      ['poli_bedah', '000000', 'Perawat Poli Bedah Umum', 'Perawat Poliklinik', 'PERAWAT_POLI', 'POLI-BDH', true],
+      ['poli_anak', '000000', 'Perawat Poli Anak & Vaksin', 'Perawat Poliklinik', 'PERAWAT_POLI', 'POLI-ANK,POLI-VAKSIN', true],
+      ['poli_obgyn', '000000', 'Bidan / Perawat Poli Obgyn', 'Bidan / Perawat Poliklinik', 'PERAWAT_POLI', 'POLI-OBG', true],
+      ['poli_saraf_gigi', '000000', 'Perawat Poli Saraf, Gigi & MCU', 'Perawat Poliklinik', 'PERAWAT_POLI', 'POLI-SRF,POLI-GIGI,POLI-MCU', true]
+    ];
+    shUsers.getRange(2, 1, userRows.length, userRows[0].length).setValues(userRows);
+    shUsers.getRange(2, 2, userRows.length, 1).setNumberFormat('@');
+  }
+
+  // Seed ROLE_PERMISSIONS (Matriks Hak Akses Fitur Dinamis per 6 Role)
+  var shPerm = ss.getSheetByName(SHEET_NAMES.ROLE_PERMISSIONS);
+  if (shPerm.getLastRow() <= 1) {
+    var defaultPerms = getDefaultRolePermissionsRows_();
+    shPerm.getRange(2, 1, defaultPerms.length, defaultPerms[0].length).setValues(defaultPerms);
+  }
+
+  schemas.forEach(function(schema) {
+    var sh = ss.getSheetByName(schema.name);
+    if (sh) sh.autoResizeColumns(1, Math.min(schema.headers.length, 20));
+  });
+
+  return { success: true, message: 'Inisialisasi 9 sheet database SIM-RAWAT JALAN RSUD Rengasdengklok berhasil!' };
+}
+
+function getDefaultRolePermissionsRows_() {
+  // Urutan: Role, Label_Role,
+  //   menu_dashboard, menu_pelayanan, menu_riwayat, menu_survey_inm,
+  //   menu_kepatuhan_skp, menu_laporan, menu_master_data, menu_hak_akses,
+  //   act_kunjungan_crud, act_jambuka_crud, act_sensus_crud,
+  //   act_survey_crud, act_skp_crud, act_kendala_crud, act_export_laporan
+  return [
+    ['SUPER_ADMIN', 'Super Admin Sistem', true, true, true, true, true, true, true, true, true, true, true, true, true, true, true],
+    ['KEPALA_INSTALASI', 'Kepala Instalasi Rawat Jalan', true, true, true, true, true, true, true, false, true, true, true, true, true, true, true],
+    ['KOORDINATOR_RAJAL', 'Koordinator & IPCLN Rawat Jalan', true, true, true, true, true, true, true, false, true, true, true, true, true, true, true],
+    ['PERAWAT_POLI', 'Perawat / Bidan Poliklinik', true, true, true, false, true, true, false, false, true, true, true, false, false, false, true],
+    ['MOD_MPP', 'MOD / Manajer Pelayanan Pasien', true, true, true, false, true, true, false, false, false, false, false, false, false, true, true],
+    ['MANAJEMEN', 'Manajemen / Direksi / Yanmed', true, true, true, false, true, true, false, false, false, false, false, false, false, false, true]
+  ];
+}
+
+// ============================================================================
+// 3. HELPER UTILITAS TANGGAL, SERIALISASI, & KEAMANAN RBAC
+// ============================================================================
+
+function getSheet_(name) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    initDatabaseRajal();
+    sheet = ss.getSheetByName(name);
+  }
+  return sheet;
+}
+
+function getRowsAsObjects_(sheetName) {
+  var sheet = getSheet_(sheetName);
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  if (lastRow <= 1 || lastCol === 0) return [];
+  var values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+  var headers = values[0];
+  var out = [];
+  for (var i = 1; i < values.length; i++) {
+    var row = values[i];
+    if (row.join('').trim() === '') continue;
+    var obj = { _rowIndex: i + 1 };
+    for (var j = 0; j < headers.length; j++) {
+      obj[headers[j]] = normalizeCellValue_(row[j], headers[j]);
+    }
+    out.push(obj);
+  }
+  return out;
+}
+
+function normalizeCellValue_(val, header) {
+  if (val instanceof Date) {
+    var h = String(header || '').toLowerCase();
+    if (h.indexOf('timestamp') !== -1) return Utilities.formatDate(val, TZ, 'yyyy-MM-dd HH:mm:ss');
+    if (h.indexOf('jam_') === 0 || h === 'jam_observasi' || h === 'jam_buka_standar' || h === 'jam_tutup_standar') {
+      return Utilities.formatDate(val, TZ, 'HH:mm');
+    }
+    return Utilities.formatDate(val, TZ, 'yyyy-MM-dd');
+  }
+  if (val === null || val === undefined) return '';
+  return val;
+}
+
+function nowTimestampWIB_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
+function todayDateWIB_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
+
+function parseDateParts_(dateStr) {
+  var s = String(dateStr || todayDateWIB_()).substring(0, 10);
+  var parts = s.split('-');
+  var year = parseInt(parts[0], 10) || new Date().getFullYear();
+  var monthIdx = (parseInt(parts[1], 10) || 1) - 1;
+  if (monthIdx < 0 || monthIdx > 11) monthIdx = 0;
+  var bulan = BULAN_LIST[monthIdx];
+  var triwulan = monthIdx < 3 ? 'Q1' : (monthIdx < 6 ? 'Q2' : (monthIdx < 9 ? 'Q3' : 'Q4'));
+  return { tahun: year, bulan: bulan, bulanIdx: monthIdx + 1, triwulan: triwulan, tanggal: s };
+}
+
+function timeToMinutes_(hhmm) {
+  if (!hhmm) return null;
+  var m = String(hhmm).trim().match(/(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+}
+
+function calcSesiPelayanan_(jamDaftar) {
+  var m = timeToMinutes_(jamDaftar);
+  if (m === null) return 'Pagi (07:00-11:30)';
+  return m < (11 * 60 + 30) ? 'Pagi (07:00-11:30)' : 'Siang (11:30-14:30)';
+}
+
+function calcUsia_(tglLahir, refDateStr) {
+  if (!tglLahir) return { usia: 0, kategori: 'Dewasa (18-59 Thn)' };
+  var dob = new Date(String(tglLahir).substring(0, 10) + 'T00:00:00');
+  var ref = new Date(String(refDateStr || todayDateWIB_()).substring(0, 10) + 'T00:00:00');
+  if (isNaN(dob.getTime()) || isNaN(ref.getTime())) return { usia: 0, kategori: 'Dewasa (18-59 Thn)' };
+  var age = ref.getFullYear() - dob.getFullYear();
+  var m = ref.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && ref.getDate() < dob.getDate())) age--;
+  if (age < 0) age = 0;
+  var kat = 'Dewasa (18-59 Thn)';
+  if (age < 5) kat = 'Balita (<5 Thn)';
+  else if (age < 18) kat = 'Anak & Remaja (5-17 Thn)';
+  else if (age >= 60) kat = 'Lansia (>=60 Thn)';
+  return { usia: age, kategori: kat };
+}
+
+function generateNextId_(sheetName, prefix, year) {
+  var rows = getRowsAsObjects_(sheetName);
+  var maxNum = 0;
+  var keyPrefix = prefix + '-' + year + '-';
+  rows.forEach(function(r) {
+    var firstKey = Object.keys(r)[1];
+    var val = String(r[firstKey] || '');
+    if (val.indexOf(keyPrefix) === 0) {
+      var n = parseInt(val.replace(keyPrefix, ''), 10);
+      if (!isNaN(n) && n > maxNum) maxNum = n;
+    }
+  });
+  return keyPrefix + ('00000' + (maxNum + 1)).slice(-5);
+}
+
+function toBool_(v) {
+  return v === true || String(v).toUpperCase() === 'TRUE' || v === 1 || v === '1';
+}
+
+function getRolePermissionsMap_() {
+  var rows = getRowsAsObjects_(SHEET_NAMES.ROLE_PERMISSIONS);
+  var map = {};
+  rows.forEach(function(r) {
+    var role = String(r.Role).trim();
+    var obj = { role: role, label: String(r.Label_Role || role) };
+    PERM_COLUMNS.forEach(function(col) {
+      obj[col] = (r[col] === undefined || r[col] === '') ? (role === 'SUPER_ADMIN') : toBool_(r[col]);
+    });
+    map[role] = obj;
+  });
+  return map;
+}
+
+function getUserRecord_(username) {
+  var uname = String(username || '').trim().toLowerCase();
+  var users = getRowsAsObjects_(SHEET_NAMES.USERS);
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    if (String(u.Username).trim().toLowerCase() === uname && toBool_(u.Status_Aktif)) {
+      var role = String(u.Role).trim();
+      var permMap = getRolePermissionsMap_();
+      var perms = permMap[role] || {};
+      var aksesRaw = String(u.Kode_Poli_Akses || 'ALL').trim();
+      var poliAksesList = aksesRaw === 'ALL' ? ['ALL'] : aksesRaw.split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+      return {
+        username: String(u.Username).trim(),
+        nama: String(u.Nama_Lengkap || u.Username),
+        jabatan: String(u.Jabatan || role),
+        role: role,
+        poliAksesList: poliAksesList,
+        permissions: perms
+      };
+    }
+  }
+  return null;
+}
+
+function verifyPermission_(username, permKey, customMessage) {
+  var user = getUserRecord_(username);
+  if (!user) throw new Error('SESI TIDAK VALID: Pengguna tidak ditemukan atau tidak aktif.');
+  if (user.role === 'SUPER_ADMIN') return user;
+  if (permKey && !user.permissions[permKey]) {
+    throw new Error(customMessage || ('AKSES DITOLAK: Role ' + user.role + ' tidak memiliki izin "' + permKey + '".'));
+  }
+  return user;
+}
+
+function verifyPoliScope_(user, kodePoli) {
+  if (!kodePoli || user.poliAksesList.indexOf('ALL') !== -1) return true;
+  if (user.poliAksesList.indexOf(kodePoli) === -1) {
+    throw new Error('AKSES POLIKLINIK DITOLAK: Akun Anda tidak memiliki akses ke poliklinik ' + kodePoli + '.');
+  }
+  return true;
+}
+
+function getPoliNameMap_() {
+  var map = {};
+  getRowsAsObjects_(SHEET_NAMES.POLIKLINIK).forEach(function(p) { map[p.Kode_Poli] = p.Nama_Poli; });
+  return map;
+}
+
+// ============================================================================
+// 4. AUTENTIKASI, PASSWORD SELF-SERVICE/RESET, TV PUBLIK, & HAK AKSES CRUD
+// ============================================================================
+
+function loginUser(username, pin) {
+  var uname = String(username || '').trim().toLowerCase();
+  var pinStr = String(pin || '').trim();
+  if (!uname || !pinStr) throw new Error('Username dan Password/PIN wajib diisi.');
+  var users = getRowsAsObjects_(SHEET_NAMES.USERS);
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    if (String(u.Username).trim().toLowerCase() === uname) {
+      if (!toBool_(u.Status_Aktif)) throw new Error('Akun ini sedang dinonaktifkan oleh Super Admin.');
+      if (String(u.PIN).trim() !== pinStr) throw new Error('Password / PIN tidak sesuai.');
+      return getUserRecord_(uname);
+    }
+  }
+  throw new Error('Username tidak ditemukan pada database petugas.');
+}
+
+function changeOwnPassword(username, oldPin, newPin) {
+  var uname = String(username || '').trim().toLowerCase();
+  var oldP = String(oldPin || '').trim();
+  var newP = String(newPin || '').trim();
+  if (!uname || !oldP || newP.length < 4) {
+    throw new Error('Username, Password lama, dan Password baru (min. 4 karakter) wajib diisi.');
+  }
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getSheet_(SHEET_NAMES.USERS);
+    var users = getRowsAsObjects_(SHEET_NAMES.USERS);
+    for (var i = 0; i < users.length; i++) {
+      if (String(users[i].Username).trim().toLowerCase() === uname) {
+        if (String(users[i].PIN).trim() !== oldP) throw new Error('Password / PIN lama tidak sesuai.');
+        sheet.getRange(users[i]._rowIndex, 2).setNumberFormat('@').setValue(newP);
+        return { success: true, message: 'Password berhasil diperbarui. Silakan gunakan password baru Anda.' };
+      }
+    }
+    throw new Error('Username tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function adminResetPassword(adminUsername, targetUsername, newPin) {
+  verifyPermission_(adminUsername, 'menu_hak_akses', 'AKSES DITOLAK: Hanya Super Admin yang dapat mereset password.');
+  var target = String(targetUsername || '').trim().toLowerCase();
+  var newP = String(newPin || '').trim();
+  if (!target || newP.length < 4) throw new Error('Password baru minimal 4 karakter.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getSheet_(SHEET_NAMES.USERS);
+    var users = getRowsAsObjects_(SHEET_NAMES.USERS);
+    for (var i = 0; i < users.length; i++) {
+      if (String(users[i].Username).trim().toLowerCase() === target) {
+        sheet.getRange(users[i]._rowIndex, 2).setNumberFormat('@').setValue(newP);
+        return { success: true, message: 'Password untuk @' + target + ' berhasil direset.' };
+      }
+    }
+    throw new Error('Akun petugas tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Layar TV Informasi Poliklinik Publik (Zero-PII — Tanpa Identitas Pasien)
+ * Dapat dibuka dari halaman login maupun dalam aplikasi untuk Ruang Tunggu Rajal.
+ */
+function getPublicTvPoliSummary() {
+  var tgl = todayDateWIB_();
+  var poliList = getRowsAsObjects_(SHEET_NAMES.POLIKLINIK).filter(function(p) {
+    return toBool_(p.Is_Poli_Klinis) && toBool_(p.Status_Aktif);
+  });
+  var kunjungan = getRowsAsObjects_(SHEET_NAMES.KUNJUNGAN).filter(function(r) {
+    return String(r.Tanggal_Kunjungan).substring(0, 10) === tgl;
+  });
+  var jamBuka = getRowsAsObjects_(SHEET_NAMES.JAM_BUKA).filter(function(r) {
+    return String(r.Tanggal).substring(0, 10) === tgl;
+  });
+  var sensus = getRowsAsObjects_(SHEET_NAMES.SENSUS).filter(function(r) {
+    return String(r.Tanggal).substring(0, 10) === tgl;
+  });
+
+  var poliBuka = 0;
+  var poliTepat = 0;
+  var totalPasienHariIni = kunjungan.length;
+  var wtrjSesuaiAll = kunjungan.filter(function(k) { return k.Status_Waktu_Tunggu === '<= 60 Menit'; }).length;
+
+  var units = poliList.map(function(p) {
+    var kP = kunjungan.filter(function(k) { return k.Kode_Poli === p.Kode_Poli; });
+    var jb = jamBuka.filter(function(j) { return j.Kode_Poli === p.Kode_Poli; })[0] || null;
+    var sn = sensus.filter(function(s) { return s.Kode_Poli === p.Kode_Poli; })[0] || null;
+    if (jb && jb.Status_Ketepatan !== 'Tidak Praktik') {
+      poliBuka++;
+      if (jb.Status_Ketepatan === 'Tepat Waktu') poliTepat++;
+    }
+    var avgW = kP.length > 0
+      ? Math.round(kP.reduce(function(a, x) { return a + (Number(x.Durasi_Tunggu_Menit) || 0); }, 0) / kP.length)
+      : 0;
+    return {
+      kodePoli: String(p.Kode_Poli),
+      namaPoli: String(p.Nama_Poli),
+      lokasi: String(p.Lokasi_Lantai),
+      jamStandar: String(p.Jam_Buka_Standar),
+      jamAktual: jb ? String(jb.Jam_Aktual_Buka) : '-',
+      statusBuka: jb ? String(jb.Status_Ketepatan) : 'Menunggu Buka',
+      dpjp: jb ? String(jb.DPJP_Praktik) : 'Sesuai Jadwal Poli',
+      totalPasien: kP.length,
+      avgWtrj: avgW,
+      statusTutup: sn ? String(sn.Status_Operasional_Hari) : 'Sedang Melayani'
+    };
+  });
+
+  return {
+    tanggal: tgl,
+    updatedAt: Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy HH:mm:ss') + ' WIB',
+    summary: {
+      totalPoli: poliList.length,
+      poliBuka: poliBuka,
+      poliTepatWaktu: poliTepat,
+      totalPasien: totalPasienHariIni,
+      wtrjPersen: totalPasienHariIni > 0 ? Number(((wtrjSesuaiAll / totalPasienHariIni) * 100).toFixed(1)) : 100
+    },
+    units: units
+  };
+}
+
+function getInitialAppData(username) {
+  var user = verifyPermission_(username, null);
+  var poliklinik = getRowsAsObjects_(SHEET_NAMES.POLIKLINIK);
+  var refs = getRowsAsObjects_(SHEET_NAMES.REFERENSI);
+
+  var refByCat = function(cat) {
+    return refs.filter(function(r) { return r.Kategori === cat; }).map(function(r) {
+      return { kode: String(r.Kode), nilai: String(r.Nilai), subInfo: String(r.Sub_Info || '') };
+    });
+  };
+
+  var targetObj = {};
+  refByCat('TARGET_MUTU').forEach(function(t) { targetObj[t.kode] = Number(t.nilai) || 0; });
+
+  return {
+    user: user,
+    today: todayDateWIB_(),
+    bulanList: BULAN_LIST,
+    poliklinik: poliklinik.map(function(p) {
+      return {
+        kode: String(p.Kode_Poli),
+        nama: String(p.Nama_Poli),
+        lokasi: String(p.Lokasi_Lantai),
+        hari: String(p.Hari_Praktik),
+        jamBuka: String(p.Jam_Buka_Standar),
+        jamTutup: String(p.Jam_Tutup_Standar),
+        isKlinis: toBool_(p.Is_Poli_Klinis),
+        statusAktif: toBool_(p.Status_Aktif)
+      };
+    }),
+    dpjpList: refByCat('DPJP'),
+    momentList: refByCat('MOMENT_IDENTIFIKASI'),
+    profesiList: refByCat('PROFESI_PETUGAS'),
+    jaminanList: refByCat('JAMINAN'),
+    caraDaftarList: refByCat('CARA_DAFTAR'),
+    disposisiList: refByCat('DISPOSISI'),
+    icd10List: refByCat('ICD10'),
+    targetMutu: targetObj
+  };
+}
+
+// ============================================================================
+// 4B. MASTER DATA CRUD (POLIKLINIK & REFERENSI: DPJP, MOMENT, JAMINAN, ICD-10)
+// ============================================================================
+
+function saveMasterPoliklinik(username, payload) {
+  verifyPermission_(username, 'menu_master_data', 'AKSES DITOLAK: Anda tidak memiliki izin mengelola Master Data.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var kode = String(payload.kode || '').trim().toUpperCase();
+    var nama = String(payload.nama || '').trim();
+    if (!kode || !nama) throw new Error('Kode Poliklinik dan Nama Poliklinik wajib diisi.');
+    var sheet = getSheet_(SHEET_NAMES.POLIKLINIK);
+    var rows = getRowsAsObjects_(SHEET_NAMES.POLIKLINIK);
+    var existing = null;
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Kode_Poli).toUpperCase() === kode) { existing = rows[i]; break; }
+    }
+    var rowData = [
+      kode, nama, String(payload.lokasi || 'Lantai 1'), String(payload.hari || 'Senin - Jumat'),
+      String(payload.jamBuka || '07:30'), String(payload.jamTutup || '14:30'),
+      payload.isKlinis !== false, payload.statusAktif !== false
+    ];
+    if (existing) sheet.getRange(existing._rowIndex, 1, 1, 8).setValues([rowData]);
+    else sheet.appendRow(rowData);
+    return { success: true, message: 'Master Poliklinik ' + kode + ' berhasil disimpan.', appData: getInitialAppData(username) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteMasterPoliklinik(username, kodePoli) {
+  verifyPermission_(username, 'menu_master_data');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var rows = getRowsAsObjects_(SHEET_NAMES.POLIKLINIK);
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Kode_Poli) === String(kodePoli)) {
+        getSheet_(SHEET_NAMES.POLIKLINIK).deleteRow(rows[i]._rowIndex);
+        return { success: true, message: 'Poliklinik ' + kodePoli + ' dihapus.', appData: getInitialAppData(username) };
+      }
+    }
+    throw new Error('Poliklinik tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function saveMasterReferensi(username, payload) {
+  verifyPermission_(username, 'menu_master_data');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var kat = String(payload.kategori || '').trim().toUpperCase();
+    var kode = String(payload.kode || '').trim();
+    var nilai = String(payload.nilai || '').trim();
+    if (!kat || !kode || !nilai) throw new Error('Kategori, Kode, dan Nilai wajib diisi.');
+    var sheet = getSheet_(SHEET_NAMES.REFERENSI);
+    var rows = getRowsAsObjects_(SHEET_NAMES.REFERENSI);
+    var existing = null;
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Kategori).toUpperCase() === kat && String(rows[i].Kode) === kode) { existing = rows[i]; break; }
+    }
+    var rowData = [kat, kode, nilai, String(payload.subInfo || '').trim()];
+    if (existing) sheet.getRange(existing._rowIndex, 1, 1, 4).setValues([rowData]);
+    else sheet.appendRow(rowData);
+    return { success: true, message: 'Master ' + kat + ' (' + kode + ') berhasil disimpan.', appData: getInitialAppData(username) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteMasterReferensi(username, kategori, kode) {
+  verifyPermission_(username, 'menu_master_data');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var rows = getRowsAsObjects_(SHEET_NAMES.REFERENSI);
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Kategori).toUpperCase() === String(kategori).toUpperCase() && String(rows[i].Kode) === String(kode)) {
+        getSheet_(SHEET_NAMES.REFERENSI).deleteRow(rows[i]._rowIndex);
+        return { success: true, message: 'Referensi ' + kode + ' dihapus.', appData: getInitialAppData(username) };
+      }
+    }
+    throw new Error('Data referensi tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getRolePermissionsAndUsers(username) {
+  verifyPermission_(username, 'menu_hak_akses', 'AKSES DITOLAK: Pengaturan Hak Akses & Pengguna khusus Super Admin.');
+  var permMap = getRolePermissionsMap_();
+  var perms = Object.keys(permMap).map(function(k) { return permMap[k]; });
+  var users = getRowsAsObjects_(SHEET_NAMES.USERS).map(function(u) {
+    return {
+      username: String(u.Username),
+      pin: String(u.PIN),
+      nama: String(u.Nama_Lengkap),
+      jabatan: String(u.Jabatan),
+      role: String(u.Role),
+      kodePoliAkses: String(u.Kode_Poli_Akses),
+      statusAktif: toBool_(u.Status_Aktif)
+    };
+  });
+  return { permissions: perms, users: users };
+}
+
+function saveRolePermissionsMatrix(username, matrixList) {
+  verifyPermission_(username, 'menu_hak_akses', 'AKSES DITOLAK: Hanya Super Admin yang dapat mengubah Hak Akses Role.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getSheet_(SHEET_NAMES.ROLE_PERMISSIONS);
+    var totalCols = 2 + PERM_COLUMNS.length;
+    sheet.getRange(1, 1, 1, totalCols).setValues([['Role', 'Label_Role'].concat(PERM_COLUMNS)]);
+    var rows = matrixList.map(function(item) {
+      var isSuper = item.role === 'SUPER_ADMIN';
+      var arr = [item.role, item.label || item.role];
+      PERM_COLUMNS.forEach(function(col) { arr.push(isSuper ? true : !!item[col]); });
+      return arr;
+    });
+    if (sheet.getLastRow() > 1) {
+      sheet.getRange(2, 1, sheet.getLastRow() - 1, totalCols).clearContent();
+    }
+    if (rows.length > 0) {
+      sheet.getRange(2, 1, rows.length, totalCols).setValues(rows);
+    }
+    return { success: true, message: 'Matriks Hak Akses Role berhasil diperbarui ke Google Spreadsheet.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function saveUserPetugas(username, payload) {
+  verifyPermission_(username, 'menu_hak_akses', 'AKSES DITOLAK: Hanya Super Admin yang dapat mengelola akun pengguna.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var uname = String(payload.username || '').trim().toLowerCase();
+    if (!uname || !payload.pin || !payload.nama || !payload.role) {
+      throw new Error('Username, PIN, Nama Lengkap, dan Role wajib diisi.');
+    }
+    var sheet = getSheet_(SHEET_NAMES.USERS);
+    var users = getRowsAsObjects_(SHEET_NAMES.USERS);
+    var existing = null;
+    for (var i = 0; i < users.length; i++) {
+      if (String(users[i].Username).trim().toLowerCase() === uname) { existing = users[i]; break; }
+    }
+    var rowData = [
+      uname, String(payload.pin).trim(), String(payload.nama).trim(),
+      String(payload.jabatan || payload.role).trim(), String(payload.role).trim(),
+      String(payload.kodePoliAkses || 'ALL').trim(), payload.statusAktif !== false
+    ];
+    if (existing) {
+      sheet.getRange(existing._rowIndex, 1, 1, 7).setValues([rowData]);
+      sheet.getRange(existing._rowIndex, 2).setNumberFormat('@');
+      return { success: true, message: 'Data pengguna "' + uname + '" berhasil diperbarui.' };
+    } else {
+      var nextRow = sheet.getLastRow() + 1;
+      sheet.getRange(nextRow, 1, 1, 7).setValues([rowData]);
+      sheet.getRange(nextRow, 2).setNumberFormat('@');
+      return { success: true, message: 'Pengguna baru "' + uname + '" berhasil ditambahkan.' };
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteUserPetugas(username, targetUsername) {
+  verifyPermission_(username, 'menu_hak_akses');
+  var target = String(targetUsername || '').trim().toLowerCase();
+  if (target === 'superadmin') throw new Error('Akun Super Admin utama tidak dapat dihapus.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var users = getRowsAsObjects_(SHEET_NAMES.USERS);
+    for (var i = 0; i < users.length; i++) {
+      if (String(users[i].Username).trim().toLowerCase() === target) {
+        getSheet_(SHEET_NAMES.USERS).deleteRow(users[i]._rowIndex);
+        return { success: true, message: 'Akun "' + target + '" berhasil dihapus.' };
+      }
+    }
+    throw new Error('Akun tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// 5. LIVE POLIKLINIK BOARD, KUNJUNGAN RAJAL CRUD, & JAM BUKA POLI CRUD
+// ============================================================================
+
+function getLivePoliDashboard(username, tanggal) {
+  var user = verifyPermission_(username, 'menu_pelayanan');
+  var tgl = String(tanggal || todayDateWIB_()).substring(0, 10);
+  var poliList = getRowsAsObjects_(SHEET_NAMES.POLIKLINIK).filter(function(p) {
+    if (!toBool_(p.Is_Poli_Klinis) || !toBool_(p.Status_Aktif)) return false;
+    return user.poliAksesList.indexOf('ALL') !== -1 || user.poliAksesList.indexOf(p.Kode_Poli) !== -1;
+  });
+
+  var kunjungan = getRowsAsObjects_(SHEET_NAMES.KUNJUNGAN).filter(function(r) { return String(r.Tanggal_Kunjungan).substring(0, 10) === tgl; });
+  var jamBuka = getRowsAsObjects_(SHEET_NAMES.JAM_BUKA).filter(function(r) { return String(r.Tanggal).substring(0, 10) === tgl; });
+  var sensus = getRowsAsObjects_(SHEET_NAMES.SENSUS).filter(function(r) { return String(r.Tanggal).substring(0, 10) === tgl; });
+
+  var cards = poliList.map(function(p) {
+    var kPoli = kunjungan.filter(function(k) { return k.Kode_Poli === p.Kode_Poli; });
+    var jb = jamBuka.filter(function(j) { return j.Kode_Poli === p.Kode_Poli; })[0] || null;
+    var sn = sensus.filter(function(s) { return s.Kode_Poli === p.Kode_Poli; })[0] || null;
+    var total = kPoli.length;
+    var baru = kPoli.filter(function(k) { return String(k.Jenis_Kunjungan).indexOf('Baru') !== -1; }).length;
+    var sesuai = kPoli.filter(function(k) { return k.Status_Waktu_Tunggu === '<= 60 Menit'; }).length;
+    var sumDurasi = kPoli.reduce(function(acc, k) { return acc + (Number(k.Durasi_Tunggu_Menit) || 0); }, 0);
+
+    return {
+      kodePoli: String(p.Kode_Poli),
+      namaPoli: String(p.Nama_Poli),
+      jamStandar: String(p.Jam_Buka_Standar),
+      jamBukaStatus: jb ? String(jb.Status_Ketepatan) : 'Belum Input',
+      jamAktual: jb ? String(jb.Jam_Aktual_Buka) : '-',
+      dpjpHariIni: jb ? String(jb.DPJP_Praktik) : '-',
+      totalPasien: total,
+      pasienBaru: baru,
+      pasienLama: total - baru,
+      avgWtrj: total > 0 ? Math.round(sumDurasi / total) : 0,
+      wtrjPersen: total > 0 ? Number(((sesuai / total) * 100).toFixed(1)) : null,
+      statusTutup: sn ? String(sn.Status_Operasional_Hari) : 'Belum Tutup Poli'
+    };
+  });
+
+  return { tanggal: tgl, cards: cards };
+}
+
+function getKunjunganHarian(username, filters) {
+  var user = verifyPermission_(username, 'menu_pelayanan');
+  var f = filters || {};
+  var tgl = String(f.tanggal || todayDateWIB_()).substring(0, 10);
+  var kodePoli = String(f.kodePoli || 'ALL');
+  var q = String(f.search || '').trim().toLowerCase();
+
+  var rows = getRowsAsObjects_(SHEET_NAMES.KUNJUNGAN).filter(function(r) {
+    if (String(r.Tanggal_Kunjungan).substring(0, 10) !== tgl) return false;
+    if (user.poliAksesList.indexOf('ALL') === -1 && user.poliAksesList.indexOf(r.Kode_Poli) === -1) return false;
+    if (kodePoli !== 'ALL' && r.Kode_Poli !== kodePoli) return false;
+    if (q) {
+      var hay = (String(r.No_RM) + ' ' + String(r.Nama_Pasien) + ' ' + String(r.DPJP) + ' ' + String(r.Diagnosis) + ' ' + String(r.Nama_Poli)).toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    return true;
+  });
+  rows.sort(function(a, b) { return String(b.Timestamp_Input).localeCompare(String(a.Timestamp_Input)); });
+  return rows;
+}
+
+function buildKunjunganRow_(id, user, payload, poliMap) {
+  var dp = parseDateParts_(payload.tanggalKunjungan);
+  var usiaInfo = calcUsia_(payload.tanggalLahir, dp.tanggal);
+  var mDaftar = timeToMinutes_(payload.jamDaftar);
+  var mDokter = timeToMinutes_(payload.jamDilayaniDokter);
+  var durasi = (mDaftar !== null && mDokter !== null) ? Math.max(0, mDokter - mDaftar) : 0;
+  var statusWtrj = durasi <= 60 ? '<= 60 Menit' : '> 60 Menit';
+  return [
+    id, nowTimestampWIB_(), dp.tanggal, dp.bulan, dp.triwulan, dp.tahun,
+    calcSesiPelayanan_(payload.jamDaftar), user.nama, String(payload.kodePoli || ''),
+    poliMap[payload.kodePoli] || payload.namaPoli || payload.kodePoli,
+    String(payload.dpjp || ''), String(payload.caraDaftar || 'Loket / APM Mandiri'),
+    String(payload.jenisKunjungan || 'Pasien Lama / Kontrol'), String(payload.noRM || '').trim(),
+    String(payload.namaPasien || '').trim(), String(payload.nik || '').trim(),
+    String(payload.jenisKelamin || 'Laki-laki'), String(payload.tanggalLahir || '').substring(0, 10),
+    usiaInfo.usia, usiaInfo.kategori, String(payload.jenisJaminan || 'BPJS Kesehatan'),
+    String(payload.jamDaftar || ''), String(payload.jamSkriningPerawat || ''),
+    String(payload.jamDilayaniDokter || ''), String(payload.jamSelesaiPoli || ''),
+    durasi, statusWtrj, statusWtrj === '> 60 Menit' ? String(payload.penyebabTungguLama || 'Antrean Poliklinik Padat') : '-',
+    String(payload.kodeICD10 || '').trim(), String(payload.diagnosis || '').trim(),
+    String(payload.penunjangDirujuk || 'Tidak Ada'), String(payload.kelengkapanRME || 'Lengkap 1x24 Jam'),
+    String(payload.skriningRisikoJatuh || 'Tidak Berisiko'), String(payload.disposisiAkhir || 'Pulang (Selesai Pelayanan)'),
+    String(payload.catatanKlinis || '').trim()
+  ];
+}
+
+function simpanKunjunganRajal(username, payload) {
+  var user = verifyPermission_(username, 'act_kunjungan_crud', 'AKSES DITOLAK: Akun Anda bersifat Read-Only untuk data kunjungan.');
+  verifyPoliScope_(user, payload.kodePoli);
+  if (!payload.kodePoli || !payload.noRM || !payload.namaPasien || !payload.jamDaftar || !payload.jamDilayaniDokter) {
+    throw new Error('Poliklinik, No. RM, Nama Pasien, Jam Daftar, dan Jam Dilayani Dokter wajib diisi.');
+  }
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var dp = parseDateParts_(payload.tanggalKunjungan);
+    var id = generateNextId_(SHEET_NAMES.KUNJUNGAN, 'RJL', dp.tahun);
+    var row = buildKunjunganRow_(id, user, payload, getPoliNameMap_());
+    var sheet = getSheet_(SHEET_NAMES.KUNJUNGAN);
+    var nextRow = sheet.getLastRow() + 1;
+    sheet.getRange(nextRow, 1, 1, row.length).setValues([row]);
+    sheet.getRange(nextRow, 14).setNumberFormat('@');
+    sheet.getRange(nextRow, 16).setNumberFormat('@');
+    return { success: true, id: id, message: 'Kunjungan ' + id + ' berhasil disimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateKunjunganRajal(username, payload) {
+  var user = verifyPermission_(username, 'act_kunjungan_crud');
+  verifyPoliScope_(user, payload.kodePoli);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var rows = getRowsAsObjects_(SHEET_NAMES.KUNJUNGAN);
+    var target = null;
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].ID_Kunjungan === payload.idKunjungan) { target = rows[i]; break; }
+    }
+    if (!target) throw new Error('Data kunjungan tidak ditemukan.');
+    verifyPoliScope_(user, target.Kode_Poli);
+    var row = buildKunjunganRow_(payload.idKunjungan, user, payload, getPoliNameMap_());
+    var sheet = getSheet_(SHEET_NAMES.KUNJUNGAN);
+    sheet.getRange(target._rowIndex, 1, 1, row.length).setValues([row]);
+    sheet.getRange(target._rowIndex, 14).setNumberFormat('@');
+    sheet.getRange(target._rowIndex, 16).setNumberFormat('@');
+    return { success: true, message: 'Kunjungan ' + payload.idKunjungan + ' berhasil diperbarui.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteKunjunganRajal(username, idKunjungan) {
+  var user = verifyPermission_(username, 'act_kunjungan_crud');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var rows = getRowsAsObjects_(SHEET_NAMES.KUNJUNGAN);
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].ID_Kunjungan === idKunjungan) {
+        verifyPoliScope_(user, rows[i].Kode_Poli);
+        getSheet_(SHEET_NAMES.KUNJUNGAN).deleteRow(rows[i]._rowIndex);
+        return { success: true, message: 'Kunjungan ' + idKunjungan + ' berhasil dihapus.' };
+      }
+    }
+    throw new Error('Data kunjungan tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getJamBukaPoli(username, tahun, bulan, kodePoli) {
+  var user = verifyPermission_(username, 'menu_pelayanan');
+  var yr = parseInt(tahun, 10) || new Date().getFullYear();
+  var bln = String(bulan || 'ALL');
+  var poli = String(kodePoli || 'ALL');
+  var rows = getRowsAsObjects_(SHEET_NAMES.JAM_BUKA).filter(function(r) {
+    if (Number(r.Tahun) !== yr) return false;
+    if (bln !== 'ALL' && r.Periode_Bulan !== bln) return false;
+    if (user.poliAksesList.indexOf('ALL') === -1 && user.poliAksesList.indexOf(r.Kode_Poli) === -1) return false;
+    if (poli !== 'ALL' && r.Kode_Poli !== poli) return false;
+    return true;
+  });
+  rows.sort(function(a, b) { return String(b.Tanggal).localeCompare(String(a.Tanggal)); });
+  return rows;
+}
+
+function simpanJamBukaPoli(username, payload) {
+  var user = verifyPermission_(username, 'act_jambuka_crud');
+  verifyPoliScope_(user, payload.kodePoli);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var dp = parseDateParts_(payload.tanggal);
+    var poliMap = getPoliNameMap_();
+    var statusJadwal = String(payload.statusJadwal || 'Praktik Sesuai Jadwal');
+    var jamJadwal = String(payload.jamJadwalBuka || '07:30');
+    var jamAktual = String(payload.jamAktualBuka || jamJadwal);
+    var selisih = 0;
+    var statusKetepatan = 'Tepat Waktu';
+    if (statusJadwal === 'Poli Tutup / Dokter Berhalangan') {
+      jamAktual = '-'; statusKetepatan = 'Tidak Praktik';
+    } else {
+      var mJ = timeToMinutes_(jamJadwal);
+      var mA = timeToMinutes_(jamAktual);
+      selisih = (mJ !== null && mA !== null) ? (mA - mJ) : 0;
+      statusKetepatan = selisih <= 0 ? 'Tepat Waktu' : 'Terlambat';
+    }
+    var sheet = getSheet_(SHEET_NAMES.JAM_BUKA);
+    var rows = getRowsAsObjects_(SHEET_NAMES.JAM_BUKA);
+    var existing = null;
+    for (var i = 0; i < rows.length; i++) {
+      if ((payload.idJamBuka && rows[i].ID_JamBuka === payload.idJamBuka) ||
+          (String(rows[i].Tanggal).substring(0, 10) === dp.tanggal && rows[i].Kode_Poli === payload.kodePoli)) {
+        existing = rows[i]; break;
+      }
+    }
+    var id = existing ? existing.ID_JamBuka : generateNextId_(SHEET_NAMES.JAM_BUKA, 'JBP', dp.tahun);
+    var rowData = [
+      id, dp.tanggal, dp.bulan, dp.triwulan, dp.tahun, payload.kodePoli,
+      poliMap[payload.kodePoli] || payload.kodePoli, payload.dpjpPraktik, statusJadwal,
+      jamJadwal, jamAktual, selisih, statusKetepatan,
+      statusKetepatan === 'Terlambat' ? String(payload.alasanKeterlambatan || 'Visite Rawat Inap / OK') : (statusKetepatan === 'Tidak Praktik' ? String(payload.alasanKeterlambatan || 'Cuti / Dinas Luar') : '-'),
+      user.nama, nowTimestampWIB_()
+    ];
+    if (existing) sheet.getRange(existing._rowIndex, 1, 1, rowData.length).setValues([rowData]);
+    else sheet.appendRow(rowData);
+    return { success: true, id: id, message: 'Jam Buka Poli ' + payload.kodePoli + ' (' + dp.tanggal + ') berhasil disimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteJamBukaPoli(username, idJamBuka) {
+  var user = verifyPermission_(username, 'act_jambuka_crud');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var rows = getRowsAsObjects_(SHEET_NAMES.JAM_BUKA);
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].ID_JamBuka === idJamBuka) {
+        verifyPoliScope_(user, rows[i].Kode_Poli);
+        getSheet_(SHEET_NAMES.JAM_BUKA).deleteRow(rows[i]._rowIndex);
+        return { success: true, message: 'Log Jam Buka ' + idJamBuka + ' dihapus.' };
+      }
+    }
+    throw new Error('Log Jam Buka tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// 6. MODUL SURVEY INM KEPATUHAN IDENTIFIKASI PASIEN RAWAT JALAN
+//    (Tanpa Pemisahan First/Second Abstractor — 1 Target Sampel Tunggal)
+// ============================================================================
+
+function hitungTargetSampelIdentifikasi(params) {
+  var p = params || {};
+  verifyPermission_(p.username, 'menu_survey_inm', 'AKSES DITOLAK: Menu Survey Kepatuhan Identifikasi Pasien hanya untuk role berwenang.');
+  var tahun = parseInt(p.tahun, 10) || new Date().getFullYear();
+  var bulan = String(p.bulan || BULAN_LIST[new Date().getMonth()]);
+  var metode = String(p.metode || 'PMKP_INM');
+  var marginError = Number(p.marginError) || 0.05;
+  var manualN = Number(p.manualPopulasiN) || 0;
+
+  var kunjunganRows = getRowsAsObjects_(SHEET_NAMES.KUNJUNGAN).filter(function(r) {
+    return Number(r.Tahun) === tahun && r.Periode_Bulan === bulan;
+  });
+  var isAutoPopulasi = manualN <= 0;
+  var populasiN = isAutoPopulasi ? kunjunganRows.length : manualN;
+
+  var targetSampelN = 0;
+  if (metode === 'SLOVIN') {
+    targetSampelN = populasiN > 0 ? Math.ceil(populasiN / (1 + populasiN * marginError * marginError)) : 0;
+  } else {
+    if (populasiN < 64) targetSampelN = populasiN;
+    else if (populasiN <= 319) targetSampelN = 64;
+    else if (populasiN <= 639) targetSampelN = Math.ceil(populasiN * 0.20);
+    else targetSampelN = 128;
+  }
+
+  var aktualObservasi = getRowsAsObjects_(SHEET_NAMES.SURVEY).filter(function(r) {
+    return Number(r.Tahun) === tahun && r.Periode_Bulan === bulan;
+  }).length;
+  var persenTerpenuhi = targetSampelN > 0 ? Number(((aktualObservasi / targetSampelN) * 100).toFixed(2)) : (aktualObservasi > 0 ? 100 : 0);
+
+  return {
+    populasiN: populasiN, isAutoPopulasi: isAutoPopulasi, targetSampelN: targetSampelN,
+    aktualObservasi: aktualObservasi, persenTerpenuhi: persenTerpenuhi, metode: metode, marginError: marginError
+  };
+}
+
+function evaluateIdentifikasi_(item) {
+  var tNama = item.tanyaNama === 'Ya';
+  var tLahir = item.tanyaTglLahir === 'Ya';
+  var mVerbal = item.metodeVerbal === 'Ya';
+  var mVisual = item.metodeVisual === 'Ya';
+  var catatanVV = (mVerbal && mVisual) ? 'Verbal dan Visual' : (mVerbal ? 'Verbal Saja' : (mVisual ? 'Visual Saja' : 'Tidak Dilakukan'));
+  return { catatanVV: catatanVV, status: (tNama && tLahir && mVerbal && mVisual) ? 'Patuh' : 'Tidak Patuh' };
+}
+
+function simpanObservasiIdentifikasiBatch(username, payload) {
+  var user = verifyPermission_(username, 'act_survey_crud', 'AKSES DITOLAK: Anda tidak memiliki izin input Survey Identifikasi Pasien.');
+  var momenList = payload.momenList || [];
+  if (momenList.length === 0) throw new Error('Minimal harus ada 1 momen observasi.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var dp = parseDateParts_(payload.tanggalObservasi);
+    var jamObs = String(payload.jamObservasi || Utilities.formatDate(new Date(), TZ, 'HH:mm'));
+    var poliMap = getPoliNameMap_();
+    var sheet = getSheet_(SHEET_NAMES.SURVEY);
+    var existingRows = getRowsAsObjects_(SHEET_NAMES.SURVEY);
+    var maxNum = 0;
+    var keyPrefix = 'IDN-' + dp.tahun + '-';
+    existingRows.forEach(function(r) {
+      var val = String(r.ID_Observasi || '');
+      if (val.indexOf(keyPrefix) === 0) {
+        var n = parseInt(val.replace(keyPrefix, ''), 10);
+        if (!isNaN(n) && n > maxNum) maxNum = n;
+      }
+    });
+    var rowsToInsert = momenList.map(function(m, idx) {
+      var idObs = keyPrefix + ('00000' + (maxNum + idx + 1)).slice(-5);
+      var evalRes = evaluateIdentifikasi_(m);
+      var kodePoli = String(m.kodePoli || 'LOKET-RAJAL');
+      return [
+        idObs, nowTimestampWIB_(), dp.tanggal, jamObs, dp.bulan, dp.triwulan, dp.tahun,
+        user.nama, user.role, String(payload.noRM || '-').trim(), String(payload.namaPasien || '-').trim(),
+        String(payload.tglLahirPasien || '-').substring(0, 10), kodePoli, poliMap[kodePoli] || kodePoli,
+        String(m.profesiPetugas || 'Perawat'), String(m.namaPetugas || '-').trim(),
+        String(m.momentIdentifikasi || 'Sebelum Pemeriksaan Pasien'),
+        m.tanyaNama === 'Ya' ? 'Ya' : 'Tidak', m.tanyaTglLahir === 'Ya' ? 'Ya' : 'Tidak',
+        m.metodeVerbal === 'Ya' ? 'Ya' : 'Tidak', m.metodeVisual === 'Ya' ? 'Ya' : 'Tidak',
+        evalRes.catatanVV, evalRes.status, String(m.keteranganTambahan || '').trim()
+      ];
+    });
+    var startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, rowsToInsert.length, rowsToInsert[0].length).setValues(rowsToInsert);
+    sheet.getRange(startRow, 10, rowsToInsert.length, 1).setNumberFormat('@');
+    return { success: true, count: rowsToInsert.length, message: rowsToInsert.length + ' observasi identifikasi pasien berhasil disimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteObservasiIdentifikasi(username, idObservasi) {
+  verifyPermission_(username, 'act_survey_crud');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var rows = getRowsAsObjects_(SHEET_NAMES.SURVEY);
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].ID_Observasi === idObservasi) {
+        getSheet_(SHEET_NAMES.SURVEY).deleteRow(rows[i]._rowIndex);
+        return { success: true, message: 'Observasi ' + idObservasi + ' berhasil dihapus.' };
+      }
+    }
+    throw new Error('Data observasi tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getRekapSurveyIdentifikasi(username, filters) {
+  verifyPermission_(username, 'menu_survey_inm', 'AKSES DITOLAK: Menu Survey Identifikasi Pasien terkunci untuk role Anda.');
+  var f = filters || {};
+  var tipe = String(f.tipePeriode || 'BULANAN');
+  var tahun = parseInt(f.tahun, 10) || new Date().getFullYear();
+  var bulan = String(f.bulan || BULAN_LIST[new Date().getMonth()]);
+  var triwulan = String(f.triwulan || 'Q1');
+  var kodePoli = String(f.kodePoli || 'ALL');
+
+  var rows = getRowsAsObjects_(SHEET_NAMES.SURVEY).filter(function(r) {
+    if (Number(r.Tahun) !== tahun) return false;
+    if (tipe === 'BULANAN' && r.Periode_Bulan !== bulan) return false;
+    if (tipe === 'TRIWULAN' && r.Periode_Triwulan !== triwulan) return false;
+    if (kodePoli !== 'ALL' && r.Kode_Poli !== kodePoli) return false;
+    return true;
+  });
+  rows.sort(function(a, b) {
+    return (String(b.Tanggal_Observasi) + ' ' + String(b.Jam_Observasi)).localeCompare(String(a.Tanggal_Observasi) + ' ' + String(a.Jam_Observasi));
+  });
+
+  var denom = rows.length;
+  var num = rows.filter(function(r) { return r.Status_Kepatuhan === 'Patuh'; }).length;
+  var capaian = denom > 0 ? Number(((num / denom) * 100).toFixed(2)) : 0;
+  var status = denom === 0 ? 'TDD' : (capaian >= 100 ? 'TERCAPAI' : 'EVALUASI');
+
+  var groupStats = function(keyField) {
+    var map = {};
+    rows.forEach(function(r) {
+      var k = String(r[keyField] || 'Lainnya');
+      if (!map[k]) map[k] = { nama: k, patuh: 0, tidakPatuh: 0, total: 0 };
+      map[k].total++;
+      if (r.Status_Kepatuhan === 'Patuh') map[k].patuh++; else map[k].tidakPatuh++;
+    });
+    return Object.keys(map).map(function(k) {
+      var o = map[k];
+      o.persen = o.total > 0 ? Number(((o.patuh / o.total) * 100).toFixed(2)) : 0;
+      return o;
+    }).sort(function(a, b) { return b.total - a.total; });
+  };
+
+  return {
+    dataLaporan: { numerator: num, denominator: denom, capaianPersen: capaian, targetPersen: 100, status: status },
+    sampleInfo: hitungTargetSampelIdentifikasi({
+      username: username, tahun: tahun, bulan: bulan,
+      manualPopulasiN: f.manualPopulasiN || 0, metode: f.metode || 'PMKP_INM', marginError: f.marginError || 0.05
+    }),
+    observasi: rows,
+    perUnit: groupStats('Unit_Ruangan'),
+    perMoment: groupStats('Moment_Identifikasi'),
+    perProfesi: groupStats('Profesi_Petugas'),
+    komponenGagal: {
+      tidakTanyaNama: rows.filter(function(r) { return r.Tanya_Nama !== 'Ya'; }).length,
+      tidakTanyaTglLahir: rows.filter(function(r) { return r.Tanya_TglLahir !== 'Ya'; }).length,
+      tidakVerbal: rows.filter(function(r) { return r.Metode_Verbal !== 'Ya'; }).length,
+      tidakVisual: rows.filter(function(r) { return r.Metode_Visual !== 'Ya'; }).length
+    }
+  };
+}
+
+// ============================================================================
+// 7. RIWAYAT PASIEN, SENSUS HARIAN POLI, MATRIKS KEPATUHAN, & 6 SKP / KENDALA
+// ============================================================================
+
+function searchPatientVisitHistory(username, params) {
+  var user = verifyPermission_(username, 'menu_riwayat');
+  var p = params || {};
+  var q = String(p.query || '').trim().toLowerCase();
+  var kodePoli = String(p.kodePoli || 'ALL');
+  var jaminan = String(p.jaminan || 'ALL');
+  var startDate = String(p.startDate || '').substring(0, 10);
+  var endDate = String(p.endDate || '').substring(0, 10);
+
+  var rows = getRowsAsObjects_(SHEET_NAMES.KUNJUNGAN).filter(function(r) {
+    if (user.poliAksesList.indexOf('ALL') === -1 && user.poliAksesList.indexOf(r.Kode_Poli) === -1) return false;
+    if (kodePoli !== 'ALL' && r.Kode_Poli !== kodePoli) return false;
+    if (jaminan !== 'ALL' && r.Jenis_Jaminan !== jaminan) return false;
+    var tgl = String(r.Tanggal_Kunjungan).substring(0, 10);
+    if (startDate && tgl < startDate) return false;
+    if (endDate && tgl > endDate) return false;
+    if (q) {
+      var hay = (String(r.No_RM) + ' ' + String(r.Nama_Pasien) + ' ' + String(r.NIK) + ' ' + String(r.Diagnosis)).toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    return true;
+  });
+  rows.sort(function(a, b) { return (String(b.Tanggal_Kunjungan) + ' ' + String(b.Jam_Daftar)).localeCompare(String(a.Tanggal_Kunjungan) + ' ' + String(a.Jam_Daftar)); });
+
+  var rmSet = {};
+  rows.forEach(function(r) { rmSet[String(r.No_RM)] = true; });
+  var patientSummary = null;
+  if (Object.keys(rmSet).length === 1 && rows.length > 0) {
+    var first = rows[0], poliSet = {}, sumW = 0;
+    rows.forEach(function(r) { poliSet[r.Nama_Poli] = true; sumW += Number(r.Durasi_Tunggu_Menit) || 0; });
+    patientSummary = {
+      noRM: first.No_RM, namaPasien: first.Nama_Pasien, nik: first.NIK, jenisKelamin: first.Jenis_Kelamin,
+      tanggalLahir: first.Tanggal_Lahir, usia: first.Usia_Thn, jaminan: first.Jenis_Jaminan,
+      totalKunjungan: rows.length, poliDikunjungi: Object.keys(poliSet), rataWaktuTunggu: Math.round(sumW / rows.length)
+    };
+  }
+  return { total: rows.length, patientSummary: patientSummary, visits: rows.slice(0, 300) };
+}
+
+function getAutoSensusPoliPreview(username, tanggal, kodePoli) {
+  var user = verifyPermission_(username, 'menu_kepatuhan_skp');
+  verifyPoliScope_(user, kodePoli);
+  var tgl = String(tanggal || todayDateWIB_()).substring(0, 10);
+  var kList = getRowsAsObjects_(SHEET_NAMES.KUNJUNGAN).filter(function(r) {
+    return String(r.Tanggal_Kunjungan).substring(0, 10) === tgl && r.Kode_Poli === kodePoli;
+  });
+  var baru = kList.filter(function(k) { return String(k.Jenis_Kunjungan).indexOf('Baru') !== -1; }).length;
+  var sesuai = kList.filter(function(k) { return k.Status_Waktu_Tunggu === '<= 60 Menit'; }).length;
+  return {
+    tanggal: tgl, kodePoli: kodePoli, totalPasien: kList.length, pasienBaru: baru, pasienLama: kList.length - baru,
+    sesuai60: sesuai, melebihi60: kList.length - sesuai, suggestedStatus: kList.length > 0 ? 'Buka - Ada Pasien' : 'Buka - Nihil Pasien'
+  };
+}
+
+function simpanSensusHarianPoli(username, payload) {
+  var user = verifyPermission_(username, 'act_sensus_crud');
+  verifyPoliScope_(user, payload.kodePoli);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var dp = parseDateParts_(payload.tanggal);
+    var poliMap = getPoliNameMap_();
+    var sheet = getSheet_(SHEET_NAMES.SENSUS);
+    var rows = getRowsAsObjects_(SHEET_NAMES.SENSUS);
+    var existing = null;
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Tanggal).substring(0, 10) === dp.tanggal && rows[i].Kode_Poli === payload.kodePoli) { existing = rows[i]; break; }
+    }
+    var id = existing ? existing.ID_Sensus : generateNextId_(SHEET_NAMES.SENSUS, 'SNS', dp.tahun);
+    var rowData = [
+      id, dp.tanggal, dp.bulan, dp.triwulan, dp.tahun, payload.kodePoli,
+      poliMap[payload.kodePoli] || payload.kodePoli, user.nama,
+      Number(payload.totalPasien) || 0, Number(payload.pasienBaru) || 0, Number(payload.pasienLama) || 0,
+      Number(payload.sesuai60) || 0, Number(payload.melebihi60) || 0,
+      String(payload.statusOperasional || 'Buka - Ada Pasien'), String(payload.catatanOperan || '').trim(), nowTimestampWIB_()
+    ];
+    if (existing) sheet.getRange(existing._rowIndex, 1, 1, rowData.length).setValues([rowData]);
+    else sheet.appendRow(rowData);
+    return { success: true, id: id, message: 'Tutup Poli Harian ' + payload.kodePoli + ' (' + dp.tanggal + ') berhasil dikonfirmasi.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getMatriksKepatuhanPoli(username, tahun, bulan, poliFilter) {
+  var user = verifyPermission_(username, 'menu_kepatuhan_skp');
+  var yr = parseInt(tahun, 10) || new Date().getFullYear();
+  var blnIdx = BULAN_LIST.indexOf(bulan);
+  if (blnIdx === -1) blnIdx = new Date().getMonth();
+  var blnNama = BULAN_LIST[blnIdx];
+  var daysInMonth = new Date(yr, blnIdx + 1, 0).getDate();
+
+  var poliList = getRowsAsObjects_(SHEET_NAMES.POLIKLINIK).filter(function(p) {
+    if (!toBool_(p.Is_Poli_Klinis) || !toBool_(p.Status_Aktif)) return false;
+    if (user.poliAksesList.indexOf('ALL') === -1 && user.poliAksesList.indexOf(p.Kode_Poli) === -1) return false;
+    if (poliFilter && poliFilter !== 'ALL' && p.Kode_Poli !== poliFilter) return false;
+    return true;
+  });
+
+  var map = {};
+  getRowsAsObjects_(SHEET_NAMES.SENSUS).filter(function(r) {
+    return Number(r.Tahun) === yr && r.Periode_Bulan === blnNama;
+  }).forEach(function(r) {
+    map[r.Kode_Poli + '_' + parseInt(String(r.Tanggal).substring(8, 10), 10)] = String(r.Status_Operasional_Hari);
+  });
+
+  var today = new Date(), totalWajib = 0, totalTerlapor = 0;
+  var matrix = poliList.map(function(p) {
+    var days = [], terlapor = 0, wajib = 0;
+    for (var d = 1; d <= daysInMonth; d++) {
+      var dt = new Date(yr, blnIdx, d), dow = dt.getDay(), isWk = (dow === 0 || dow === 6), isFut = dt > today;
+      var status = map[p.Kode_Poli + '_' + d] || '';
+      var code = status === 'Buka - Ada Pasien' ? 'BUKA' : (status === 'Buka - Nihil Pasien' ? 'NIHIL' : (status === 'Tidak Ada Jadwal Praktik' ? 'LIBUR' : (isWk ? 'WEEKEND' : (isFut ? 'FUTURE' : 'BELUM'))));
+      if (!isWk && !isFut) { wajib++; if (code === 'BUKA' || code === 'NIHIL' || code === 'LIBUR') terlapor++; }
+      days.push({ day: d, code: code, status: status });
+    }
+    totalWajib += wajib; totalTerlapor += terlapor;
+    return { kodePoli: String(p.Kode_Poli), namaPoli: String(p.Nama_Poli), days: days, terlapor: terlapor, wajib: wajib, persen: wajib > 0 ? Number(((terlapor / wajib) * 100).toFixed(1)) : 100 };
+  });
+
+  return { tahun: yr, bulan: blnNama, daysInMonth: daysInMonth, kepatuhanPersen: totalWajib > 0 ? Number(((totalTerlapor / totalWajib) * 100).toFixed(1)) : 100, matrix: matrix };
+}
+
+function getSKPDanKendalaRajal(username, periodeBulan, tahun, poliFilter) {
+  verifyPermission_(username, 'menu_kepatuhan_skp');
+  var yr = parseInt(tahun, 10) || new Date().getFullYear();
+  var bln = String(periodeBulan || 'ALL');
+  var poli = String(poliFilter || 'ALL');
+  var rows = getRowsAsObjects_(SHEET_NAMES.SKP_KENDALA).filter(function(r) {
+    if (Number(r.Tahun) !== yr) return false;
+    if (bln !== 'ALL' && r.Periode_Bulan !== bln) return false;
+    if (poli !== 'ALL' && r.Kode_Poli !== 'ALL' && r.Kode_Poli !== poli) return false;
+    return true;
+  });
+  rows.sort(function(a, b) { return String(b.Timestamp).localeCompare(String(a.Timestamp)); });
+  return rows;
+}
+
+function simpanSKPAtauKendalaRajal(username, payload) {
+  var tipe = String(payload.tipeRecord || 'KENDALA_RTL');
+  var permKey = tipe === 'KENDALA_RTL' ? 'act_kendala_crud' : 'act_skp_crud';
+  var user = verifyPermission_(username, permKey);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var tahun = parseInt(payload.tahun, 10) || new Date().getFullYear();
+    var bulan = String(payload.periodeBulan || BULAN_LIST[new Date().getMonth()]);
+    var num = Number(payload.nilaiNum) || 0, den = Number(payload.nilaiDenum) || 0;
+    var pct = den > 0 ? Number(((num / den) * 100).toFixed(2)) : (tipe === 'KEPUASAN_BULANAN' ? num : 0);
+    var sheet = getSheet_(SHEET_NAMES.SKP_KENDALA);
+    var rows = getRowsAsObjects_(SHEET_NAMES.SKP_KENDALA);
+    var existing = null;
+    if (payload.idRecord) {
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].ID_Record === payload.idRecord) { existing = rows[i]; break; }
+      }
+    }
+    var id = existing ? existing.ID_Record : generateNextId_(SHEET_NAMES.SKP_KENDALA, 'LOG', tahun);
+    var rowData = [
+      id, nowTimestampWIB_(), tipe, bulan, tahun, String(payload.kodePoli || 'ALL'), user.nama,
+      String(payload.judul || '').trim(), num, den, pct, String(payload.detail || '').trim(),
+      String(payload.tindakLanjut || '').trim(), String(payload.statusTindakLanjut || 'Dalam Proses'), String(payload.formatFile || '-')
+    ];
+    if (existing) sheet.getRange(existing._rowIndex, 1, 1, rowData.length).setValues([rowData]);
+    else sheet.appendRow(rowData);
+    return { success: true, id: id, message: 'Catatan ' + tipe + ' berhasil disimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteSKPAtauKendalaRajal(username, idRecord) {
+  var rows = getRowsAsObjects_(SHEET_NAMES.SKP_KENDALA);
+  var target = null;
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].ID_Record === idRecord) { target = rows[i]; break; }
+  }
+  if (!target) throw new Error('Catatan tidak ditemukan.');
+  verifyPermission_(username, target.Tipe_Record === 'KENDALA_RTL' ? 'act_kendala_crud' : 'act_skp_crud');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    getSheet_(SHEET_NAMES.SKP_KENDALA).deleteRow(target._rowIndex);
+    return { success: true, message: 'Catatan ' + idRecord + ' berhasil dihapus.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function logExportLaporan(username, payload) {
+  var user = verifyPermission_(username, 'act_export_laporan');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var yr = parseInt(payload.tahun, 10) || new Date().getFullYear();
+    var id = generateNextId_(SHEET_NAMES.SKP_KENDALA, 'EXP', yr);
+    getSheet_(SHEET_NAMES.SKP_KENDALA).appendRow([
+      id, nowTimestampWIB_(), 'LOG_LAPORAN', String(payload.periodeLabel || BULAN_LIST[new Date().getMonth()]),
+      yr, String(payload.kodePoli || 'ALL'), user.nama, String(payload.judul || 'Ekspor Laporan SIM-Rajal'),
+      1, 1, 100, String(payload.detail || ''), '-', 'Selesai', String(payload.formatFile || 'PDF')
+    ]);
+    return { success: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// 8. ENGINE ANALITIK & LAPORAN MULTI-POLIKLINIK + MATRIKS 12 BULAN
+// ============================================================================
+
+function getAnalyticsAndReportData(username, params) {
+  var user = verifyPermission_(username, 'menu_dashboard');
+  var p = params || {};
+  var tipePeriode = String(p.tipePeriode || 'BULANAN');
+  var tahun = parseInt(p.tahun, 10) || new Date().getFullYear();
+  var bulan = String(p.bulan || BULAN_LIST[new Date().getMonth()]);
+  var triwulan = String(p.triwulan || 'Q1');
+  var kodePoli = String(p.kodePoli || 'ALL');
+
+  var allowedPoli = user.poliAksesList;
+  var filterPoliOk = function(kp) {
+    if (allowedPoli.indexOf('ALL') === -1 && allowedPoli.indexOf(kp) === -1) return false;
+    if (kodePoli !== 'ALL' && kp !== kodePoli) return false;
+    return true;
+  };
+  var filterPeriodeOk = function(r) {
+    if (Number(r.Tahun) !== tahun) return false;
+    if (tipePeriode === 'BULANAN' && r.Periode_Bulan !== bulan) return false;
+    if (tipePeriode === 'TRIWULAN' && r.Periode_Triwulan !== triwulan) return false;
+    return true;
+  };
+
+  var poliAll = getRowsAsObjects_(SHEET_NAMES.POLIKLINIK).filter(function(pl) {
+    return toBool_(pl.Is_Poli_Klinis) && toBool_(pl.Status_Aktif) && filterPoliOk(pl.Kode_Poli);
+  });
+
+  var allKunjYear = getRowsAsObjects_(SHEET_NAMES.KUNJUNGAN).filter(function(r) { return Number(r.Tahun) === tahun && filterPoliOk(r.Kode_Poli); });
+  var allJbYear = getRowsAsObjects_(SHEET_NAMES.JAM_BUKA).filter(function(r) { return Number(r.Tahun) === tahun && filterPoliOk(r.Kode_Poli) && r.Status_Ketepatan !== 'Tidak Praktik'; });
+  var allSvYear = getRowsAsObjects_(SHEET_NAMES.SURVEY).filter(function(r) { return Number(r.Tahun) === tahun && (kodePoli === 'ALL' ? true : r.Kode_Poli === kodePoli); });
+
+  var kunjungan = allKunjYear.filter(filterPeriodeOk);
+  var jamBuka = allJbYear.filter(filterPeriodeOk);
+  var survey = allSvYear.filter(filterPeriodeOk);
+  var skpLog = getRowsAsObjects_(SHEET_NAMES.SKP_KENDALA).filter(function(r) {
+    if (Number(r.Tahun) !== tahun) return false;
+    if (tipePeriode === 'BULANAN' && r.Periode_Bulan !== bulan) return false;
+    return true;
+  });
+
+  var totalKunjungan = kunjungan.length;
+  var pasienBaru = kunjungan.filter(function(k) { return String(k.Jenis_Kunjungan).indexOf('Baru') !== -1; }).length;
+  var wtrjSesuai = kunjungan.filter(function(k) { return k.Status_Waktu_Tunggu === '<= 60 Menit'; }).length;
+  var wtrjAvg = totalKunjungan > 0 ? Number((kunjungan.reduce(function(a, k) { return a + (Number(k.Durasi_Tunggu_Menit) || 0); }, 0) / totalKunjungan).toFixed(1)) : 0;
+  var wtrjPersen = totalKunjungan > 0 ? Number(((wtrjSesuai / totalKunjungan) * 100).toFixed(2)) : 0;
+  var wtrjStatus = totalKunjungan === 0 ? 'TDD' : (wtrjPersen >= 80 ? 'TERCAPAI' : 'EVALUASI');
+
+  var jbTotal = jamBuka.length;
+  var jbTepat = jamBuka.filter(function(j) { return j.Status_Ketepatan === 'Tepat Waktu'; }).length;
+  var jbPersen = jbTotal > 0 ? Number(((jbTepat / jbTotal) * 100).toFixed(2)) : 0;
+  var jbStatus = jbTotal === 0 ? 'TDD' : (jbPersen >= 100 ? 'TERCAPAI' : 'EVALUASI');
+
+  var idDenom = survey.length;
+  var idNum = survey.filter(function(s) { return s.Status_Kepatuhan === 'Patuh'; }).length;
+  var idPersen = idDenom > 0 ? Number(((idNum / idDenom) * 100).toFixed(2)) : 0;
+  var idStatus = idDenom === 0 ? 'TDD' : (idPersen >= 100 ? 'TERCAPAI' : 'EVALUASI');
+  var targetSampelN = totalKunjungan < 64 ? totalKunjungan : (totalKunjungan <= 319 ? 64 : (totalKunjungan <= 639 ? Math.ceil(totalKunjungan * 0.20) : 128));
+
+  var rmeLengkap = kunjungan.filter(function(k) { return String(k.Kelengkapan_RME_24J).indexOf('Lengkap') !== -1; }).length;
+  var rmePersen = totalKunjungan > 0 ? Number(((rmeLengkap / totalKunjungan) * 100).toFixed(2)) : 0;
+  var kepuasanRows = skpLog.filter(function(r) { return r.Tipe_Record === 'KEPUASAN_BULANAN'; });
+  var kepuasanPersen = kepuasanRows.length > 0
+    ? Number((kepuasanRows.reduce(function(a, r) { return a + (Number(r.Persentase_Capaian) || Number(r.Nilai_Num_Atau_Jumlah) || 0); }, 0) / kepuasanRows.length).toFixed(2))
+    : 93.2;
+
+  var kepatuhanMatriks = getMatriksKepatuhanPoli(username, tahun, bulan, kodePoli);
+
+  var perPoli = poliAll.map(function(pl) {
+    var kP = kunjungan.filter(function(k) { return k.Kode_Poli === pl.Kode_Poli; });
+    var jbP = jamBuka.filter(function(j) { return j.Kode_Poli === pl.Kode_Poli; });
+    var svP = survey.filter(function(s) { return s.Kode_Poli === pl.Kode_Poli; });
+    var tot = kP.length;
+    var baru = kP.filter(function(k) { return String(k.Jenis_Kunjungan).indexOf('Baru') !== -1; }).length;
+    var ses = kP.filter(function(k) { return k.Status_Waktu_Tunggu === '<= 60 Menit'; }).length;
+    var avgW = tot > 0 ? Number((kP.reduce(function(a, k) { return a + (Number(k.Durasi_Tunggu_Menit) || 0); }, 0) / tot).toFixed(1)) : 0;
+    var wPct = tot > 0 ? Number(((ses / tot) * 100).toFixed(1)) : 0;
+    var jbPct = jbP.length > 0 ? Number(((jbP.filter(function(j) { return j.Status_Ketepatan === 'Tepat Waktu'; }).length / jbP.length) * 100).toFixed(1)) : 0;
+    var svPct = svP.length > 0 ? Number(((svP.filter(function(s) { return s.Status_Kepatuhan === 'Patuh'; }).length / svP.length) * 100).toFixed(1)) : null;
+    return {
+      kodePoli: pl.Kode_Poli, namaPoli: pl.Nama_Poli, total: tot, baru: baru, lama: tot - baru,
+      avgWtrj: avgW, wtrjPersen: wPct, jbPersen: jbPct, jbTotal: jbP.length, idPersen: svPct, idTotal: svP.length,
+      status: tot === 0 ? 'TDD' : (wPct >= 80 && (jbP.length === 0 || jbPct >= 100) ? 'TERCAPAI' : 'EVALUASI')
+    };
+  });
+
+  var countBy = function(arr, field) {
+    var m = {};
+    arr.forEach(function(item) { var k = String(item[field] || 'Lainnya'); m[k] = (m[k] || 0) + 1; });
+    return Object.keys(m).map(function(k) { return { label: k, value: m[k] }; }).sort(function(a, b) { return b.value - a.value; });
+  };
+
+  var icdMap = {};
+  kunjungan.forEach(function(k) {
+    var key = (k.Kode_ICD10 || '-') + ' — ' + (k.Diagnosis || 'Belum Diisi');
+    icdMap[key] = (icdMap[key] || 0) + 1;
+  });
+  var top10ICD = Object.keys(icdMap).map(function(key) { return { label: key, value: icdMap[key] }; })
+    .sort(function(a, b) { return b.value - a.value; }).slice(0, 10);
+
+  // Matriks 12 Bulan (JANUARI - DESEMBER) bergaya Radiologi & Rawat Inap
+  var monthly12 = BULAN_LIST.map(function(b, idx) {
+    var kb = allKunjYear.filter(function(k) { return k.Periode_Bulan === b; });
+    var jbb = allJbYear.filter(function(j) { return j.Periode_Bulan === b; });
+    var svb = allSvYear.filter(function(s) { return s.Periode_Bulan === b; });
+    var wSes = kb.filter(function(k) { return k.Status_Waktu_Tunggu === '<= 60 Menit'; }).length;
+    var wPct = kb.length > 0 ? Number(((wSes / kb.length) * 100).toFixed(2)) : null;
+    var jTep = jbb.filter(function(j) { return j.Status_Ketepatan === 'Tepat Waktu'; }).length;
+    var jPct = jbb.length > 0 ? Number(((jTep / jbb.length) * 100).toFixed(2)) : null;
+    var sPat = svb.filter(function(s) { return s.Status_Kepatuhan === 'Patuh'; }).length;
+    var sPct = svb.length > 0 ? Number(((sPat / svb.length) * 100).toFixed(2)) : null;
+    return {
+      bulan: b, shortLabel: BULAN_SHORT[idx], kunjungan: kb.length,
+      wtrjNum: wSes, wtrjDen: kb.length, wtrj: wPct, wtrjStatus: kb.length === 0 ? 'TDD' : (wPct >= 80 ? 'TERCAPAI' : 'EVALUASI'),
+      jbNum: jTep, jbDen: jbb.length, jamBuka: jPct, jbStatus: jbb.length === 0 ? 'TDD' : (jPct >= 100 ? 'TERCAPAI' : 'EVALUASI'),
+      idNum: sPat, idDen: svb.length, identifikasi: sPct, idStatus: svb.length === 0 ? 'TDD' : (sPct >= 100 ? 'TERCAPAI' : 'EVALUASI')
+    };
+  });
+
+  var makeSeries12 = function(field) {
+    var map = {};
+    allKunjYear.forEach(function(k) {
+      var val = String(k[field] || 'Lainnya');
+      var mIdx = BULAN_LIST.indexOf(k.Periode_Bulan);
+      if (mIdx < 0) return;
+      if (!map[val]) map[val] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+      map[val][mIdx]++;
+    });
+    return { keys: Object.keys(map), counts: map };
+  };
+
+  var svMomentMap = {};
+  survey.forEach(function(s) {
+    var m = String(s.Moment_Identifikasi || 'Lainnya');
+    if (!svMomentMap[m]) svMomentMap[m] = { nama: m, patuh: 0, total: 0 };
+    svMomentMap[m].total++;
+    if (s.Status_Kepatuhan === 'Patuh') svMomentMap[m].patuh++;
+  });
+  var surveyPerMoment = Object.keys(svMomentMap).map(function(k) {
+    var o = svMomentMap[k];
+    o.persen = o.total > 0 ? Number(((o.patuh / o.total) * 100).toFixed(1)) : 0;
+    return o;
+  });
+
+  var evaluasiAuto = [];
+  if (wtrjStatus === 'EVALUASI') evaluasiAuto.push('Capaian WTRJ <= 60 menit (' + wtrjPersen + '%) belum mencapai target 80%; perlu optimasi skrining awal perawat & distribusi antrean Mobile JKN.');
+  else if (wtrjStatus === 'TERCAPAI') evaluasiAuto.push('Capaian WTRJ <= 60 menit (' + wtrjPersen + '%) TERCAPAI melampaui target 80% dengan rata-rata tunggu ' + wtrjAvg + ' menit.');
+  if (jbStatus === 'EVALUASI') evaluasiAuto.push('Kesesuaian Jam Buka Pelayanan (' + jbPersen + '%) belum mencapai target 100%; koordinasikan jadwal visite rawat inap DPJP sebelum 07:30 WIB.');
+  else if (jbStatus === 'TERCAPAI') evaluasiAuto.push('Kesesuaian Jam Buka Pelayanan mencapai 100% (' + jbTepat + '/' + jbTotal + ' sesi praktik).');
+  if (idStatus === 'EVALUASI') evaluasiAuto.push('INM Kepatuhan Identifikasi Pasien (' + idPersen + '%, ' + idNum + '/' + idDenom + ') perlu re-edukasi metode Verbal + Visual (Nama & Tgl Lahir) di titik tidak patuh.');
+  else if (idStatus === 'TERCAPAI') evaluasiAuto.push('INM Kepatuhan Identifikasi Pasien mencapai 100% (' + idNum + '/' + idDenom + ' observasi).');
+
+  return {
+    tahun: tahun,
+    periodeLabel: tipePeriode === 'BULANAN' ? (bulan + ' ' + tahun) : (tipePeriode === 'TRIWULAN' ? (triwulan + ' ' + tahun) : ('Tahun ' + tahun)),
+    kpi: {
+      totalKunjungan: totalKunjungan, pasienBaru: pasienBaru, pasienLama: totalKunjungan - pasienBaru,
+      persenBaru: totalKunjungan > 0 ? Number(((pasienBaru / totalKunjungan) * 100).toFixed(1)) : 0,
+      wtrjPersen: wtrjPersen, wtrjSesuai: wtrjSesuai, wtrjAvg: wtrjAvg, wtrjStatus: wtrjStatus,
+      jbPersen: jbPersen, jbTepat: jbTepat, jbTotal: jbTotal, jbStatus: jbStatus,
+      idPersen: idPersen, idNum: idNum, idDenom: idDenom, idTargetSampel: targetSampelN, idStatus: idStatus,
+      rmePersen: rmePersen, kepuasanPersen: kepuasanPersen, kepatuhanInputPersen: kepatuhanMatriks.kepatuhanPersen
+    },
+    perPoli: perPoli,
+    trendBulanan: monthly12.map(function(m) {
+      return { bulan: m.shortLabel, kunjungan: m.kunjungan, wtrj: m.wtrj || 0, jamBuka: m.jamBuka || 0, identifikasi: m.identifikasi || 0 };
+    }),
+    annualBreakdown: {
+      year: tahun,
+      months: monthly12,
+      series: {
+        poli: makeSeries12('Nama_Poli'),
+        jenis: makeSeries12('Jenis_Kunjungan'),
+        caraDaftar: makeSeries12('Cara_Daftar'),
+        jaminan: makeSeries12('Jenis_Jaminan'),
+        gender: makeSeries12('Jenis_Kelamin'),
+        usia: makeSeries12('Kategori_Usia'),
+        disposisi: makeSeries12('Disposisi_Akhir')
+      }
+    },
+    distribusiJaminan: countBy(kunjungan, 'Jenis_Jaminan'),
+    distribusiCaraDaftar: countBy(kunjungan, 'Cara_Daftar'),
+    distribusiDisposisi: countBy(kunjungan, 'Disposisi_Akhir'),
+    distribusiGender: countBy(kunjungan, 'Jenis_Kelamin'),
+    distribusiUsia: countBy(kunjungan, 'Kategori_Usia'),
+    top10ICD: top10ICD,
+    surveyPerMoment: surveyPerMoment,
+    skpList: skpLog.filter(function(r) { return r.Tipe_Record === 'SKP_HARIAN'; }),
+    sdmList: skpLog.filter(function(r) { return r.Tipe_Record === 'SDM_UNIT'; }),
+    kendalaList: skpLog.filter(function(r) { return r.Tipe_Record === 'KENDALA_RTL'; }),
+    evaluasiAuto: evaluasiAuto
+  };
+}
+
+// ============================================================================
+// 9. OTOMATISASI TRIGGER PENGINGAT & GENERATOR DATA DUMMY LENGKAP
+// ============================================================================
+
+function kirimNotifikasiGrup_(subject, bodyText) {
+  if (NOTIF_CONFIG.EMAIL_PENERIMA && NOTIF_CONFIG.EMAIL_PENERIMA.indexOf('@') !== -1) {
+    try { MailApp.sendEmail(NOTIF_CONFIG.EMAIL_PENERIMA, subject, bodyText); } catch (e) { Logger.log('Email skip: ' + e.message); }
+  }
+  if (NOTIF_CONFIG.TELEGRAM_BOT_TOKEN && NOTIF_CONFIG.TELEGRAM_BOT_TOKEN.indexOf('ISI_') !== 0) {
+    try {
+      UrlFetchApp.fetch('https://api.telegram.org/bot' + NOTIF_CONFIG.TELEGRAM_BOT_TOKEN + '/sendMessage', {
+        method: 'post', contentType: 'application/json',
+        payload: JSON.stringify({ chat_id: NOTIF_CONFIG.TELEGRAM_CHAT_ID, text: '*' + subject + '*\n\n' + bodyText, parse_mode: 'Markdown' }),
+        muteHttpExceptions: true
+      });
+    } catch (e) { Logger.log('Telegram skip: ' + e.message); }
+  }
+}
+
+function cekKepatuhanDanKirimPengingatRajal() {
+  var now = new Date();
+  if (now.getDay() === 0 || now.getDay() === 6) return;
+  var tgl = todayDateWIB_();
+  var poliList = getRowsAsObjects_(SHEET_NAMES.POLIKLINIK).filter(function(p) { return toBool_(p.Is_Poli_Klinis) && toBool_(p.Status_Aktif); });
+  var jbHariIni = getRowsAsObjects_(SHEET_NAMES.JAM_BUKA).filter(function(r) { return String(r.Tanggal).substring(0, 10) === tgl; });
+  var snHariIni = getRowsAsObjects_(SHEET_NAMES.SENSUS).filter(function(r) { return String(r.Tanggal).substring(0, 10) === tgl; });
+  var kHariIni = getRowsAsObjects_(SHEET_NAMES.KUNJUNGAN).filter(function(r) { return String(r.Tanggal_Kunjungan).substring(0, 10) === tgl; });
+  var belumJB = [], belumTutup = [];
+  poliList.forEach(function(p) {
+    if (!jbHariIni.some(function(j) { return j.Kode_Poli === p.Kode_Poli; })) belumJB.push(p.Nama_Poli);
+    if (!snHariIni.some(function(s) { return s.Kode_Poli === p.Kode_Poli; })) belumTutup.push(p.Nama_Poli);
+  });
+  var wtrjSesuai = kHariIni.filter(function(k) { return k.Status_Waktu_Tunggu === '<= 60 Menit'; }).length;
+  var wtrjPct = kHariIni.length > 0 ? ((wtrjSesuai / kHariIni.length) * 100).toFixed(1) : '0.0';
+  var msg = 'Rekap Kepatuhan Input Harian SIM-Rawat Jalan RSUD Rengasdengklok (' + tgl + ' 14:15 WIB)\n' +
+    '- Total Kunjungan Hari Ini: ' + kHariIni.length + ' pasien\n- Capaian WTRJ <= 60 Menit: ' + wtrjPct + '%\n' +
+    '- Belum Input Jam Buka (' + belumJB.length + '): ' + (belumJB.length ? belumJB.join(', ') : 'Lengkap semua') + '\n' +
+    '- Belum Konfirmasi Tutup Poli (' + belumTutup.length + '): ' + (belumTutup.length ? belumTutup.join(', ') : 'Lengkap semua');
+  kirimNotifikasiGrup_('[SIM-RAJAL] Pengingat Tutup Poli Harian ' + tgl, msg);
+}
+
+function cekKuotaSampelSurveyIdentifikasi() {
+  var now = new Date();
+  var info = hitungTargetSampelIdentifikasi({ username: 'superadmin', tahun: now.getFullYear(), bulan: BULAN_LIST[now.getMonth()], metode: 'PMKP_INM' });
+  if (info.aktualObservasi < info.targetSampelN) {
+    var msg = 'Pengingat Kuota Sampel Survey INM Identifikasi Pasien (' + BULAN_LIST[now.getMonth()] + ' ' + now.getFullYear() + ')\n' +
+      '- Populasi (N): ' + info.populasiN + ' | Target Minimal (n): ' + info.targetSampelN + '\n' +
+      '- Terkumpul: ' + info.aktualObservasi + ' (' + info.persenTerpenuhi + '%), kurang ' + (info.targetSampelN - info.aktualObservasi) + ' observasi lagi.';
+    kirimNotifikasiGrup_('[INM RAJAL] Pengingat Kuota Sampel Survey Identifikasi', msg);
+  }
+}
+
+function rekapOtomatisHarianRajal1600() {
+  Logger.log('Auto-rekap harian 16:00 WIB selesai pada ' + nowTimestampWIB_());
+}
+
+function pasangTriggerRajalOtomatis() {
+  var managed = ['cekKepatuhanDanKirimPengingatRajal', 'cekKuotaSampelSurveyIdentifikasi', 'rekapOtomatisHarianRajal1600'];
+  ScriptApp.getProjectTriggers().forEach(function(t) {
+    if (managed.indexOf(t.getHandlerFunction()) !== -1) ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('cekKepatuhanDanKirimPengingatRajal').timeBased().everyDays(1).atHour(14).nearMinute(15).inTimezone(TZ).create();
+  ScriptApp.newTrigger('cekKuotaSampelSurveyIdentifikasi').timeBased().onWeekDay(ScriptApp.WeekDay.FRIDAY).atHour(13).inTimezone(TZ).create();
+  ScriptApp.newTrigger('rekapOtomatisHarianRajal1600').timeBased().everyDays(1).atHour(16).inTimezone(TZ).create();
+  return { success: true, message: '3 Trigger otomatis berhasil dipasang.' };
+}
+
+function generateDummyDataRajal() {
+  initDatabaseRajal();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var now = new Date(), yr = now.getFullYear(), mIdx = now.getMonth();
+  var poliList = getRowsAsObjects_(SHEET_NAMES.POLIKLINIK).filter(function(p) { return toBool_(p.Is_Poli_Klinis); });
+  var dpjpMap = {
+    'POLI-PD': 'dr. Ryan Tresna Putra, Sp.PD', 'POLI-BDH': 'dr. Ditto Rudifar Pribadi, Sp.B',
+    'POLI-ANK': 'dr. Nia Kaniasari Definingsih, Sp.A', 'POLI-OBG': 'dr. Yandi Jayaprana, Sp.OG',
+    'POLI-SRF': 'Dokter Spesialis Saraf, Sp.N', 'POLI-GIGI': 'Dokter Gigi Poliklinik, drg.',
+    'POLI-VAKSIN': 'Dokter PJ MCU / Vaksin', 'POLI-MCU': 'Dokter PJ MCU / Vaksin', 'POLI-DOTS': 'Dokter Tim DOTS RSUD'
+  };
+  var icdByPoli = {
+    'POLI-PD': ['I10', 'Hipertensi Esensial (Primer)'], 'POLI-BDH': ['K40.9', 'Hernia Inguinalis'],
+    'POLI-ANK': ['J06.9', 'Infeksi Saluran Pernapasan Akut (ISPA)'], 'POLI-OBG': ['Z34.9', 'Pengawasan Kehamilan Normal (ANC)'],
+    'POLI-SRF': ['I69.3', 'Sekuele Infark Serebri (Pasca Stroke)'], 'POLI-GIGI': ['K02.9', 'Karies Gigi Tidak Spesifik'],
+    'POLI-VAKSIN': ['Z23', 'Kebutuhan Imunisasi / Vaksinasi'], 'POLI-MCU': ['Z00.0', 'Medical Check Up'],
+    'POLI-DOTS': ['A15.0', 'Tuberkulosis Paru Terkonfirmasi Bakteriologis']
+  };
+  var namaSample = [
+    ['001245', 'Ahmad Hidayat', 'Laki-laki', '1978-04-12', 'BPJS Kesehatan'],
+    ['001246', 'Siti Aminah', 'Perempuan', '1991-08-22', 'BPJS Kesehatan'],
+    ['001247', 'Dedi Kurniawan', 'Laki-laki', '1965-11-03', 'UHC / Karawang Sehat'],
+    ['001248', 'Rina Marlina', 'Perempuan', '1996-02-14', 'BPJS Kesehatan'],
+    ['001249', 'Budi Santoso', 'Laki-laki', '1983-07-19', 'Umum'],
+    ['001250', 'Nuraeni Kusuma', 'Perempuan', '2018-05-09', 'BPJS Kesehatan'],
+    ['001251', 'Hendra Wijaya', 'Laki-laki', '1959-01-27', 'BPJS Kesehatan'],
+    ['001252', 'Dewi Lestari', 'Perempuan', '1989-10-05', 'Asuransi Swasta']
+  ];
+  var caraDaftarArr = ['Loket / APM Mandiri', 'Mobile JKN', 'WhatsApp / Pendaftaran Daring'];
+  var dispArr = ['Pulang (Selesai Pelayanan)', 'Kontrol Ulang Poliklinik', 'Rujuk Balik (PRB ke FKTP)', 'Rawat Inap (SPRI)'];
+
+  var shKunj = ss.getSheetByName(SHEET_NAMES.KUNJUNGAN);
+  var kunjRows = [];
+  for (var i = 1; i <= 150; i++) {
+    var monthOffset = i <= 80 ? 0 : (i <= 120 ? -1 : -2);
+    var dObj = i <= 14 ? new Date(yr, mIdx, now.getDate()) : new Date(yr, mIdx + monthOffset, Math.min(26, (i % 24) + 1));
+    var dp = parseDateParts_(Utilities.formatDate(dObj, TZ, 'yyyy-MM-dd'));
+    var poli = poliList[(i - 1) % poliList.length];
+    var pas = namaSample[(i - 1) % namaSample.length];
+    var durasi = (i % 7 === 0) ? (65 + (i % 25)) : (18 + (i % 38));
+    var jamDafMin = 450 + ((i * 7) % 210), jamDokMin = jamDafMin + durasi;
+    var fmtM = function(m) { return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2); };
+    var usia = calcUsia_(pas[3], dp.tanggal);
+    var icd = icdByPoli[poli.Kode_Poli] || ['I10', 'Hipertensi Esensial'];
+    kunjRows.push([
+      'RJL-' + dp.tahun + '-' + ('00000' + i).slice(-5), nowTimestampWIB_(), dp.tanggal, dp.bulan, dp.triwulan, dp.tahun,
+      calcSesiPelayanan_(fmtM(jamDafMin)), 'Perawat Poliklinik', poli.Kode_Poli, poli.Nama_Poli, dpjpMap[poli.Kode_Poli] || 'DPJP Poli',
+      caraDaftarArr[i % 3], i % 3 === 0 ? 'Pasien Baru' : 'Pasien Lama / Kontrol',
+      pas[0], pas[1], '3215' + ('000000000000' + (100000 + i)).slice(-12), pas[2], pas[3], usia.usia, usia.kategori, pas[4],
+      fmtM(jamDafMin), fmtM(jamDafMin + 10), fmtM(jamDokMin), fmtM(jamDokMin + 12),
+      durasi, durasi <= 60 ? '<= 60 Menit' : '> 60 Menit', durasi > 60 ? 'Antrean Poliklinik Padat' : '-',
+      icd[0], icd[1], i % 4 === 0 ? 'Laboratorium' : 'Tidak Ada', i % 20 === 0 ? 'Belum Lengkap' : 'Lengkap 1x24 Jam',
+      usia.usia >= 60 ? 'Risiko Sedang' : 'Tidak Berisiko', dispArr[i % 4], 'Pelayanan berjalan lancar'
+    ]);
+  }
+  shKunj.getRange(shKunj.getLastRow() + 1, 1, kunjRows.length, kunjRows[0].length).setValues(kunjRows);
+
+  var shJB = ss.getSheetByName(SHEET_NAMES.JAM_BUKA), shSN = ss.getSheetByName(SHEET_NAMES.SENSUS);
+  var jbRows = [], snRows = [], jbSeq = 1;
+  for (var dBack = 0; dBack < 5; dBack++) {
+    var dt = new Date(yr, mIdx, Math.max(1, now.getDate() - dBack));
+    var dp = parseDateParts_(Utilities.formatDate(dt, TZ, 'yyyy-MM-dd'));
+    poliList.forEach(function(poli, idx) {
+      var late = (dBack === 1 && idx === 0) ? 15 : 0;
+      jbRows.push([
+        'JBP-' + dp.tahun + '-' + ('00000' + jbSeq).slice(-5), dp.tanggal, dp.bulan, dp.triwulan, dp.tahun,
+        poli.Kode_Poli, poli.Nama_Poli, dpjpMap[poli.Kode_Poli] || 'DPJP Poli', 'Praktik Sesuai Jadwal',
+        poli.Jam_Buka_Standar, late > 0 ? '07:45' : poli.Jam_Buka_Standar, late, late > 0 ? 'Terlambat' : 'Tepat Waktu',
+        late > 0 ? 'Visite Rawat Inap' : '-', 'Perawat Poliklinik', nowTimestampWIB_()
+      ]);
+      if (dBack > 0 || idx < 6) {
+        snRows.push([
+          'SNS-' + dp.tahun + '-' + ('00000' + jbSeq).slice(-5), dp.tanggal, dp.bulan, dp.triwulan, dp.tahun,
+          poli.Kode_Poli, poli.Nama_Poli, 'Perawat Poliklinik', 8 + (idx % 5), 2, 6 + (idx % 5), 7 + (idx % 4), 1,
+          'Buka - Ada Pasien', 'Pelayanan sesi pagi-siang kondusif', nowTimestampWIB_()
+        ]);
+      }
+      jbSeq++;
+    });
+  }
+  shJB.getRange(shJB.getLastRow() + 1, 1, jbRows.length, jbRows[0].length).setValues(jbRows);
+  shSN.getRange(shSN.getLastRow() + 1, 1, snRows.length, snRows[0].length).setValues(snRows);
+
+  var shSv = ss.getSheetByName(SHEET_NAMES.SURVEY);
+  var allUnits = getRowsAsObjects_(SHEET_NAMES.POLIKLINIK);
+  var moments = [
+    'Sebelum Pemeriksaan Pasien', 'Sebelum Melakukan Prosedur Diagnostik dan Terapi',
+    'Sebelum Pemberian Obat / Injeksi / Vaksinasi', 'Sebelum Pengambilan Darah / Spesimen',
+    'Saat Pendaftaran / Verifikasi Admision & Penyerahan Dokumen'
+  ];
+  var profesis = ['Dokter', 'Perawat', 'Bidan', 'Admision / Petugas Loket', 'Perawat Gigi'];
+  var petugasNames = ['Ns. Rina Wati, S.Kep', 'dr. Ryan Tresna Putra, Sp.PD', 'Bd. Sri Wahyuni, Amd.Keb', 'Asep Saepudin (Admisi)', 'Ns. Hendri, Amd.Kep'];
+  var svRows = [];
+  for (var s = 1; s <= 64; s++) {
+    var dtS = new Date(yr, mIdx, Math.min(now.getDate(), (s % Math.max(1, now.getDate())) + 1));
+    var dpS = parseDateParts_(Utilities.formatDate(dtS, TZ, 'yyyy-MM-dd'));
+    var unit = allUnits[(s - 1) % allUnits.length], pasS = namaSample[(s - 1) % namaSample.length];
+    var isFail = (s === 19 || s === 47), isKaInst = (s % 2 === 0);
+    svRows.push([
+      'IDN-' + dpS.tahun + '-' + ('00000' + s).slice(-5), nowTimestampWIB_(), dpS.tanggal, '09:' + ('00' + (s % 55)).slice(-2),
+      dpS.bulan, dpS.triwulan, dpS.tahun,
+      isKaInst ? 'Kepala Instalasi Rawat Jalan' : 'Koordinator & IPCLN Rawat Jalan',
+      isKaInst ? 'KEPALA_INSTALASI' : 'KOORDINATOR_RAJAL',
+      pasS[0], pasS[1], pasS[3], unit.Kode_Poli, unit.Nama_Poli, profesis[s % profesis.length], petugasNames[s % petugasNames.length],
+      moments[s % moments.length], 'Ya', isFail ? 'Tidak' : 'Ya', 'Ya', isFail ? 'Tidak' : 'Ya',
+      isFail ? 'Verbal Saja' : 'Verbal dan Visual', isFail ? 'Tidak Patuh' : 'Patuh',
+      isFail ? 'Petugas hanya menanyakan nama tanpa cek tgl lahir visual di SEP' : 'Identifikasi 2 identitas lengkap'
+    ]);
+  }
+  shSv.getRange(shSv.getLastRow() + 1, 1, svRows.length, svRows[0].length).setValues(svRows);
+
+  var shSkp = ss.getSheetByName(SHEET_NAMES.SKP_KENDALA);
+  var blnNow = BULAN_LIST[mIdx];
+  var skpDummy = [
+    ['LOG-' + yr + '-00001', nowTimestampWIB_(), 'SKP_HARIAN', blnNow, yr, 'ALL', 'Koordinator & IPCLN Rawat Jalan', 'SKP 1 - Kepatuhan Identifikasi Pasien', 62, 64, 96.88, 'Sinkron Survey INM Rajal', 'Re-sosialisasi verbal+visual saat apel pagi', 'Dalam Proses', '-'],
+    ['LOG-' + yr + '-00002', nowTimestampWIB_(), 'SKP_HARIAN', blnNow, yr, 'ALL', 'Koordinator & IPCLN Rawat Jalan', 'SKP 2 - Komunikasi Efektif (SBAR/TBaK)', 48, 50, 96.00, 'Verifikasi instruksi DPJP di RME', 'Audit berkala dokumentasi RME', 'Selesai', '-'],
+    ['LOG-' + yr + '-00003', nowTimestampWIB_(), 'SKP_HARIAN', blnNow, yr, 'ALL', 'Koordinator & IPCLN Rawat Jalan', 'SKP 3 - Keamanan Obat High Alert / Vaksin', 30, 30, 100.00, 'Double check rantai dingin vaksin', 'Pertahankan monitoring suhu', 'Selesai', '-'],
+    ['LOG-' + yr + '-00004', nowTimestampWIB_(), 'SKP_HARIAN', blnNow, yr, 'ALL', 'Koordinator & IPCLN Rawat Jalan', 'SKP 4 - Tepat Lokasi, Prosedur, Pasien', 25, 25, 100.00, 'Time-out tindakan bedah minor & poli gigi', 'Pertahankan checklist tindakan', 'Selesai', '-'],
+    ['LOG-' + yr + '-00005', nowTimestampWIB_(), 'SKP_HARIAN', blnNow, yr, 'ALL', 'Koordinator & IPCLN Rawat Jalan', 'SKP 5 - Kepatuhan Cuci Tangan (Hand Hygiene)', 88, 100, 88.00, 'Audit 5 moment hand hygiene 9 poliklinik', 'Supervisi rutin IPCLN', 'Dalam Proses', '-'],
+    ['LOG-' + yr + '-00006', nowTimestampWIB_(), 'SKP_HARIAN', blnNow, yr, 'ALL', 'Koordinator & IPCLN Rawat Jalan', 'SKP 6 - Pengurangan Risiko Pasien Jatuh', 145, 145, 100.00, 'Skrining Get Up & Go lansia/ibu hamil', 'Sediakan kursi roda & pita kuning', 'Selesai', '-'],
+    ['LOG-' + yr + '-00007', nowTimestampWIB_(), 'KEPUASAN_BULANAN', blnNow, yr, 'ALL', 'Kepala Instalasi Rawat Jalan', 'Indeks Kepuasan Masyarakat (IKM) Rawat Jalan', 93.2, 100, 93.2, 'Survei 120 responden rawat jalan', 'Tingkatkan kenyamanan ruang tunggu', 'Selesai', '-'],
+    ['LOG-' + yr + '-00008', nowTimestampWIB_(), 'SDM_UNIT', blnNow, yr, 'ALL', 'Kepala Instalasi Rawat Jalan', 'Tenaga Medis & Keperawatan Instalasi Rajal', 26, 28, 92.86, '11 Dokter Spesialis/Umum, 12 Perawat/Bidan, 3 Admisi', 'Usulan pelatihan BTCLS & Komunikasi Efektif', 'Dalam Proses', '-'],
+    ['LOG-' + yr + '-00009', nowTimestampWIB_(), 'KENDALA_RTL', blnNow, yr, 'POLI-PD', 'MOD / MPP RSUD Rengasdengklok', 'Penumpukan Antrean Pukul 09:30-10:30 WIB', 1, 1, 100, 'Lonjakan pasien kontrol hipertensi & DM di Poli Penyakit Dalam', 'Distribusi slot Mobile JKN & percepatan skrining awal', 'Dalam Proses', '-']
+  ];
+  shSkp.getRange(shSkp.getLastRow() + 1, 1, skpDummy.length, skpDummy[0].length).setValues(skpDummy);
+
+  return { success: true, message: 'Data dummy lengkap berhasil dibuat!' };
+}

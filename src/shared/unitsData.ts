@@ -477,6 +477,19 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     manajemen_user_role: true,
     akses_lintas_unit: true,
   },
+  KA_INSTALASI: {
+    dashboard: true,
+    input_data: true,
+    edit_data: true,
+    hapus_data: true,
+    verifikasi_hasil: true,
+    integrasi_rujukan: true,
+    generate_laporan: true,
+    master_data: true,
+    audit_log: true,
+    manajemen_user_role: false,
+    akses_lintas_unit: false,
+  },
   KEPALA_UNIT: {
     dashboard: true,
     input_data: true,
@@ -489,6 +502,19 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
     audit_log: true,
     manajemen_user_role: false,
     akses_lintas_unit: false,
+  },
+  MOD: {
+    dashboard: true,
+    input_data: true,
+    edit_data: true,
+    hapus_data: false,
+    verifikasi_hasil: true,
+    integrasi_rujukan: true,
+    generate_laporan: true,
+    master_data: false,
+    audit_log: true,
+    manajemen_user_role: false,
+    akses_lintas_unit: true,
   },
   STAF_UNIT: {
     dashboard: true,
@@ -508,7 +534,9 @@ export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
 export const ROLE_LABELS: Record<RoleCode, string> = {
   SUPER_ADMIN: 'Super Admin IT',
   MANAJEMEN: 'Manajemen Yanmed & Penunjang',
+  KA_INSTALASI: 'Ka. Instalasi',
   KEPALA_UNIT: 'Kepala Unit',
+  MOD: 'Manager on Duty (MOD)',
   STAF_UNIT: 'Staf / Pelaksana Unit',
 };
 

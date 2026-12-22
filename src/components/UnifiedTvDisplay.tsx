@@ -14,6 +14,7 @@ import {
   Play,
   RefreshCw,
   Siren,
+  Stethoscope,
   Wind,
 } from 'lucide-react';
 import type {
@@ -21,6 +22,7 @@ import type {
   IgdSupportStatus,
   IgdTriageLevel,
   IpiPublicTvPayload,
+  RajalPublicTvPayload,
   RanapPublicTvSummary,
 } from '../shared/types';
 import {
@@ -38,7 +40,7 @@ import {
 import { apiFetch } from '../lib/api';
 import rsudLogo from '../assets/images/logo-rsud-rengasdengklok.png';
 
-export type TvSlideTab = 'ranap' | 'igd' | 'ipi';
+export type TvSlideTab = 'ranap' | 'igd' | 'ipi' | 'rajal';
 
 interface UnifiedTvDisplayProps {
   defaultTab?: TvSlideTab;
@@ -83,6 +85,10 @@ export function UnifiedTvDisplay({
   const [ipiData, setIpiData] = useState<IpiPublicTvPayload | null>(null);
   const [ipiError, setIpiError] = useState('');
   const [ipiLoading, setIpiLoading] = useState(true);
+
+  const [rajalData, setRajalData] = useState<RajalPublicTvPayload | null>(null);
+  const [rajalError, setRajalError] = useState('');
+  const [rajalLoading, setRajalLoading] = useState(true);
 
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState('');
@@ -147,29 +153,46 @@ export function UnifiedTvDisplay({
     }
   }, []);
 
+  const loadRajal = useCallback(async (silent = false) => {
+    if (!silent) setRajalLoading(true);
+    try {
+      const res = await apiFetch<RajalPublicTvPayload>('/api/public/rajal-tv');
+      setRajalData(res);
+      setRajalError('');
+      markSyncTime();
+    } catch (err) {
+      setRajalError(err instanceof Error ? err.message : 'Gagal memuat status poliklinik Rawat Jalan.');
+    } finally {
+      if (!silent) setRajalLoading(false);
+    }
+  }, []);
+
   const syncAll = useCallback(async () => {
     setSyncing(true);
     try {
-      await Promise.all([loadRanap(true), loadIgd(true), loadIpi(true)]);
+      await Promise.all([loadRanap(true), loadIgd(true), loadIpi(true), loadRajal(true)]);
     } finally {
       setSyncing(false);
     }
-  }, [loadRanap, loadIgd, loadIpi]);
+  }, [loadRanap, loadIgd, loadIpi, loadRajal]);
 
-  // Initial load + background polling (Ranap 30s, IGD 15s, IPI 20s)
+  // Initial load + background polling (Ranap 30s, IGD 15s, IPI 20s, Rajal 20s)
   useEffect(() => {
     loadRanap(false);
     loadIgd(false);
     loadIpi(false);
+    loadRajal(false);
     const ranapPoll = window.setInterval(() => loadRanap(true), 30000);
     const igdPoll = window.setInterval(() => loadIgd(true), 15000);
     const ipiPoll = window.setInterval(() => loadIpi(true), 20000);
+    const rajalPoll = window.setInterval(() => loadRajal(true), 20000);
     return () => {
       window.clearInterval(ranapPoll);
       window.clearInterval(igdPoll);
       window.clearInterval(ipiPoll);
+      window.clearInterval(rajalPoll);
     };
-  }, [loadRanap, loadIgd, loadIpi]);
+  }, [loadRanap, loadIgd, loadIpi, loadRajal]);
 
   // Live 1-second clock & LOS timer tick
   useEffect(() => {
@@ -177,13 +200,15 @@ export function UnifiedTvDisplay({
     return () => window.clearInterval(id);
   }, []);
 
-  // Auto-rotation countdown across 3 slides: ranap -> igd -> ipi -> ranap
+  // Auto-rotation countdown across 4 slides: ranap -> igd -> ipi -> rajal -> ranap
   useEffect(() => {
     if (!autoRotate) return;
     const id = window.setInterval(() => {
       setElapsedSec((prev) => {
         if (prev + 1 >= rotateSeconds) {
-          setActiveSlide((cur) => (cur === 'ranap' ? 'igd' : cur === 'igd' ? 'ipi' : 'ranap'));
+          setActiveSlide((cur) =>
+            cur === 'ranap' ? 'igd' : cur === 'igd' ? 'ipi' : cur === 'ipi' ? 'rajal' : 'ranap'
+          );
           return 0;
         }
         return prev + 1;
@@ -194,7 +219,7 @@ export function UnifiedTvDisplay({
 
   // Keyboard shortcuts
   useEffect(() => {
-    const order: TvSlideTab[] = ['ranap', 'igd', 'ipi'];
+    const order: TvSlideTab[] = ['ranap', 'igd', 'ipi', 'rajal'];
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (e.key === 'Escape') {
@@ -336,6 +361,23 @@ export function UnifiedTvDisplay({
               Intensif &amp; Perina
               {ipiData ? (
                 <span className="font-mono tabular-nums opacity-85">({ipiData.lifeSupport.beds.ready})</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSlide === 'rajal'}
+              onClick={() => switchSlide('rajal')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                activeSlide === 'rajal'
+                  ? 'bg-emerald-500 text-[#052218] shadow-xs'
+                  : 'text-emerald-100/80 hover:text-white'
+              }`}
+            >
+              <Stethoscope className="w-3.5 h-3.5" />
+              Rawat Jalan
+              {rajalData ? (
+                <span className="font-mono tabular-nums opacity-85">({rajalData.totalKunjunganHariIni})</span>
               ) : null}
             </button>
           </div>
@@ -748,7 +790,7 @@ export function UnifiedTvDisplay({
               </table>
             </div>
           </div>
-        ) : (
+        ) : activeSlide === 'ipi' ? (
           <div className="space-y-6">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
@@ -867,6 +909,162 @@ export function UnifiedTvDisplay({
                       </div>
                     </div>
                   ))}
+                </div>
+              </>
+            ) : null}
+          </div>
+        ) : (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 className="text-lg sm:text-xl font-extrabold text-white">
+                  Status Layanan Poliklinik Rawat Jalan (9 Poliklinik)
+                </h2>
+                <p className="text-xs text-emerald-100/75 mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <span>Pembaruan otomatis setiap 20 detik · Zero-PII Publik (tanpa identitas pasien)</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 text-emerald-300 font-semibold">
+                    <Lock className="w-3 h-3" /> Privasi Terlindungi
+                  </span>
+                </p>
+              </div>
+              <span className="font-mono text-xs text-emerald-200/80 xl:hidden tabular-nums">
+                {wibClock} WIB
+              </span>
+            </div>
+
+            {rajalLoading && !rajalData ? (
+              <div className="py-24 text-center text-emerald-100/80 text-sm">
+                Memuat status poliklinik Rawat Jalan...
+              </div>
+            ) : rajalError ? (
+              <div className="rounded-2xl bg-rose-950/60 border border-rose-800 p-5 text-sm text-rose-100">
+                {rajalError}
+              </div>
+            ) : rajalData ? (
+              <>
+                {/* Top KPI Summary Bar */}
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                  {[
+                    {
+                      label: 'Kunjungan Hari Ini',
+                      value: String(rajalData.totalKunjunganHariIni),
+                      sub: 'Total pasien aktif',
+                      tone: 'text-white',
+                    },
+                    {
+                      label: 'Rata Waktu Tunggu',
+                      value: rajalData.avgWtrjMenit === null ? '-' : `${rajalData.avgWtrjMenit} mnt`,
+                      sub: 'Daftar → Dokter',
+                      tone: 'text-emerald-300',
+                    },
+                    {
+                      label: 'WTRJ ≤60 mnt',
+                      value: rajalData.patuhWtrjPercent === null ? '-' : `${rajalData.patuhWtrjPercent.toFixed(1)}%`,
+                      sub: 'Target ≥80%',
+                      tone:
+                        rajalData.patuhWtrjPercent !== null && rajalData.patuhWtrjPercent >= 80
+                          ? 'text-emerald-300'
+                          : 'text-amber-300',
+                    },
+                    {
+                      label: 'Jam Buka Tepat Waktu',
+                      value:
+                        rajalData.jamBukaTepatPercent === null
+                          ? '-'
+                          : `${rajalData.jamBukaTepatPercent.toFixed(1)}%`,
+                      sub: 'Target 100%',
+                      tone:
+                        rajalData.jamBukaTepatPercent !== null && rajalData.jamBukaTepatPercent >= 100
+                          ? 'text-emerald-300'
+                          : 'text-amber-300',
+                    },
+                    {
+                      label: 'Poli Tutup Sensus',
+                      value: `${rajalData.poliTutupCount} / ${rajalData.poliKlinisTotal}`,
+                      sub: 'Poliklinik selesai hari ini',
+                      tone: 'text-sky-300',
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="rounded-2xl bg-[#0D1F18] border border-emerald-900/80 px-4 py-3.5"
+                    >
+                      <div className="text-[11px] font-semibold text-emerald-200/75">{item.label}</div>
+                      <div className={`font-mono text-2xl sm:text-3xl font-extrabold tabular-nums mt-1 ${item.tone}`}>
+                        {item.value}
+                      </div>
+                      <div className="text-[10px] text-emerald-100/60 mt-0.5">{item.sub}</div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* 9 Poliklinik Card Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {rajalData.polis.map((p) => {
+                    const jbTone =
+                      p.statusJamBuka === 'Tepat Waktu' || p.statusJamBuka === 'Buka Lebih Awal'
+                        ? 'text-emerald-300'
+                        : p.statusJamBuka === 'Terlambat'
+                          ? 'text-rose-300'
+                          : 'text-amber-300';
+                    const sensusTone =
+                      p.statusSensus === 'Sudah Tutup'
+                        ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                        : p.statusSensus === 'Berjalan'
+                          ? 'bg-sky-500/20 text-sky-200 border-sky-400/40'
+                          : 'bg-slate-500/20 text-slate-200 border-slate-400/30';
+                    return (
+                      <div
+                        key={p.kodePoli}
+                        className="rounded-2xl bg-[#0D1F18] border border-emerald-900/80 p-4 flex flex-col justify-between gap-3"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-mono text-[10px] font-bold text-emerald-300/85">
+                              {p.lokasi}
+                            </div>
+                            <h3 className="text-base font-extrabold text-white leading-snug mt-0.5">
+                              {p.namaPoli}
+                            </h3>
+                          </div>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-lg border whitespace-nowrap ${sensusTone}`}>
+                            {p.statusSensus}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-emerald-900/60">
+                          <div>
+                            <div className="text-[10px] text-emerald-200/70">Kunjungan</div>
+                            <div className="font-mono text-xl font-extrabold tabular-nums text-white">
+                              {p.totalKunjunganHariIni}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-emerald-200/70">Menunggu</div>
+                            <div className="font-mono text-xl font-extrabold tabular-nums text-amber-300">
+                              {p.menunggu}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-emerald-200/70">Selesai</div>
+                            <div className="font-mono text-xl font-extrabold tabular-nums text-emerald-300">
+                              {p.selesai}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between text-[11px] pt-2 border-t border-emerald-900/60">
+                          <span className={jbTone}>
+                            Buka: {p.jamAktual ?? p.jamBukaStd} ({p.statusJamBuka})
+                          </span>
+                          <span className="font-mono tabular-nums text-emerald-100/80">
+                            WTRJ {p.avgWtrjMenit === null ? '-' : `${p.avgWtrjMenit}m`}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             ) : null}
