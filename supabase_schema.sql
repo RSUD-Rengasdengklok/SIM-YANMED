@@ -27,8 +27,9 @@ create table if not exists public.profiles (
   nama_lengkap text not null,
   jabatan text not null default '',
   nip_str text,
-  role text not null check (role in ('SUPER_ADMIN', 'MANAJEMEN', 'KEPALA_UNIT', 'STAF_UNIT')) default 'STAF_UNIT',
+  role text not null check (role in ('SUPER_ADMIN', 'MANAJEMEN', 'KA_INSTALASI', 'KEPALA_UNIT', 'MOD', 'STAF_UNIT')) default 'STAF_UNIT',
   unit_code text not null default 'RAD',
+  rajal_poli_scope jsonb default null,
   status_aktif boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -36,7 +37,7 @@ create table if not exists public.profiles (
 
 -- 3. MATRIKS HAK AKSES DINAMIS (RBAC)
 create table if not exists public.role_permissions (
-  role text primary key check (role in ('SUPER_ADMIN', 'MANAJEMEN', 'KEPALA_UNIT', 'STAF_UNIT')),
+  role text primary key check (role in ('SUPER_ADMIN', 'MANAJEMEN', 'KA_INSTALASI', 'KEPALA_UNIT', 'MOD', 'STAF_UNIT')),
   dashboard boolean not null default true,
   input_data boolean not null default false,
   edit_data boolean not null default false,
@@ -232,8 +233,8 @@ grant execute on function public.is_management_or_admin() to authenticated;
 create policy "units_read" on public.units for select to authenticated using (true);
 create policy "master_read" on public.master_data for select to authenticated using (true);
 create policy "master_write" on public.master_data for all to authenticated
-  using (public.is_management_or_admin() or (public.current_user_role() = 'KEPALA_UNIT' and unit_code = public.current_user_unit()))
-  with check (public.is_management_or_admin() or (public.current_user_role() = 'KEPALA_UNIT' and unit_code = public.current_user_unit()));
+  using (public.is_management_or_admin() or (public.current_user_role() in ('KEPALA_UNIT', 'KA_INSTALASI') and unit_code = public.current_user_unit()))
+  with check (public.is_management_or_admin() or (public.current_user_role() in ('KEPALA_UNIT', 'KA_INSTALASI') and unit_code = public.current_user_unit()));
 
 -- Profiles: user membaca profil sendiri, Manajemen/Admin baca semua
 create policy "profiles_read" on public.profiles for select to authenticated
@@ -255,8 +256,9 @@ begin
     if new.role is distinct from old.role
        or new.unit_code is distinct from old.unit_code
        or new.username is distinct from old.username
-       or new.status_aktif is distinct from old.status_aktif then
-      raise exception 'Hanya Super Admin / Manajemen yang dapat mengubah username, role, unit, atau status aktif.';
+       or new.status_aktif is distinct from old.status_aktif
+       or new.rajal_poli_scope is distinct from old.rajal_poli_scope then
+      raise exception 'Hanya Super Admin / Manajemen yang dapat mengubah username, role, unit, cakupan poli, atau status aktif.';
     end if;
   end if;
   return new;
@@ -273,40 +275,40 @@ create policy "rbac_read" on public.role_permissions for select to authenticated
 create policy "rbac_write" on public.role_permissions for all to authenticated
   using (public.is_management_or_admin()) with check (public.is_management_or_admin());
 
--- Service Records: isolasi ketat per unit, kecuali Manajemen & Super Admin
+-- Service Records: isolasi ketat per unit, kecuali Manajemen, Super Admin & MOD
 create policy "records_select" on public.service_records for select to authenticated
-  using (public.is_management_or_admin() or unit_code = public.current_user_unit());
+  using (public.is_management_or_admin() or public.current_user_role() = 'MOD' or unit_code = public.current_user_unit());
 create policy "records_insert" on public.service_records for insert to authenticated
-  with check (public.is_management_or_admin() or (unit_code = public.current_user_unit() and public.current_user_role() in ('KEPALA_UNIT', 'STAF_UNIT')));
+  with check (public.is_management_or_admin() or public.current_user_role() = 'MOD' or (unit_code = public.current_user_unit() and public.current_user_role() in ('KEPALA_UNIT', 'KA_INSTALASI', 'STAF_UNIT')));
 create policy "records_update" on public.service_records for update to authenticated
-  using (public.is_management_or_admin() or unit_code = public.current_user_unit())
-  with check (public.is_management_or_admin() or unit_code = public.current_user_unit());
+  using (public.is_management_or_admin() or public.current_user_role() = 'MOD' or unit_code = public.current_user_unit())
+  with check (public.is_management_or_admin() or public.current_user_role() = 'MOD' or unit_code = public.current_user_unit());
 create policy "records_delete" on public.service_records for delete to authenticated
-  using (public.is_management_or_admin() or (unit_code = public.current_user_unit() and public.current_user_role() = 'KEPALA_UNIT'));
+  using (public.is_management_or_admin() or (unit_code = public.current_user_unit() and public.current_user_role() in ('KEPALA_UNIT', 'KA_INSTALASI')));
 
--- Cross-unit Referrals: pengirim, penerima, atau Manajemen/Admin
+-- Cross-unit Referrals: pengirim, penerima, atau Manajemen/Admin/MOD
 create policy "referrals_select" on public.cross_unit_referrals for select to authenticated
-  using (public.is_management_or_admin() or from_unit = public.current_user_unit() or to_unit = public.current_user_unit());
+  using (public.is_management_or_admin() or public.current_user_role() = 'MOD' or from_unit = public.current_user_unit() or to_unit = public.current_user_unit());
 create policy "referrals_insert" on public.cross_unit_referrals for insert to authenticated
-  with check (public.is_management_or_admin() or from_unit = public.current_user_unit());
+  with check (public.is_management_or_admin() or public.current_user_role() = 'MOD' or from_unit = public.current_user_unit());
 create policy "referrals_update" on public.cross_unit_referrals for update to authenticated
-  using (public.is_management_or_admin() or from_unit = public.current_user_unit() or to_unit = public.current_user_unit());
+  using (public.is_management_or_admin() or public.current_user_role() = 'MOD' or from_unit = public.current_user_unit() or to_unit = public.current_user_unit());
 
 -- Notifications
 create policy "notif_select" on public.notifications for select to authenticated
-  using (public.is_management_or_admin() or target_unit = 'ALL' or target_unit = public.current_user_unit());
+  using (public.is_management_or_admin() or public.current_user_role() = 'MOD' or target_unit = 'ALL' or target_unit = public.current_user_unit());
 create policy "notif_insert" on public.notifications for insert to authenticated with check (true);
 create policy "notif_update" on public.notifications for update to authenticated
-  using (public.is_management_or_admin() or target_unit = 'ALL' or target_unit = public.current_user_unit());
+  using (public.is_management_or_admin() or public.current_user_role() = 'MOD' or target_unit = 'ALL' or target_unit = public.current_user_unit());
 
 -- Audit Logs: APPEND-ONLY (tidak dapat diubah/dihapus dari aplikasi)
 create policy "audit_select" on public.audit_logs for select to authenticated
-  using (public.is_management_or_admin() or (public.current_user_role() = 'KEPALA_UNIT' and unit_code = public.current_user_unit()));
+  using (public.is_management_or_admin() or public.current_user_role() = 'MOD' or (public.current_user_role() in ('KEPALA_UNIT', 'KA_INSTALASI') and unit_code = public.current_user_unit()));
 create policy "audit_insert" on public.audit_logs for insert to authenticated with check (true);
 
 -- Report Logs
 create policy "report_logs_select" on public.report_logs for select to authenticated
-  using (public.is_management_or_admin() or unit_scope = public.current_user_unit());
+  using (public.is_management_or_admin() or public.current_user_role() = 'MOD' or unit_scope = public.current_user_unit());
 create policy "report_logs_insert" on public.report_logs for insert to authenticated with check (true);
 
 -- ============================================================================
@@ -388,8 +390,10 @@ insert into public.units (code, name, short_name, category, sla_label, sla_max_m
 on conflict (code) do nothing;
 
 insert into public.role_permissions (role, dashboard, input_data, edit_data, hapus_data, verifikasi_hasil, integrasi_rujukan, generate_laporan, master_data, audit_log, manajemen_user_role, akses_lintas_unit) values
-  ('SUPER_ADMIN', true, true, true, true, true, true, true, true, true, true, true),
-  ('MANAJEMEN',   true, false, false, false, false, true, true, true, true, true, true),
-  ('KEPALA_UNIT', true, true, true, true, true, true, true, true, true, false, false),
-  ('STAF_UNIT',   true, true, true, false, true, true, false, false, false, false, false)
+  ('SUPER_ADMIN',  true, true, true, true, true, true, true, true, true, true, true),
+  ('MANAJEMEN',    true, false, false, false, false, true, true, true, true, true, true),
+  ('KA_INSTALASI', true, true, true, true, true, true, true, true, true, false, false),
+  ('KEPALA_UNIT',  true, true, true, true, true, true, true, true, true, false, false),
+  ('MOD',          true, true, true, false, true, true, true, false, true, false, true),
+  ('STAF_UNIT',    true, true, true, false, true, true, false, false, false, false, false)
 on conflict (role) do nothing;
