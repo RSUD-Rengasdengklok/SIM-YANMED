@@ -42,6 +42,7 @@ import { handleBdrsSupabaseRequest } from './bdrsSupabase';
 import { fetchPublicRanapTvSupabase, handleRanapSupabaseRequest } from './ranapSupabase';
 import { fetchPublicIgdTvSupabase, handleIgdSupabaseRequest } from './igdSupabase';
 import { fetchPublicIpiTvSupabase, handleIpiSupabaseRequest } from './ipiSupabase';
+import { handlePmkpSupabaseRequest } from './pmkpSupabase';
 import { handleRmSupabaseRequest } from './rmSupabase';
 import { normalizeRanapZone } from '../shared/ranap';
 
@@ -1355,6 +1356,18 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const ipiHandled = await handleIpiSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
   if (ipiHandled !== null) {
     return ipiHandled;
+  }
+
+  const pmkpHandled = await handlePmkpSupabaseRequest<T>(
+    rawPath,
+    params,
+    method,
+    body,
+    cachedProfile,
+    cachedRecords
+  );
+  if (pmkpHandled !== null) {
+    return pmkpHandled;
   }
 
   throw new Error(`Endpoint ${method} ${rawPath} tidak didukung pada mode Supabase.`);
