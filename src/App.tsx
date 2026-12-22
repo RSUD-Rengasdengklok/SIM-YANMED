@@ -11,6 +11,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ClipboardCheck,
   ClipboardList,
   Database,
   Download,
@@ -79,6 +80,7 @@ import { RanapView } from './components/RanapView';
 import { IgdView } from './components/IgdView';
 import { IpiView } from './components/IpiView';
 import { RmView } from './components/RmView';
+import { PmkpView } from './components/PmkpView';
 import { TvSlideTab, UnifiedTvDisplay } from './components/UnifiedTvDisplay';
 import rsudLogo from './assets/images/logo-rsud-rengasdengklok.png';
 
@@ -90,6 +92,7 @@ type NavTab =
   | 'ipi'
   | 'bdrs'
   | 'rm'
+  | 'pmkp'
   | 'integrasi'
   | 'laporan'
   | 'master'
@@ -145,6 +148,7 @@ export default function App() {
   const [igdRefreshTick, setIgdRefreshTick] = useState(0);
   const [ipiRefreshTick, setIpiRefreshTick] = useState(0);
   const [rmRefreshTick, setRmRefreshTick] = useState(0);
+  const [pmkpRefreshTick, setPmkpRefreshTick] = useState(0);
   const [tvState, setTvState] = useState<{ open: boolean; defaultTab: TvSlideTab }>({
     open: false,
     defaultTab: 'ranap',
@@ -413,20 +417,28 @@ export default function App() {
             const rec = msg.payload as ServiceRecord;
             setRecords((prev) => prev.map((p) => (p.id === rec.id ? rec : p)));
             refreshAnalytics(unitScope, filter);
+            setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'bdrs:updated') {
             setBdrsRefreshTick((n) => n + 1);
           } else if (msg.event === 'ranap:updated') {
             setRanapRefreshTick((n) => n + 1);
+            setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'igd:updated') {
             setIgdRefreshTick((n) => n + 1);
+            setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'ipi:updated') {
             setIpiRefreshTick((n) => n + 1);
+            setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'rm:updated') {
             setRmRefreshTick((n) => n + 1);
+            setPmkpRefreshTick((n) => n + 1);
+          } else if (msg.event === 'pmkp:updated') {
+            setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'record:deleted') {
             const { id } = msg.payload as { id: string };
             setRecords((prev) => prev.filter((p) => p.id !== id));
             refreshAnalytics(unitScope, filter);
+            setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'referral:created') {
             const rf = msg.payload as CrossUnitReferral;
             setReferrals((prev) => (prev.some((p) => p.id === rf.id) ? prev : [rf, ...prev]));
@@ -649,6 +661,7 @@ export default function App() {
     { key: 'ipi', label: 'Intensif & Perina', shortLabel: 'Intensif', icon: HeartPulse, show: canIpi },
     { key: 'bdrs', label: 'BDRS', shortLabel: 'BDRS', icon: Droplets, show: canBdrs },
     { key: 'rm', label: 'Rekam Medis', shortLabel: 'Rekam Medis', icon: FileCheck2, show: canRm },
+    { key: 'pmkp', label: 'Mutu PMKP', shortLabel: 'Mutu PMKP', icon: ClipboardCheck, show: can('dashboard') },
     { key: 'integrasi', label: 'Integrasi Rujukan', shortLabel: 'Integrasi', icon: ArrowLeftRight, show: can('integrasi_rujukan') },
     { key: 'laporan', label: 'Pusat Laporan', shortLabel: 'Laporan', icon: FileBarChart2, show: can('generate_laporan') },
     { key: 'master', label: 'Master Data', shortLabel: 'Master', icon: Database, show: can('master_data') },
@@ -1403,6 +1416,15 @@ export default function App() {
                 master={master}
                 isDark={darkMode}
                 refreshTrigger={rmRefreshTick}
+                onToast={pushToast}
+              />
+            )}
+
+            {activeTab === 'pmkp' && can('dashboard') && (
+              <PmkpView
+                user={user}
+                isDark={darkMode}
+                refreshTrigger={pmkpRefreshTick}
                 onToast={pushToast}
               />
             )}

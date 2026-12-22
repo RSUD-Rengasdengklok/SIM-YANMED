@@ -91,6 +91,7 @@ import {
   createInitialBdrsSeed,
   createInitialIgdSeed,
   createInitialIpiSeed,
+  createInitialPmkpSeed,
   createInitialRanapSeed,
   createInitialRmSeed,
   createInitialSeedState,
@@ -102,6 +103,27 @@ import {
   StoredUser,
   verifyPassword,
 } from './server/seedData.ts';
+import {
+  AHRQ_QUESTIONS,
+  computeAhrqAnalytics,
+  computeIkpRiskGrading,
+  evaluatePmkpTarget,
+  IkpInvestigationStatus,
+  IkpJenis,
+  PMKP_GOVERNANCE,
+  PMKP_INDICATOR_MAP,
+  PMKP_INDICATORS,
+  PMKP_UNIT_MAP,
+  PmkpAutoMetric,
+  PmkpComputedIndicator,
+  PmkpCultureSurveyResponse,
+  PmkpIkpReport,
+  PmkpMonthlyEntry,
+  PmkpPdsaDecision,
+  PmkpStateBundle,
+  PmkpValidationStatus,
+  sanitizePmkpChecks,
+} from './src/shared/pmkp.ts';
 import {
   buildIpiPublicTvPayload,
   calcIpiDaysBetween,
@@ -797,6 +819,7 @@ app.post('/api/records', requireAuth, requireFeature('input_data'), (req: Authed
     statusWaktuTunggu,
     catatanKlinis: String(body.catatanKlinis || ''),
     nilaiTambahan: String(body.nilaiTambahan || ''),
+    pmkpChecks: sanitizePmkpChecks(body.pmkpChecks),
     referralId: body.referralId ? String(body.referralId) : undefined,
     updatedBy: user.namaLengkap,
     updatedAt: nowWib,
@@ -1084,6 +1107,7 @@ app.put('/api/records/:id', requireAuth, requireFeature('edit_data'), (req: Auth
     statusWaktuTunggu,
     catatanKlinis: String(body.catatanKlinis ?? existing.catatanKlinis ?? ''),
     nilaiTambahan: String(body.nilaiTambahan ?? existing.nilaiTambahan ?? ''),
+    pmkpChecks: body.pmkpChecks !== undefined ? sanitizePmkpChecks(body.pmkpChecks) : existing.pmkpChecks,
     updatedBy: user.namaLengkap,
     updatedAt: formatIndoDateTime(new Date().toISOString()),
   };
@@ -5718,6 +5742,994 @@ app.post('/api/ipi/reset', requireAuth, (req: AuthedRequest, res) => {
   pushAudit(user, 'UPDATE', 'ipi_episodes', 'RESET', 'ICU', 'Mereset data demo modul Intensif & Perinatologi ke kondisi awal', null, null);
   broadcastEvent('ipi:updated', { action: 'reset' }, 'ICU');
   res.json({ ...buildIpiBootstrapResponse(), message: 'Data simulasi Intensif & Perinatologi berhasil direset.' });
+});
+
+// ===================== MUTU PMKP (Pedoman PMKP 2025) =====================
+const PMKP_MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
+const PMKP_MONTH_FULL = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+function isValidYearMonth(input: unknown): input is string {
+  return typeof input === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(input);
+}
+
+function formatMonthLabelIndo(ym: string): string {
+  const [yStr, mStr] = ym.split('-');
+  const mIdx = Number(mStr) - 1;
+  return `${PMKP_MONTH_FULL[mIdx] || mStr} ${yStr}`;
+}
+
+function shiftYearMonth(ym: string, deltaMonths: number): string {
+  const [yStr, mStr] = ym.split('-');
+  const total = Number(yStr) * 12 + (Number(mStr) - 1) + deltaMonths;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  return `${ny}-${String(nm).padStart(2, '0')}`;
+}
+
+function ensurePmkpState(): PmkpStateBundle {
+  if (!state.pmkp) {
+    state.pmkp = createInitialPmkpSeed();
+    saveState(state);
+  }
+  return state.pmkp;
+}
+
+const PMKP_CHECK_TO_INDICATORS: Record<string, string[]> = {
+  rj_wait_le_60: ['INM-05', 'IMPRS-09', 'IMU-RJ-01'],
+  rj_open_08: ['IMU-RJ-02'],
+  ri_visite_06_14: ['INM-07'],
+  ri_asesmen_24h: ['IMU-RI-01'],
+  ri_cp_patuh: ['INM-10'],
+  ri_jatuh_3upaya: ['INM-11', 'IMPRS-06'],
+  igd_respon_le_5: ['IMU-IGD-01'],
+  icu_fall_severe: ['IMU-ICU-01'],
+  icu_readmit_72h: ['IMU-ICU-02'],
+  picu_readmit_48h: ['IMU-PICU-01'],
+  picu_transfer_stabil: ['IMU-PICU-02'],
+  nicu_bblr_hidup: ['IMU-NICU-01'],
+  nicu_asfiksia_hidup: ['IMU-NICU-02'],
+  perina_imd_1h: ['IMU-PERINA-01'],
+  perina_pmk: ['IMU-PERINA-02'],
+  perina_edukasi_asi: ['IMU-PERINA-03'],
+  ibs_ssc_lengkap: ['IMPRS-04', 'IMU-IBS-01'],
+  ibs_zero_foreign: ['IMU-IBS-02'],
+  ibs_tunda_gt_1j: ['INM-06'],
+  vk_sc_cito_30m: ['INM-04', 'IMPRS-07', 'IMU-VK-01'],
+  vk_peb_protap: ['IMU-VK-02'],
+  giz_tepat_waktu: ['IMU-GIZ-01'],
+  giz_tepat_diet: ['IMU-GIZ-02'],
+  giz_sisa_gt_20: ['IMU-GIZ-03'],
+  far_fornas: ['INM-09'],
+  far_double_check: ['IMPRS-03', 'IMU-FAR-01'],
+  far_zero_error: ['IMU-FAR-02'],
+  rad_thorax_24h: ['IMU-RAD-01'],
+  rad_reject_foto: ['IMU-RAD-02'],
+  lab_kritis_30m: ['INM-08', 'IMPRS-02', 'IMU-LAB-01'],
+  lab_tat_tepat: ['IMU-LAB-02'],
+  lab_zero_nsi: ['IMU-LAB-03'],
+  rm_resume_24h: ['IMU-RM-01'],
+  rm_coding_24h: ['IMU-RM-02'],
+  cssd_alkes_jadwal: ['IMU-CSSD-01'],
+  pjz_dekontaminasi: ['IMU-PJZ-01'],
+};
+
+const AUDIT_OPERATIONAL_UNITS = new Set<string>([
+  'RAD',
+  'LAB',
+  'FAR',
+  'GIZ',
+  'REH',
+  'BDR',
+  'RM',
+  'CSSD',
+  'PJZ',
+  'IGD',
+  'RJ',
+  'RI',
+  'ICU',
+  'IBS',
+  'VK',
+]);
+
+function toAuditUnitCode(code: string): UnitCode | 'ALL' {
+  return AUDIT_OPERATIONAL_UNITS.has(code) ? (code as UnitCode) : 'ALL';
+}
+
+function computePmkpAutoMetricsForMonth(month: string): Map<string, PmkpAutoMetric> {
+  const acc = new Map<string, { num: number; den: number; sources: Set<string> }>();
+  const add = (id: string, numInc: number, denInc: number, src: string) => {
+    const cur = acc.get(id) || { num: 0, den: 0, sources: new Set<string>() };
+    cur.num += numInc;
+    cur.den += denInc;
+    cur.sources.add(src);
+    acc.set(id, cur);
+  };
+
+  // 1. Operational ServiceRecords + pmkpChecks
+  const monthRecords = state.records.filter((r) => {
+    const d = String(r.tanggalMasuk || '');
+    return d.startsWith(month);
+  });
+
+  for (const r of monthRecords) {
+    if (r.pmkpChecks && typeof r.pmkpChecks === 'object') {
+      for (const [checkKey, val] of Object.entries(r.pmkpChecks)) {
+        if (typeof val !== 'boolean') continue;
+        const targets = PMKP_CHECK_TO_INDICATORS[checkKey];
+        if (!targets) continue;
+        for (const indId of targets) {
+          add(indId, val ? 1 : 0, 1, `Ceklis transaksi ${r.unitCode}`);
+        }
+      }
+    }
+
+    // Live fallback signals from RAD & LAB operational records when check not explicitly ticked
+    if (r.unitCode === 'RAD') {
+      const isThorax = Boolean(r.isThorax) || String(r.jenisPemeriksaan || '').toLowerCase().includes('thorax');
+      if (isThorax && !(r.pmkpChecks && 'rad_thorax_24h' in r.pmkpChecks)) {
+        const within24h = Number(r.durasiMenit || 0) <= 1440;
+        add('IMU-RAD-01', within24h ? 1 : 0, 1, 'Transaksi Radiologi (Thorax)');
+      }
+      if (!(r.pmkpChecks && 'rad_reject_foto' in r.pmkpChecks)) {
+        const isReject = r.statusFilm === 'Reject';
+        add('IMU-RAD-02', isReject ? 1 : 0, 1, 'Transaksi Radiologi (Reject)');
+      }
+    } else if (r.unitCode === 'LAB') {
+      if (!(r.pmkpChecks && 'lab_tat_tepat' in r.pmkpChecks)) {
+        const onTime = Number(r.durasiMenit || 0) <= 120;
+        add('IMU-LAB-02', onTime ? 1 : 0, 1, 'Transaksi Laboratorium (TAT)');
+      }
+    }
+  }
+
+  // 2. Defensive aggregation from IGD patients
+  if (state.igd?.patients?.length) {
+    for (const p of state.igd.patients) {
+      const arr = p.timestamps?.arrivalAt || '';
+      const doc = p.timestamps?.doctorSeenAt || '';
+      if (!arr.startsWith(month)) continue;
+      const arrMs = Date.parse(arr);
+      const docMs = Date.parse(doc);
+      if (Number.isFinite(arrMs) && Number.isFinite(docMs) && docMs >= arrMs) {
+        const mins = (docMs - arrMs) / 60000;
+        add('IMU-IGD-01', mins <= 5 ? 1 : 0, 1, 'Modul IGD (Respon Time)');
+      }
+    }
+  }
+
+  // 3. Defensive aggregation from IPI SKP logs
+  if (state.ipi?.skpLogs?.length) {
+    for (const log of state.ipi.skpLogs) {
+      if (!String(log.tanggal || '').startsWith(month)) continue;
+      if (log.skp1Den > 0) {
+        add('INM-03', Number(log.skp1Num || 0), Number(log.skp1Den || 0), 'Log SKP Intensif');
+        add('IMPRS-01', Number(log.skp1Num || 0), Number(log.skp1Den || 0), 'Log SKP Intensif');
+      }
+      if (log.skp5Den > 0) {
+        add('INM-01', Number(log.skp5Num || 0), Number(log.skp5Den || 0), 'Log SKP Intensif');
+        add('IMPRS-05', Number(log.skp5Num || 0), Number(log.skp5Den || 0), 'Log SKP Intensif');
+      }
+    }
+  }
+
+  // 4. Defensive aggregation from Rekam Medis coding completion
+  const rmInap = state.rm?.inap?.filter((c) => c.periodYm === month) || [];
+  const rmJalan = state.rm?.jalan?.filter((c) => c.periodYm === month) || [];
+  for (const c of [...rmInap, ...rmJalan]) {
+    add('IMU-RM-02', c.statusKoding === 'Sudah' ? 1 : 0, 1, 'Modul Rekam Medis (Coding)');
+  }
+
+  const out = new Map<string, PmkpAutoMetric>();
+  for (const def of PMKP_INDICATORS) {
+    const bucket = acc.get(def.id);
+    if (bucket && bucket.den > 0) {
+      out.set(def.id, {
+        numerator: bucket.num,
+        denominator: bucket.den,
+        indexScore: null,
+        sourceDetail: `Agregasi otomatis (${Array.from(bucket.sources).join(', ')}): ${bucket.num}/${bucket.den}`,
+        hasLiveSignal: true,
+      });
+    } else {
+      out.set(def.id, {
+        numerator: 0,
+        denominator: 0,
+        indexScore: null,
+        sourceDetail:
+          def.dataMode === 'AUTO_HYBRID'
+            ? 'Belum ada transaksi tercatat bulan ini — dapat diinput manual atau konfirmasi nihil (0/TDD).'
+            : 'Indikator input manual bulanan/semesteran.',
+        hasLiveSignal: false,
+      });
+    }
+  }
+  return out;
+}
+
+function resolveIndicatorSnapshot(
+  def: (typeof PMKP_INDICATORS)[number],
+  month: string,
+  pmkp: PmkpStateBundle,
+  autoMap: Map<string, PmkpAutoMetric>
+) {
+  const autoMetric = autoMap.get(def.id) || {
+    numerator: 0,
+    denominator: 0,
+    indexScore: null,
+    sourceDetail: '',
+    hasLiveSignal: false,
+  };
+  const entry = pmkp.entries[`${month}__${def.id}`] || null;
+  const forceManual = def.dataMode === 'MANUAL' || Boolean(entry?.useManualOverride);
+
+  let effectiveSource: 'AUTO' | 'MANUAL' | 'NONE' = 'NONE';
+  let numerator: number | null = null;
+  let denominator: number | null = null;
+  let achievedValue: number | null = null;
+  let isZeroConfirmed = false;
+
+  if (forceManual && entry) {
+    effectiveSource = 'MANUAL';
+    isZeroConfirmed = Boolean(entry.isZeroConfirmed);
+    if (isZeroConfirmed) {
+      numerator = 0;
+      denominator = 0;
+      achievedValue = null;
+    } else if (def.unitMeasure === 'INDEX') {
+      achievedValue =
+        entry.indexScore !== null && entry.indexScore !== undefined && Number.isFinite(entry.indexScore)
+          ? Number(Number(entry.indexScore).toFixed(2))
+          : null;
+    } else {
+      numerator = entry.numerator ?? null;
+      denominator = entry.denominator ?? null;
+      if (numerator !== null && denominator !== null && denominator > 0) {
+        achievedValue = Number(((numerator / denominator) * 100).toFixed(2));
+      }
+    }
+  } else if (def.dataMode === 'AUTO_HYBRID' && autoMetric.hasLiveSignal) {
+    effectiveSource = 'AUTO';
+    numerator = autoMetric.numerator;
+    denominator = autoMetric.denominator;
+    achievedValue = denominator > 0 ? Number(((numerator / denominator) * 100).toFixed(2)) : null;
+  } else if (entry) {
+    effectiveSource = 'MANUAL';
+    isZeroConfirmed = Boolean(entry.isZeroConfirmed);
+    numerator = entry.numerator ?? null;
+    denominator = entry.denominator ?? null;
+    if (def.unitMeasure === 'INDEX') {
+      achievedValue = entry.indexScore ?? null;
+    } else if (!isZeroConfirmed && numerator !== null && denominator !== null && denominator > 0) {
+      achievedValue = Number(((numerator / denominator) * 100).toFixed(2));
+    }
+  }
+
+  const meetsTarget = evaluatePmkpTarget(achievedValue, def.targetValue, def.targetOperator);
+  const validationStatus: PmkpValidationStatus = entry?.validationStatus || 'BELUM_INPUT';
+  const pdsaDecision: PmkpPdsaDecision = entry?.pdsa?.decision || 'BELUM';
+
+  return {
+    autoMetric,
+    entry,
+    effectiveSource,
+    numerator,
+    denominator,
+    achievedValue,
+    isZeroConfirmed,
+    meetsTarget,
+    validationStatus,
+    pdsaDecision,
+  };
+}
+
+function buildPmkpSummaryPayload(month: string) {
+  const pmkp = ensurePmkpState();
+  const autoCache = new Map<string, Map<string, PmkpAutoMetric>>();
+  const getAuto = (ym: string) => {
+    let cached = autoCache.get(ym);
+    if (!cached) {
+      cached = computePmkpAutoMetricsForMonth(ym);
+      autoCache.set(ym, cached);
+    }
+    return cached;
+  };
+
+  const trendMonths = Array.from({ length: 12 }, (_, idx) => shiftYearMonth(month, idx - 11));
+  const currentAuto = getAuto(month);
+
+  const indicators: PmkpComputedIndicator[] = PMKP_INDICATORS.map((def) => {
+    const snap = resolveIndicatorSnapshot(def, month, pmkp, currentAuto);
+    const trend12Months = trendMonths.map((ym) => {
+      const mSnap = ym === month ? snap : resolveIndicatorSnapshot(def, ym, pmkp, getAuto(ym));
+      const mIdx = Number(ym.split('-')[1]) - 1;
+      return {
+        month: ym,
+        label: PMKP_MONTH_SHORT[mIdx] || ym,
+        value: mSnap.achievedValue,
+        meetsTarget: mSnap.meetsTarget,
+        validationStatus: mSnap.validationStatus,
+      };
+    });
+
+    return {
+      def,
+      month,
+      ...snap,
+      trend12Months,
+    };
+  });
+
+  const evaluatedCount = indicators.filter((i) => i.meetsTarget !== null).length;
+  const metCount = indicators.filter((i) => i.meetsTarget === true).length;
+  const belowTargetCount = indicators.filter((i) => i.meetsTarget === false).length;
+  const validatedCount = indicators.filter(
+    (i) => i.validationStatus === 'VALID' || i.validationStatus === 'VALID_DENGAN_CATATAN'
+  ).length;
+  const pendingValidationCount = indicators.filter(
+    (i) => i.validationStatus === 'MENUNGGU_KARU' || i.validationStatus === 'MENUNGGU_PMKP'
+  ).length;
+  const pdsaCount = indicators.filter((i) => i.pdsaDecision !== 'BELUM').length;
+
+  const ikpReports = [...pmkp.ikpReports].sort((a, b) =>
+    `${b.incidentDate} ${b.incidentTime}`.localeCompare(`${a.incidentDate} ${a.incidentTime}`)
+  );
+  const ikpHighExtremeCount = ikpReports.filter(
+    (r) => (r.riskBand === 'KUNING' || r.riskBand === 'MERAH') && r.investigationStatus !== 'SELESAI'
+  ).length;
+
+  const cultureResponses = [...pmkp.cultureSurveys].sort((a, b) => b.submittedAt.localeCompare(a.submittedAt));
+  const cultureAnalytics = computeAhrqAnalytics(cultureResponses);
+
+  // Day of month check for Mutu Fasyankes Kemenkes deadline (before day 10)
+  const wibNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const currentDayOfMonth = wibNow.getUTCDate();
+  const mutuFasyankesDueSoon = currentDayOfMonth < PMKP_GOVERNANCE.kemenkesDeadlineDay;
+
+  return {
+    month,
+    monthLabel: formatMonthLabelIndo(month),
+    currentDayOfMonth,
+    mutuFasyankesDueSoon,
+    governance: PMKP_GOVERNANCE,
+    indicators,
+    kpi: {
+      totalIndicators: indicators.length,
+      evaluatedCount,
+      metCount,
+      belowTargetCount,
+      validatedCount,
+      pendingValidationCount,
+      pdsaCount,
+      ikpCount: ikpReports.length,
+      ikpHighExtremeCount,
+      cultureRespondents: cultureResponses.length,
+      culturePositiveRate: cultureAnalytics.overallPositiveRate,
+    },
+    ikpReports,
+    cultureResponses,
+    cultureAnalytics,
+  };
+}
+
+function maskPatientName(name: string): string {
+  const clean = name.trim();
+  if (!clean) return 'Anonim';
+  if (/^(Tn|Ny|An|By|Sdr|Sdri)\.\s*[A-Z]\./i.test(clean)) return clean;
+  const parts = clean.split(/\s+/).filter(Boolean);
+  const initials = parts
+    .slice(0, 3)
+    .map((p) => `${p[0].toUpperCase()}.`)
+    .join('');
+  return `Pasien ${initials}`;
+}
+
+function maskMrNumber(mr: string): string {
+  const clean = mr.trim();
+  if (!clean) return 'RM-****';
+  if (clean.includes('****')) return clean;
+  const tail = clean.slice(-2);
+  return `RM-****${tail}`;
+}
+
+app.get('/api/pmkp/summary', requireAuth, (req: AuthedRequest, res) => {
+  const qMonth = req.query.month;
+  const month = isValidYearMonth(qMonth) ? qMonth : '2026-12';
+  res.json(buildPmkpSummaryPayload(month));
+});
+
+app.put('/api/pmkp/entries/:indicatorId', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const indicatorId = String(req.params.indicatorId || '');
+  const def = PMKP_INDICATOR_MAP.get(indicatorId);
+  if (!def) {
+    res.status(404).json({ error: 'Indikator PMKP tidak ditemukan.' });
+    return;
+  }
+
+  const body = (req.body || {}) as Record<string, unknown>;
+  const month = isValidYearMonth(body.month) ? body.month : '2026-12';
+  const pmkp = ensurePmkpState();
+  const key = `${month}__${indicatorId}`;
+  const nowIso = new Date().toISOString();
+
+  if (body.resetToAuto === true) {
+    const existing = pmkp.entries[key];
+    if (existing) {
+      delete pmkp.entries[key];
+      saveState(state);
+      pushAudit(user, 'UPDATE', 'pmkp_entries', key, toAuditUnitCode(def.unitCode), `Reset indikator ${def.code} (${month}) ke otomatis`, existing as unknown as Record<string, unknown>, null);
+      broadcastEvent('pmkp:updated', { action: 'entry_reset', indicatorId, month }, 'ALL');
+    }
+    res.json({ ok: true, month, indicatorId });
+    return;
+  }
+
+  const isZeroConfirmed = Boolean(body.isZeroConfirmed);
+  const useManualOverride = def.dataMode === 'MANUAL' ? true : Boolean(body.useManualOverride);
+  const submitToKaru = Boolean(body.submitToKaru);
+
+  let numerator: number | null = null;
+  let denominator: number | null = null;
+  let indexScore: number | null = null;
+
+  if (isZeroConfirmed) {
+    numerator = 0;
+    denominator = 0;
+    indexScore = null;
+  } else if (def.unitMeasure === 'INDEX') {
+    if (body.indexScore !== null && body.indexScore !== undefined && body.indexScore !== '') {
+      const val = Number(body.indexScore);
+      if (!Number.isFinite(val) || val < 0 || val > 100) {
+        res.status(400).json({ error: 'Skor indeks harus berupa angka antara 0 hingga 100.' });
+        return;
+      }
+      indexScore = Number(val.toFixed(2));
+    }
+  } else {
+    if (body.numerator !== null && body.numerator !== undefined && body.numerator !== '') {
+      const n = Number(body.numerator);
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ error: 'Numerator harus angka >= 0.' });
+        return;
+      }
+      numerator = Math.round(n);
+    }
+    if (body.denominator !== null && body.denominator !== undefined && body.denominator !== '') {
+      const d = Number(body.denominator);
+      if (!Number.isFinite(d) || d < 0) {
+        res.status(400).json({ error: 'Denominator harus angka >= 0.' });
+        return;
+      }
+      denominator = Math.round(d);
+    }
+  }
+
+  const existing = pmkp.entries[key];
+  const nextStatus: PmkpValidationStatus = submitToKaru
+    ? 'MENUNGGU_KARU'
+    : existing?.validationStatus === 'TIDAK_VALID' || !existing
+      ? 'DRAFT_UNIT'
+      : existing.validationStatus;
+
+  const entry: PmkpMonthlyEntry = {
+    ...(existing || {}),
+    id: key,
+    indicatorId,
+    month,
+    useManualOverride,
+    isZeroConfirmed,
+    numerator,
+    denominator,
+    indexScore,
+    evidenceNote: String(body.evidenceNote ?? existing?.evidenceNote ?? '').slice(0, 1000),
+    validationStatus: nextStatus,
+    ...(submitToKaru
+      ? {
+          picSubmittedAt: nowIso,
+          picSubmittedBy: user.namaLengkap,
+        }
+      : {}),
+    updatedAt: nowIso,
+    updatedBy: user.namaLengkap,
+  };
+
+  pmkp.entries[key] = entry;
+  saveState(state);
+  pushAudit(
+    user,
+    existing ? 'UPDATE' : 'INSERT',
+    'pmkp_entries',
+    key,
+    toAuditUnitCode(def.unitCode),
+    `${submitToKaru ? 'Mengajukan' : 'Menyimpan'} capaian ${def.code} (${month})`,
+    (existing || null) as unknown as Record<string, unknown> | null,
+    entry as unknown as Record<string, unknown>
+  );
+  broadcastEvent('pmkp:updated', { action: 'entry_saved', indicatorId, month }, 'ALL');
+  res.json({ entry });
+});
+
+app.post('/api/pmkp/entries/:indicatorId/verify-karu', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!['KEPALA_UNIT', 'MANAJEMEN', 'SUPER_ADMIN'].includes(user.role)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit, Manajemen, atau Super Admin yang dapat memverifikasi Tahap 2.' });
+    return;
+  }
+
+  const indicatorId = String(req.params.indicatorId || '');
+  const def = PMKP_INDICATOR_MAP.get(indicatorId);
+  if (!def) {
+    res.status(404).json({ error: 'Indikator PMKP tidak ditemukan.' });
+    return;
+  }
+
+  const body = (req.body || {}) as Record<string, unknown>;
+  const month = isValidYearMonth(body.month) ? body.month : '2026-12';
+  const approved = Boolean(body.approved);
+  const karuNote = String(body.karuNote || '').slice(0, 500);
+  const pmkp = ensurePmkpState();
+  const key = `${month}__${indicatorId}`;
+  const nowIso = new Date().toISOString();
+
+  const existing = pmkp.entries[key];
+  const autoSnap = !existing ? computePmkpAutoMetricsForMonth(month).get(indicatorId) : null;
+
+  const entry: PmkpMonthlyEntry = {
+    ...(existing || {
+      id: key,
+      indicatorId,
+      month,
+      useManualOverride: def.dataMode === 'MANUAL',
+      isZeroConfirmed: false,
+      numerator: autoSnap?.hasLiveSignal ? autoSnap.numerator : null,
+      denominator: autoSnap?.hasLiveSignal ? autoSnap.denominator : null,
+      indexScore: null,
+      evidenceNote: autoSnap?.sourceDetail || '',
+    }),
+    validationStatus: approved ? 'MENUNGGU_PMKP' : 'DRAFT_UNIT',
+    karuVerifiedAt: nowIso,
+    karuVerifiedBy: user.namaLengkap,
+    karuNote,
+    updatedAt: nowIso,
+    updatedBy: user.namaLengkap,
+  };
+
+  pmkp.entries[key] = entry;
+  saveState(state);
+  pushAudit(
+    user,
+    'UPDATE',
+    'pmkp_entries',
+    key,
+    toAuditUnitCode(def.unitCode),
+    `Verifikasi Karu ${def.code} (${month}): ${approved ? 'Disetujui -> PMKP' : 'Dikembalikan ke PIC'}`,
+    (existing || null) as unknown as Record<string, unknown> | null,
+    entry as unknown as Record<string, unknown>
+  );
+  broadcastEvent('pmkp:updated', { action: 'entry_verified_karu', indicatorId, month }, 'ALL');
+  res.json({ entry });
+});
+
+app.post('/api/pmkp/entries/:indicatorId/validate-pmkp', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!['MANAJEMEN', 'SUPER_ADMIN'].includes(user.role)) {
+    res.status(403).json({ error: 'Hanya Komite PMKP (Manajemen) atau Super Admin yang dapat melakukan validasi Tahap 3.' });
+    return;
+  }
+
+  const indicatorId = String(req.params.indicatorId || '');
+  const def = PMKP_INDICATOR_MAP.get(indicatorId);
+  if (!def) {
+    res.status(404).json({ error: 'Indikator PMKP tidak ditemukan.' });
+    return;
+  }
+
+  const body = (req.body || {}) as Record<string, unknown>;
+  const month = isValidYearMonth(body.month) ? body.month : '2026-12';
+  const decision = String(body.decision || '');
+  if (!['VALID', 'VALID_DENGAN_CATATAN', 'TIDAK_VALID'].includes(decision)) {
+    res.status(400).json({ error: 'Keputusan validasi PMKP tidak valid.' });
+    return;
+  }
+
+  const pmkpValidationNote = String(body.pmkpValidationNote || '').slice(0, 500);
+  const pmkp = ensurePmkpState();
+  const key = `${month}__${indicatorId}`;
+  const nowIso = new Date().toISOString();
+
+  const existing = pmkp.entries[key];
+  const autoSnap = !existing ? computePmkpAutoMetricsForMonth(month).get(indicatorId) : null;
+
+  const entry: PmkpMonthlyEntry = {
+    ...(existing || {
+      id: key,
+      indicatorId,
+      month,
+      useManualOverride: def.dataMode === 'MANUAL',
+      isZeroConfirmed: false,
+      numerator: autoSnap?.hasLiveSignal ? autoSnap.numerator : null,
+      denominator: autoSnap?.hasLiveSignal ? autoSnap.denominator : null,
+      indexScore: null,
+      evidenceNote: autoSnap?.sourceDetail || '',
+    }),
+    validationStatus: decision as PmkpValidationStatus,
+    pmkpValidatedAt: nowIso,
+    pmkpValidatedBy: user.namaLengkap,
+    pmkpValidationNote,
+    updatedAt: nowIso,
+    updatedBy: user.namaLengkap,
+  };
+
+  pmkp.entries[key] = entry;
+  saveState(state);
+  pushAudit(
+    user,
+    'UPDATE',
+    'pmkp_entries',
+    key,
+    toAuditUnitCode(def.unitCode),
+    `Validasi PMKP ${def.code} (${month}): ${decision}`,
+    (existing || null) as unknown as Record<string, unknown> | null,
+    entry as unknown as Record<string, unknown>
+  );
+  broadcastEvent('pmkp:updated', { action: 'entry_validated_pmkp', indicatorId, month }, 'ALL');
+  res.json({ entry });
+});
+
+app.put('/api/pmkp/entries/:indicatorId/pdsa', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const indicatorId = String(req.params.indicatorId || '');
+  const def = PMKP_INDICATOR_MAP.get(indicatorId);
+  if (!def) {
+    res.status(404).json({ error: 'Indikator PMKP tidak ditemukan.' });
+    return;
+  }
+
+  const body = (req.body || {}) as Record<string, unknown>;
+  const month = isValidYearMonth(body.month) ? body.month : '2026-12';
+  const decisionRaw = String(body.decision || 'BELUM');
+  if (!['BELUM', 'ADOPSI', 'ADAPTASI', 'ABANDON'].includes(decisionRaw)) {
+    res.status(400).json({ error: 'Keputusan Act PDSA tidak valid.' });
+    return;
+  }
+
+  const baselineVal =
+    body.baselineValue === null || body.baselineValue === undefined || body.baselineValue === ''
+      ? null
+      : Number(body.baselineValue);
+  const postVal =
+    body.postValue === null || body.postValue === undefined || body.postValue === ''
+      ? null
+      : Number(body.postValue);
+
+  if (baselineVal !== null && !Number.isFinite(baselineVal)) {
+    res.status(400).json({ error: 'Nilai baseline tidak valid.' });
+    return;
+  }
+  if (postVal !== null && !Number.isFinite(postVal)) {
+    res.status(400).json({ error: 'Nilai pasca-intervensi tidak valid.' });
+    return;
+  }
+
+  const pmkp = ensurePmkpState();
+  const key = `${month}__${indicatorId}`;
+  const nowIso = new Date().toISOString();
+  const existing = pmkp.entries[key];
+
+  const entry: PmkpMonthlyEntry = {
+    ...(existing || {
+      id: key,
+      indicatorId,
+      month,
+      useManualOverride: def.dataMode === 'MANUAL',
+      isZeroConfirmed: false,
+      numerator: null,
+      denominator: null,
+      indexScore: null,
+      evidenceNote: '',
+      validationStatus: 'BELUM_INPUT' as PmkpValidationStatus,
+    }),
+    pdsa: {
+      plan: String(body.plan || '').slice(0, 1000),
+      doAction: String(body.doAction || '').slice(0, 1000),
+      baselineValue: baselineVal,
+      postValue: postVal,
+      studyAnalysis: String(body.studyAnalysis || '').slice(0, 1000),
+      decision: decisionRaw as PmkpPdsaDecision,
+      actNote: String(body.actNote || '').slice(0, 1000),
+      updatedAt: nowIso,
+      updatedBy: user.namaLengkap,
+    },
+    updatedAt: nowIso,
+    updatedBy: user.namaLengkap,
+  };
+
+  pmkp.entries[key] = entry;
+  saveState(state);
+  pushAudit(
+    user,
+    'UPDATE',
+    'pmkp_entries',
+    key,
+    toAuditUnitCode(def.unitCode),
+    `Memperbarui evaluasi PDSA ${def.code} (${month}): ${decisionRaw}`,
+    (existing || null) as unknown as Record<string, unknown> | null,
+    entry as unknown as Record<string, unknown>
+  );
+  broadcastEvent('pmkp:updated', { action: 'pdsa_saved', indicatorId, month }, 'ALL');
+  res.json({ entry });
+});
+
+app.post('/api/pmkp/ikp', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const body = (req.body || {}) as Record<string, unknown>;
+  const incidentDate = String(body.incidentDate || '');
+  const incidentTime = String(body.incidentTime || '08:00');
+  const incidentTitle = String(body.incidentTitle || '').trim();
+  const chronology = String(body.chronology || '').trim();
+  const jenisRaw = String(body.jenisInsiden || 'KNC');
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(incidentDate)) {
+    res.status(400).json({ error: 'Tanggal kejadian wajib berformat YYYY-MM-DD.' });
+    return;
+  }
+  if (!incidentTitle || !chronology) {
+    res.status(400).json({ error: 'Judul insiden dan kronologis singkat wajib diisi.' });
+    return;
+  }
+  if (!['KPC', 'KNC', 'KTC', 'KTD', 'SENTINEL'].includes(jenisRaw)) {
+    res.status(400).json({ error: 'Jenis insiden tidak valid.' });
+    return;
+  }
+
+  const dampakScore = Math.round(Number(body.dampakScore));
+  const probabilitasScore = Math.round(Number(body.probabilitasScore));
+  if (!Number.isFinite(dampakScore) || dampakScore < 1 || dampakScore > 5) {
+    res.status(400).json({ error: 'Skor dampak harus antara 1 dan 5.' });
+    return;
+  }
+  if (!Number.isFinite(probabilitasScore) || probabilitasScore < 1 || probabilitasScore > 5) {
+    res.status(400).json({ error: 'Skor probabilitas harus antara 1 dan 5.' });
+    return;
+  }
+
+  const grading = computeIkpRiskGrading(dampakScore, probabilitasScore);
+  const pmkp = ensurePmkpState();
+  const nowIso = new Date().toISOString();
+  const unitCode = String(body.unitCode || 'RI');
+  const unitMeta = PMKP_UNIT_MAP.get(unitCode);
+  const patientDeidentified = body.patientDeidentified !== false;
+  const rawName = String(body.patientName || '').trim();
+  const rawRm = String(body.medicalRecordNumber || '').trim();
+
+  const seq = pmkp.ikpReports.length + 1;
+  const ymPart = incidentDate.slice(0, 7).replace('-', '/');
+  const id = `IKP-${Date.now()}`;
+
+  const genderRaw = String(body.patientGender || 'Laki-laki');
+  const patientGender = (['Laki-laki', 'Perempuan', 'Tidak Diketahui'].includes(genderRaw)
+    ? genderRaw
+    : 'Tidak Diketahui') as PmkpIkpReport['patientGender'];
+
+  const payerRaw = String(body.payerType || 'BPJS');
+  const payerType = (['Umum', 'BPJS', 'Asuransi Lain'].includes(payerRaw)
+    ? payerRaw
+    : 'BPJS') as PmkpIkpReport['payerType'];
+
+  const targetRaw = String(body.affectedTarget || 'Pasien');
+  const affectedTarget = (['Pasien', 'Keluarga', 'Karyawan', 'Pengunjung'].includes(targetRaw)
+    ? targetRaw
+    : 'Pasien') as PmkpIkpReport['affectedTarget'];
+
+  const severityRaw = String(body.outcomeSeverity || 'Tidak ada cedera');
+  const outcomeSeverity = ([
+    'Tidak ada cedera',
+    'Cedera Ringan',
+    'Cedera Sedang',
+    'Cedera Berat / Meninggal',
+  ].includes(severityRaw)
+    ? severityRaw
+    : 'Tidak ada cedera') as PmkpIkpReport['outcomeSeverity'];
+
+  const report: PmkpIkpReport = {
+    id,
+    reportNumber: `IKP/${ymPart}/${String(seq).padStart(3, '0')}`,
+    incidentDate,
+    incidentTime: /^\d{2}:\d{2}$/.test(incidentTime) ? incidentTime : '08:00',
+    reportedAt: nowIso,
+    patientDeidentified,
+    patientName: patientDeidentified ? maskPatientName(rawName) : rawName || 'Anonim',
+    medicalRecordNumber: patientDeidentified ? maskMrNumber(rawRm) : rawRm || '-',
+    patientAge: String(body.patientAge || '').slice(0, 20),
+    patientGender,
+    payerType,
+    unitCode,
+    unitName: unitMeta?.name || String(body.unitName || unitCode),
+    incidentTitle: incidentTitle.slice(0, 250),
+    chronology: chronology.slice(0, 2000),
+    jenisInsiden: jenisRaw as IkpJenis,
+    firstReporterRole: String(body.firstReporterRole || 'Perawat').slice(0, 80),
+    affectedTarget,
+    outcomeSeverity,
+    immediateAction: String(body.immediateAction || '').slice(0, 1000),
+    actionProvider: String(body.actionProvider || '').slice(0, 120),
+    dampakScore,
+    probabilitasScore,
+    riskBand: grading.band,
+    slaDays: grading.slaDays,
+    investigationType: grading.investigationType,
+    investigationPic: grading.pic,
+    investigationStatus: 'DILAPORKAN',
+    rootCauseSummary: '',
+    capaRecommendation: '',
+    createdBy: user.namaLengkap,
+    updatedAt: nowIso,
+  };
+
+  pmkp.ikpReports.unshift(report);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'pmkp_ikp', id, toAuditUnitCode(unitCode), `Melaporkan IKP ${report.reportNumber} (Grade ${grading.band})`, null, report as unknown as Record<string, unknown>);
+  broadcastEvent('pmkp:updated', { action: 'ikp_created', id }, 'ALL');
+  res.status(201).json({ report });
+});
+
+app.put('/api/pmkp/ikp/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!['KEPALA_UNIT', 'MANAJEMEN', 'SUPER_ADMIN'].includes(user.role)) {
+    res.status(403).json({ error: 'Hanya Kepala Unit, Manajemen, atau Super Admin yang dapat memperbarui investigasi IKP.' });
+    return;
+  }
+
+  const id = String(req.params.id || '');
+  const pmkp = ensurePmkpState();
+  const idx = pmkp.ikpReports.findIndex((r) => r.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Laporan IKP tidak ditemukan.' });
+    return;
+  }
+
+  const existing = pmkp.ikpReports[idx];
+  const body = (req.body || {}) as Record<string, unknown>;
+  const dampakScore = body.dampakScore !== undefined ? Math.round(Number(body.dampakScore)) : existing.dampakScore;
+  const probabilitasScore =
+    body.probabilitasScore !== undefined ? Math.round(Number(body.probabilitasScore)) : existing.probabilitasScore;
+
+  if (!Number.isFinite(dampakScore) || dampakScore < 1 || dampakScore > 5 || !Number.isFinite(probabilitasScore) || probabilitasScore < 1 || probabilitasScore > 5) {
+    res.status(400).json({ error: 'Skor dampak dan probabilitas harus antara 1 dan 5.' });
+    return;
+  }
+
+  const statusRaw = body.investigationStatus !== undefined ? String(body.investigationStatus) : existing.investigationStatus;
+  if (!['DILAPORKAN', 'INVESTIGASI_SEDERHANA', 'PROSES_RCA', 'SELESAI'].includes(statusRaw)) {
+    res.status(400).json({ error: 'Status investigasi IKP tidak valid.' });
+    return;
+  }
+
+  const grading = computeIkpRiskGrading(dampakScore, probabilitasScore);
+  const nowIso = new Date().toISOString();
+  const updated: PmkpIkpReport = {
+    ...existing,
+    dampakScore,
+    probabilitasScore,
+    riskBand: grading.band,
+    slaDays: grading.slaDays,
+    investigationType: grading.investigationType,
+    investigationPic: grading.pic,
+    investigationStatus: statusRaw as IkpInvestigationStatus,
+    rootCauseSummary: body.rootCauseSummary !== undefined ? String(body.rootCauseSummary).slice(0, 2000) : existing.rootCauseSummary,
+    capaRecommendation: body.capaRecommendation !== undefined ? String(body.capaRecommendation).slice(0, 2000) : existing.capaRecommendation,
+    completedAt: statusRaw === 'SELESAI' ? existing.completedAt || nowIso : undefined,
+    updatedAt: nowIso,
+  };
+
+  pmkp.ikpReports[idx] = updated;
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'pmkp_ikp', id, toAuditUnitCode(existing.unitCode), `Memperbarui investigasi IKP ${existing.reportNumber} (${updated.investigationStatus}, Grade ${grading.band})`, existing as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
+  broadcastEvent('pmkp:updated', { action: 'ikp_updated', id }, 'ALL');
+  res.json({ report: updated });
+});
+
+app.delete('/api/pmkp/ikp/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!['MANAJEMEN', 'SUPER_ADMIN'].includes(user.role)) {
+    res.status(403).json({ error: 'Hanya Manajemen atau Super Admin yang dapat menghapus laporan IKP.' });
+    return;
+  }
+
+  const id = String(req.params.id || '');
+  const pmkp = ensurePmkpState();
+  const idx = pmkp.ikpReports.findIndex((r) => r.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Laporan IKP tidak ditemukan.' });
+    return;
+  }
+
+  const [removed] = pmkp.ikpReports.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'pmkp_ikp', id, toAuditUnitCode(removed.unitCode), `Menghapus laporan IKP ${removed.reportNumber}`, removed as unknown as Record<string, unknown>, null);
+  broadcastEvent('pmkp:updated', { action: 'ikp_deleted', id }, 'ALL');
+  res.json({ ok: true });
+});
+
+app.post('/api/pmkp/culture', requireAuth, (req: AuthedRequest, res) => {
+  // Strictly anonymous: NEVER store req.user identity on the survey response (Lampiran 2 hal. 195)
+  const body = (req.body || {}) as Record<string, unknown>;
+  const unitUtama = String(body.unitUtama || '').trim();
+  const masaKerja = String(body.masaKerja || '').trim();
+  const profesi = String(body.profesi || '').trim();
+  const profesiLainnya = body.profesiLainnya ? String(body.profesiLainnya).trim().slice(0, 80) : undefined;
+  const rawAnswers = body.answers;
+
+  if (!unitUtama || !masaKerja || !profesi) {
+    res.status(400).json({ error: 'Data demografi wajib (unit utama, masa kerja, dan profesi) harus lengkap.' });
+    return;
+  }
+  if (!rawAnswers || typeof rawAnswers !== 'object' || Array.isArray(rawAnswers)) {
+    res.status(400).json({ error: 'Jawaban kuesioner AHRQ tidak valid.' });
+    return;
+  }
+
+  const cleanAnswers: Record<string, number> = {};
+  for (const q of AHRQ_QUESTIONS) {
+    const val = Number((rawAnswers as Record<string, unknown>)[q.id]);
+    if (!Number.isInteger(val) || val < 1 || val > 5) {
+      res.status(400).json({ error: `Pertanyaan ${q.id} wajib diisi dengan skor bulat 1 sampai 5.` });
+      return;
+    }
+    cleanAnswers[q.id] = val;
+  }
+
+  const pmkp = ensurePmkpState();
+  const periodYearRaw = Number(body.periodYear || 2026);
+  const response: PmkpCultureSurveyResponse = {
+    id: `AHRQ-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    submittedAt: new Date().toISOString(),
+    periodYear: Number.isFinite(periodYearRaw) ? Math.round(periodYearRaw) : 2026,
+    unitUtama: unitUtama.slice(0, 100),
+    masaKerja: masaKerja.slice(0, 50),
+    profesi: profesi.slice(0, 100),
+    ...(profesi === 'Lainnya' && profesiLainnya ? { profesiLainnya } : {}),
+    answers: cleanAnswers,
+  };
+
+  pmkp.cultureSurveys.unshift(response);
+  saveState(state);
+  broadcastEvent('pmkp:updated', { action: 'culture_submitted' }, 'ALL');
+  res.status(201).json({ ok: true, id: response.id });
+});
+
+app.delete('/api/pmkp/culture/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!['MANAJEMEN', 'SUPER_ADMIN'].includes(user.role)) {
+    res.status(403).json({ error: 'Hanya Manajemen atau Super Admin yang dapat menghapus respons survei AHRQ.' });
+    return;
+  }
+
+  const id = String(req.params.id || '');
+  const pmkp = ensurePmkpState();
+  const idx = pmkp.cultureSurveys.findIndex((r) => r.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Respons survei tidak ditemukan.' });
+    return;
+  }
+
+  pmkp.cultureSurveys.splice(idx, 1);
+  saveState(state);
+  broadcastEvent('pmkp:updated', { action: 'culture_deleted', id }, 'ALL');
+  res.json({ ok: true });
 });
 
 // ===================== AUDIT LOGS =====================

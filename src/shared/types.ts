@@ -171,6 +171,7 @@ export interface ServiceRecord {
   nilaiTambahan?: string;
   isFlaggedIssue?: boolean;
   referralId?: string;
+  pmkpChecks?: Record<string, boolean>;
   updatedBy?: string;
   updatedAt?: string;
 }

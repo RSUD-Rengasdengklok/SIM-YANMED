@@ -24,6 +24,7 @@ import {
 import type { BdrsRequestStatus, BloodGroup, RhesusType } from '../shared/types';
 import { IcdAutocomplete } from './IcdAutocomplete';
 import { applyIcdTagToText, parseIcdTagFromText } from '../lib/icdCatalog';
+import { UNIT_RECORD_PMKP_CHECKS } from '../shared/pmkp';
 
 interface RecordModalProps {
   open: boolean;
@@ -89,6 +90,7 @@ export function RecordModal({
   const [showDropdown, setShowDropdown] = useState(false);
   const [selectedIcd10, setSelectedIcd10] = useState<{ code: string; display: string } | null>(null);
   const [selectedIcd9, setSelectedIcd9] = useState<{ code: string; display: string } | null>(null);
+  const [pmkpChecks, setPmkpChecks] = useState<Record<string, boolean>>({});
 
   const [showAiBox, setShowAiBox] = useState(initialOpenAi);
   const [aiNote, setAiNote] = useState('');
@@ -172,6 +174,7 @@ export function RecordModal({
           ? { code: parsed9.code, display: parsed9.display }
           : null
       );
+      setPmkpChecks(editRecord.pmkpChecks ? { ...editRecord.pmkpChecks } : {});
     } else if (fromReferral) {
       setUnitCode(fromReferral.toUnit);
       setTanggalDmy(formatDmy(todayIso));
@@ -196,6 +199,7 @@ export function RecordModal({
       setSelectedIcd10(ref10 ? { code: ref10.code, display: ref10.display } : null);
       setSelectedIcd9(null);
       setStatusFilm('Tanpa Film (Digital)');
+      setPmkpChecks({});
     } else {
       const targetUnit = defaultUnit;
       setUnitCode(targetUnit);
@@ -222,6 +226,7 @@ export function RecordModal({
       setNilaiTambahan('');
       setSelectedIcd10(null);
       setSelectedIcd9(null);
+      setPmkpChecks({});
     }
   }, [open, editRecord, fromReferral, defaultUnit, defaultStaffName, initialOpenAi, master]);
 
@@ -320,6 +325,7 @@ export function RecordModal({
               })
             : nilaiTambahan,
         referralId: fromReferral?.id,
+        pmkpChecks: Object.keys(pmkpChecks).length > 0 ? pmkpChecks : undefined,
       };
       if (editRecord) {
         const res = await apiFetch<{ record: ServiceRecord }>(`/api/records/${editRecord.id}`, {
@@ -443,6 +449,7 @@ export function RecordModal({
                       setSelectedIcd9(null);
                       setNilaiTambahan((prev) => applyIcdTagToText('icd9', prev, null));
                     }
+                    setPmkpChecks({});
                   }}
                   className="w-full px-3.5 py-2 text-sm bg-[#F3F6F4] dark:bg-[#16261F] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl"
                 >
@@ -910,6 +917,47 @@ export function RecordModal({
               />
             </div>
           </div>
+
+          {(UNIT_RECORD_PMKP_CHECKS[unitCode] || []).length > 0 && (
+            <div className="rounded-xl border border-[#DCE5DF] dark:border-[#243B31] bg-[#F7FBF8] dark:bg-[#101D17] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#123325] dark:text-[#D9EDE2]">
+                  Checklist Mutu PMKP (Opsional)
+                </span>
+                <span className="text-[11px] text-[#5B7468] dark:text-[#84A394]">
+                  Tersinkron otomatis ke Menu Mutu PMKP
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(UNIT_RECORD_PMKP_CHECKS[unitCode] || []).map((chk) => {
+                  const checked = Boolean(pmkpChecks[chk.key]);
+                  return (
+                    <label
+                      key={chk.key}
+                      className="flex items-start gap-2 rounded-lg border border-[#DCE5DF] dark:border-[#243B31] bg-white dark:bg-[#0D1712] px-2.5 py-2 cursor-pointer hover:border-[#15803D]/50 transition-colors"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setPmkpChecks((prev) => ({ ...prev, [chk.key]: e.target.checked }))
+                        }
+                        className="mt-0.5 h-3.5 w-3.5 rounded border-[#B8CAC0] text-[#15803D] focus:ring-[#15803D]"
+                      />
+                      <span className="text-xs leading-snug text-[#1E3A2D] dark:text-[#D5E6DC]">
+                        <span className="font-medium block">{chk.label}</span>
+                        {chk.helper && (
+                          <span className="text-[11px] text-[#60796D] dark:text-[#84A394]">
+                            {chk.helper}
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="pt-4 border-t border-[#E2E9E5] dark:border-[#22362D] flex items-center justify-end gap-2.5">
             <button
