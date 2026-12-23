@@ -99,7 +99,9 @@ import type { PmkpStateBundle } from '../src/shared/pmkp.ts';
 import { createInitialPmkpSeed } from '../src/shared/pmkpSeed.ts';
 import type { RajalStateBundle } from '../src/shared/types.ts';
 import { createInitialRajalSeed } from '../src/shared/rajalSeed.ts';
-export { createInitialPmkpSeed, createInitialRajalSeed };
+import type { IbsStateBundle } from '../src/shared/ibs.ts';
+import { createInitialIbsSeed } from '../src/shared/ibsSeed.ts';
+export { createInitialPmkpSeed, createInitialRajalSeed, createInitialIbsSeed };
 
 export interface StoredUser extends UserProfile {
   passwordHash: string;
@@ -145,6 +147,7 @@ export interface PersistedState {
   ipi?: IpiStateBundle;
   pmkp?: PmkpStateBundle;
   rajal?: RajalStateBundle;
+  ibs?: IbsStateBundle;
 }
 
 export function createInitialIgdSeed(): IgdStateBundle {
@@ -1733,6 +1736,7 @@ export function createInitialSeedState(): PersistedState {
     ipi: createInitialIpiSeed(),
     pmkp: createInitialPmkpSeed(),
     rajal: createInitialRajalSeed(),
+    ibs: createInitialIbsSeed(),
   };
 }
 

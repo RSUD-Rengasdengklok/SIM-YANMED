@@ -13,6 +13,7 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Scissors,
   Siren,
   Stethoscope,
   Wind,
@@ -25,6 +26,7 @@ import type {
   RajalPublicTvPayload,
   RanapPublicTvSummary,
 } from '../shared/types';
+import type { IbsPublicTvPayload, IbsRoomStatus } from '../shared/ibs';
 import {
   formatIgdDispositionLabel,
   formatIgdDurationHM,
@@ -40,7 +42,7 @@ import {
 import { apiFetch } from '../lib/api';
 import rsudLogo from '../assets/images/logo-rsud-rengasdengklok.png';
 
-export type TvSlideTab = 'ranap' | 'igd' | 'ipi' | 'rajal';
+export type TvSlideTab = 'ranap' | 'igd' | 'ipi' | 'rajal' | 'ibs';
 
 interface UnifiedTvDisplayProps {
   defaultTab?: TvSlideTab;
@@ -89,6 +91,10 @@ export function UnifiedTvDisplay({
   const [rajalData, setRajalData] = useState<RajalPublicTvPayload | null>(null);
   const [rajalError, setRajalError] = useState('');
   const [rajalLoading, setRajalLoading] = useState(true);
+
+  const [ibsData, setIbsData] = useState<IbsPublicTvPayload | null>(null);
+  const [ibsError, setIbsError] = useState('');
+  const [ibsLoading, setIbsLoading] = useState(true);
 
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState('');
@@ -167,32 +173,49 @@ export function UnifiedTvDisplay({
     }
   }, []);
 
+  const loadIbs = useCallback(async (silent = false) => {
+    if (!silent) setIbsLoading(true);
+    try {
+      const res = await apiFetch<IbsPublicTvPayload>('/api/public/ibs-tv');
+      setIbsData(res);
+      setIbsError('');
+      markSyncTime();
+    } catch (err) {
+      setIbsError(err instanceof Error ? err.message : 'Gagal memuat status Kamar OK (IBS).');
+    } finally {
+      if (!silent) setIbsLoading(false);
+    }
+  }, []);
+
   const syncAll = useCallback(async () => {
     setSyncing(true);
     try {
-      await Promise.all([loadRanap(true), loadIgd(true), loadIpi(true), loadRajal(true)]);
+      await Promise.all([loadRanap(true), loadIgd(true), loadIpi(true), loadRajal(true), loadIbs(true)]);
     } finally {
       setSyncing(false);
     }
-  }, [loadRanap, loadIgd, loadIpi, loadRajal]);
+  }, [loadRanap, loadIgd, loadIpi, loadRajal, loadIbs]);
 
-  // Initial load + background polling (Ranap 30s, IGD 15s, IPI 20s, Rajal 20s)
+  // Initial load + background polling (Ranap 30s, IGD 15s, IPI 20s, Rajal 20s, IBS 15s)
   useEffect(() => {
     loadRanap(false);
     loadIgd(false);
     loadIpi(false);
     loadRajal(false);
+    loadIbs(false);
     const ranapPoll = window.setInterval(() => loadRanap(true), 30000);
     const igdPoll = window.setInterval(() => loadIgd(true), 15000);
     const ipiPoll = window.setInterval(() => loadIpi(true), 20000);
     const rajalPoll = window.setInterval(() => loadRajal(true), 20000);
+    const ibsPoll = window.setInterval(() => loadIbs(true), 15000);
     return () => {
       window.clearInterval(ranapPoll);
       window.clearInterval(igdPoll);
       window.clearInterval(ipiPoll);
       window.clearInterval(rajalPoll);
+      window.clearInterval(ibsPoll);
     };
-  }, [loadRanap, loadIgd, loadIpi, loadRajal]);
+  }, [loadRanap, loadIgd, loadIpi, loadRajal, loadIbs]);
 
   // Live 1-second clock & LOS timer tick
   useEffect(() => {
@@ -200,14 +223,14 @@ export function UnifiedTvDisplay({
     return () => window.clearInterval(id);
   }, []);
 
-  // Auto-rotation countdown across 4 slides: ranap -> igd -> ipi -> rajal -> ranap
+  // Auto-rotation countdown across 5 slides: ranap -> igd -> ipi -> rajal -> ibs -> ranap
   useEffect(() => {
     if (!autoRotate) return;
     const id = window.setInterval(() => {
       setElapsedSec((prev) => {
         if (prev + 1 >= rotateSeconds) {
           setActiveSlide((cur) =>
-            cur === 'ranap' ? 'igd' : cur === 'igd' ? 'ipi' : cur === 'ipi' ? 'rajal' : 'ranap'
+            cur === 'ranap' ? 'igd' : cur === 'igd' ? 'ipi' : cur === 'ipi' ? 'rajal' : cur === 'rajal' ? 'ibs' : 'ranap'
           );
           return 0;
         }
@@ -219,7 +242,7 @@ export function UnifiedTvDisplay({
 
   // Keyboard shortcuts
   useEffect(() => {
-    const order: TvSlideTab[] = ['ranap', 'igd', 'ipi', 'rajal'];
+    const order: TvSlideTab[] = ['ranap', 'igd', 'ipi', 'rajal', 'ibs'];
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (e.key === 'Escape') {
@@ -378,6 +401,23 @@ export function UnifiedTvDisplay({
               Rawat Jalan
               {rajalData ? (
                 <span className="font-mono tabular-nums opacity-85">({rajalData.totalKunjunganHariIni})</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSlide === 'ibs'}
+              onClick={() => switchSlide('ibs')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                activeSlide === 'ibs'
+                  ? 'bg-emerald-500 text-[#052218] shadow-xs'
+                  : 'text-emerald-100/80 hover:text-white'
+              }`}
+            >
+              <Scissors className="w-3.5 h-3.5" />
+              Kamar OK (IBS)
+              {ibsData ? (
+                <span className="font-mono tabular-nums opacity-85">({ibsData.counters.totalHariIni})</span>
               ) : null}
             </button>
           </div>
@@ -1065,6 +1105,101 @@ export function UnifiedTvDisplay({
                       </div>
                     );
                   })}
+                </div>
+              </>
+            ) : null}
+          </div>
+        )}
+
+        {activeSlide === 'ibs' && (
+          <div className="space-y-6">
+            {ibsLoading && !ibsData ? (
+              <div className="py-20 text-center text-emerald-200/70 text-sm">Memuat status Kamar OK (IBS)...</div>
+            ) : ibsError ? (
+              <div className="rounded-2xl border border-rose-500/40 bg-rose-950/40 p-6 text-center text-rose-200 text-sm">
+                {ibsError}
+              </div>
+            ) : ibsData ? (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+                  {[
+                    { label: 'Total Hari Ini', val: ibsData.counters.totalHariIni, cls: 'text-white' },
+                    { label: 'Berlangsung', val: ibsData.counters.berlangsung, cls: 'text-rose-300' },
+                    { label: 'Holding', val: ibsData.counters.holding, cls: 'text-amber-300' },
+                    { label: 'PACU', val: ibsData.counters.pacu, cls: 'text-sky-300' },
+                    { label: 'Selesai', val: ibsData.counters.selesai, cls: 'text-emerald-300' },
+                    { label: 'Terjadwal', val: ibsData.counters.terjadwal, cls: 'text-emerald-100' },
+                  ].map((k) => (
+                    <div key={k.label} className="rounded-2xl border border-emerald-800/60 bg-[#0A261B]/90 px-4 py-3.5">
+                      <div className="text-[11px] font-medium text-emerald-200/70">{k.label}</div>
+                      <div className={`font-mono text-2xl font-extrabold tabular-nums mt-1 ${k.cls}`}>{k.val}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className={`grid grid-cols-1 gap-4 ${ibsData.rooms.length >= 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'}`}>
+                  {ibsData.rooms.map((rm) => {
+                    const tone: Record<IbsRoomStatus, string> = {
+                      READY: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+                      SEDANG_OPERASI: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
+                      STERILISASI: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+                      MAINTENANCE: 'bg-slate-500/20 text-slate-300 border-slate-500/40',
+                    };
+                    return (
+                      <div key={rm.kodeOk} className="rounded-2xl border border-emerald-800/60 bg-[#0A261B]/90 p-5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-xl font-extrabold text-white">{rm.kodeOk}</span>
+                          <span className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border ${tone[rm.statusSaatIni]}`}>
+                            {rm.statusSaatIni.replace('_', ' ')}
+                          </span>
+                        </div>
+                        <div className="text-sm font-bold text-emerald-100">{rm.namaOk}</div>
+                        <div className="text-xs text-emerald-200/75">{rm.activeLabel}</div>
+                        {rm.activeStart && (
+                          <div className="text-[11px] font-mono text-emerald-300/90">
+                            Mulai: {rm.activeStart} WIB {rm.activeSifat ? `· ${rm.activeSifat}` : ''}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="rounded-2xl border border-emerald-800/60 bg-[#0A261B]/90 p-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-bold text-white">Antrean Kamar Operasi Hari Ini (Zero-PII)</h3>
+                    <span className="text-[11px] text-emerald-200/70">Tanpa Nama Pasien / No. RM / NIK</span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-emerald-800/60 text-left text-emerald-200/70">
+                          <th className="py-2 pr-3 font-semibold">Kode Antrean</th>
+                          <th className="py-2 pr-3 font-semibold">KSM / Layanan</th>
+                          <th className="py-2 px-3 font-semibold">Sifat</th>
+                          <th className="py-2 px-3 font-semibold">Jadwal</th>
+                          <th className="py-2 pl-3 text-right font-semibold">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-emerald-900/50">
+                        {ibsData.queue.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="py-6 text-center text-emerald-200/60">Belum ada jadwal operasi hari ini.</td>
+                          </tr>
+                        ) : (
+                          ibsData.queue.map((q) => (
+                            <tr key={q.queueCode}>
+                              <td className="py-2.5 pr-3 font-mono font-bold text-white">{q.queueCode}</td>
+                              <td className="py-2.5 pr-3 text-emerald-100">{q.ksmSmf}</td>
+                              <td className="py-2.5 px-3 text-emerald-200">{q.sifatLabel}</td>
+                              <td className="py-2.5 px-3 font-mono text-emerald-100">{q.jamJadwal}</td>
+                              <td className="py-2.5 pl-3 text-right font-bold text-emerald-300">{q.status}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </>
             ) : null}

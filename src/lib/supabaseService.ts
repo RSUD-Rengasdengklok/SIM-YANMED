@@ -43,11 +43,12 @@ import { fetchPublicRanapTvSupabase, handleRanapSupabaseRequest } from './ranapS
 import { fetchPublicIgdTvSupabase, handleIgdSupabaseRequest } from './igdSupabase';
 import { fetchPublicIpiTvSupabase, handleIpiSupabaseRequest } from './ipiSupabase';
 import { fetchPublicRajalTvSupabase, handleRajalSupabaseRequest } from './rajalSupabase';
+import { fetchPublicIbsTvSupabase, handleIbsSupabaseRequest } from './ibsSupabase';
 import { handlePmkpSupabaseRequest } from './pmkpSupabase';
 import { handleRmSupabaseRequest } from './rmSupabase';
 import { normalizeRanapZone } from '../shared/ranap';
 
-export { fetchPublicRajalTvSupabase };
+export { fetchPublicRajalTvSupabase, fetchPublicIbsTvSupabase };
 
 let cachedProfile: UserProfile | null = null;
 let cachedPermissions: RolePermissionsMap = structuredClone(DEFAULT_ROLE_PERMISSIONS);
@@ -491,6 +492,10 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
 
   if (rawPath === '/api/public/rajal-tv' && method === 'GET') {
     return (await fetchPublicRajalTvSupabase()) as unknown as T;
+  }
+
+  if (rawPath === '/api/public/ibs-tv' && method === 'GET') {
+    return (await fetchPublicIbsTvSupabase()) as unknown as T;
   }
 
   if (rawPath === '/api/auth/login' && method === 'POST') {
@@ -1378,6 +1383,11 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const rajalHandled = await handleRajalSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
   if (rajalHandled !== null) {
     return rajalHandled;
+  }
+
+  const ibsHandled = await handleIbsSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
+  if (ibsHandled !== null) {
+    return ibsHandled;
   }
 
   const pmkpHandled = await handlePmkpSupabaseRequest<T>(

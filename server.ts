@@ -84,6 +84,29 @@ import {
   normalizeRajalJenisInsiden,
 } from './src/shared/rajal.ts';
 import {
+  canAccessIbsModule,
+  canDeleteIbsOperation,
+  canManageIbsMaster,
+  canWriteIbsOperations,
+  computeIbsPmkpSyncMetrics,
+  computeIbsPublicTvPayload,
+  enrichIbsOperation,
+  extractIbsTargets,
+  getIbsWibToday,
+  type IbsKamarOk,
+  type IbsKendalaRtl,
+  type IbsLingkunganSkpLog,
+  type IbsOperation,
+  type IbsRefItem,
+  type IbsReportLog,
+  type IbsRoomStatus,
+  type IbsSdmRecord,
+  type IbsShiftSensus,
+  type IbsSignatories,
+  type IbsStateBundle,
+  type IbsTindakanMaster,
+} from './src/shared/ibs.ts';
+import {
   buildPublicTvSummary,
   calculateLosDays,
   canDeleteRanapEpisode,
@@ -119,6 +142,7 @@ import {
   createInitialIpiSeed,
   createInitialPmkpSeed,
   createInitialRajalSeed,
+  createInitialIbsSeed,
   createInitialRanapSeed,
   createInitialRmSeed,
   createInitialSeedState,
@@ -5991,6 +6015,22 @@ function computePmkpAutoMetricsForMonth(month: string): Map<string, PmkpAutoMetr
     }
   }
 
+  // 6. Auto-sync live IBS (INM-06 Tunda >1j, IMPRS-04/IMU-IBS-01 WHO SSC, IMU-IBS-02 Zero Foreign Body)
+  if (state.ibs) {
+    const [yStr, mStr] = month.split('-');
+    const ibsSync = computeIbsPmkpSyncMetrics(state.ibs, Number(yStr), Number(mStr));
+    if (ibsSync.inm06Den > 0) {
+      add('INM-06', ibsSync.inm06Num, ibsSync.inm06Den, 'Modul IBS (Penundaan Elektif >1 Jam)');
+    }
+    if (ibsSync.sscDen > 0) {
+      add('IMPRS-04', ibsSync.sscNum, ibsSync.sscDen, 'Modul IBS (WHO SSC Lengkap)');
+      add('IMU-IBS-01', ibsSync.sscNum, ibsSync.sscDen, 'Modul IBS (WHO SSC Lengkap)');
+    }
+    if (ibsSync.zeroForeignDen > 0) {
+      add('IMU-IBS-02', ibsSync.zeroForeignNum, ibsSync.zeroForeignDen, 'Modul IBS (Bebas Benda Asing)');
+    }
+  }
+
   const out = new Map<string, PmkpAutoMetric>();
   for (const def of PMKP_INDICATORS) {
     const bucket = acc.get(def.id);
@@ -7333,6 +7373,443 @@ app.delete('/api/rajal/master/references/:id', requireAuth, requireRajalAccess, 
   saveState(state);
   broadcastEvent('rajal:updated', { action: 'master_ref_deleted', id }, 'ALL');
   res.json({ references: rajal.references });
+});
+
+// ===================== INSTALASI BEDAH SENTRAL (SIM-IBS) =====================
+function ensureIbsState(): IbsStateBundle {
+  if (!state.ibs) {
+    state.ibs = createInitialIbsSeed();
+  }
+  return state.ibs;
+}
+
+function syncIbsRoomStatuses(ibs: IbsStateBundle): IbsKamarOk[] {
+  const today = getIbsWibToday();
+  return ibs.kamarOk.map((room) => {
+    const activeOp = ibs.operations.find(
+      (o) => o.tglOperasi === today && o.kamarOk === room.kodeOk && o.statusPelaksanaan === 'Berlangsung'
+    );
+    if (activeOp) {
+      return { ...room, statusSaatIni: 'SEDANG_OPERASI' as IbsRoomStatus, idOperasiAktif: activeOp.idOperasi };
+    }
+    if (room.statusSaatIni === 'SEDANG_OPERASI') {
+      return { ...room, statusSaatIni: 'READY' as IbsRoomStatus, idOperasiAktif: '' };
+    }
+    return room;
+  });
+}
+
+function requireIbsAccess(req: AuthedRequest, res: express.Response, next: express.NextFunction): void {
+  if (!canAccessIbsModule(req.user)) {
+    res.status(403).json({
+      error: 'Akses modul IBS ditolak. Hanya Admin, Manajemen, Ka. Instalasi, dan unit IBS (MOD dikecualikan).',
+    });
+    return;
+  }
+  next();
+}
+
+app.get('/api/public/ibs-tv', (_req, res) => {
+  const ibs = ensureIbsState();
+  res.json(computeIbsPublicTvPayload(ibs, getIbsWibToday()));
+});
+
+app.get('/api/ibs/bootstrap', requireAuth, requireIbsAccess, (_req, res) => {
+  const ibs = ensureIbsState();
+  res.json({ ...ibs, storageMode: 'server' });
+});
+
+app.post('/api/ibs/operations', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteIbsOperations(user)) {
+    res.status(403).json({ error: 'Anda hanya memiliki akses lihat pada modul IBS.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const targets = extractIbsTargets(ibs.referensi);
+  const incoming = req.body as IbsOperation;
+  if (!incoming.namaPasien?.trim() || !incoming.namaTindakanOperasi?.trim()) {
+    res.status(400).json({ error: 'Nama pasien dan nama tindakan operasi wajib diisi.' });
+    return;
+  }
+  const now = new Date();
+  const op = enrichIbsOperation(
+    {
+      ...incoming,
+      idOperasi: incoming.idOperasi?.trim() || `IBS-${now.getFullYear()}-${String(Date.now()).slice(-6)}`,
+      timestampInput: now.toISOString(),
+      petugasInput: user.namaLengkap,
+    },
+    targets
+  );
+  ibs.operations.unshift(op);
+  ibs.kamarOk = syncIbsRoomStatuses(ibs);
+  ibs.updatedAt = now.toISOString();
+  saveState(state);
+  pushAudit(user, 'INSERT', 'ibs_operations', op.idOperasi, 'IBS', `Mencatat operasi IBS ${op.kamarOk} (${op.noRm})`, null, { status: op.statusPelaksanaan, kamarOk: op.kamarOk });
+  broadcastEvent('ibs:updated', { action: 'op_created', id: op.idOperasi }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'ibs_synced' }, 'ALL');
+  res.json({ operation: op, kamarOk: ibs.kamarOk });
+});
+
+app.put('/api/ibs/operations/:id', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteIbsOperations(user)) {
+    res.status(403).json({ error: 'Anda hanya memiliki akses lihat pada modul IBS.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const id = decodeURIComponent(req.params.id || '');
+  const idx = ibs.operations.findIndex((o) => o.idOperasi === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Data operasi IBS tidak ditemukan.' });
+    return;
+  }
+  const targets = extractIbsTargets(ibs.referensi);
+  const updated = enrichIbsOperation({ ...ibs.operations[idx], ...(req.body as Partial<IbsOperation>), idOperasi: id }, targets);
+  ibs.operations[idx] = updated;
+  ibs.kamarOk = syncIbsRoomStatuses(ibs);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ibs_operations', id, 'IBS', `Memperbarui operasi IBS ${id}`, null, { status: updated.statusPelaksanaan });
+  broadcastEvent('ibs:updated', { action: 'op_updated', id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'ibs_synced' }, 'ALL');
+  res.json({ operation: updated, kamarOk: ibs.kamarOk });
+});
+
+app.post('/api/ibs/operations/:id/phase', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteIbsOperations(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki hak ubah fase operasi IBS.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const id = decodeURIComponent(req.params.id || '');
+  const idx = ibs.operations.findIndex((o) => o.idOperasi === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Data operasi IBS tidak ditemukan.' });
+    return;
+  }
+  const targets = extractIbsTargets(ibs.referensi);
+  const updated = enrichIbsOperation({ ...ibs.operations[idx], ...(req.body as Partial<IbsOperation>), idOperasi: id }, targets);
+  ibs.operations[idx] = updated;
+  ibs.kamarOk = syncIbsRoomStatuses(ibs);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ibs_operations', id, 'IBS', `Update fase cepat IBS ${id} → ${updated.statusPelaksanaan}`, null, { status: updated.statusPelaksanaan });
+  broadcastEvent('ibs:updated', { action: 'op_phase', id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'ibs_synced' }, 'ALL');
+  res.json({ operation: updated, kamarOk: ibs.kamarOk });
+});
+
+app.delete('/api/ibs/operations/:id', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteIbsOperation(user)) {
+    res.status(403).json({ error: 'Hanya Admin, Ka. Instalasi, atau Kepala Unit IBS yang dapat menghapus data operasi.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const id = decodeURIComponent(req.params.id || '');
+  ibs.operations = ibs.operations.filter((o) => o.idOperasi !== id);
+  ibs.kamarOk = syncIbsRoomStatuses(ibs);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  pushAudit(user, 'DELETE', 'ibs_operations', id, 'IBS', `Menghapus operasi IBS ${id}`, null, null);
+  broadcastEvent('ibs:updated', { action: 'op_deleted', id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'ibs_synced' }, 'ALL');
+  res.json({ ok: true, kamarOk: ibs.kamarOk });
+});
+
+app.post('/api/ibs/rooms', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIbsMaster(user)) {
+    res.status(403).json({ error: 'Hanya Admin, Ka. Instalasi, atau Ka. Unit IBS yang dapat menambah Kamar OK.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const room = req.body as IbsKamarOk;
+  if (!room.kodeOk?.trim() || !room.namaOk?.trim()) {
+    res.status(400).json({ error: 'Kode dan nama Kamar OK wajib diisi.' });
+    return;
+  }
+  if (ibs.kamarOk.some((r) => r.kodeOk === room.kodeOk.trim())) {
+    res.status(409).json({ error: 'Kode Kamar OK sudah terdaftar.' });
+    return;
+  }
+  ibs.kamarOk.push({ ...room, kodeOk: room.kodeOk.trim(), aktif: Boolean(room.aktif), statusSaatIni: room.statusSaatIni || 'READY', idOperasiAktif: '' });
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'room_created', id: room.kodeOk }, 'ALL');
+  res.json({ kamarOk: ibs.kamarOk });
+});
+
+app.patch('/api/ibs/rooms/:kodeOk', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const b = (req.body || {}) as Partial<IbsKamarOk>;
+  const isToggleMaster = typeof b.aktif === 'boolean' || typeof b.namaOk === 'string';
+  if (isToggleMaster && !canManageIbsMaster(user)) {
+    res.status(403).json({ error: 'Hanya Admin, Ka. Instalasi, atau Ka. Unit IBS yang dapat mengubah konfigurasi Kamar OK.' });
+    return;
+  }
+  if (!isToggleMaster && !canWriteIbsOperations(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin mengubah status Kamar OK.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const kodeOk = decodeURIComponent(req.params.kodeOk || '');
+  const idx = ibs.kamarOk.findIndex((r) => r.kodeOk === kodeOk);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Kamar OK tidak ditemukan.' });
+    return;
+  }
+  ibs.kamarOk[idx] = { ...ibs.kamarOk[idx], ...b, kodeOk };
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'room_updated', id: kodeOk }, 'ALL');
+  res.json({ room: ibs.kamarOk[idx], kamarOk: ibs.kamarOk });
+});
+
+app.delete('/api/ibs/rooms/:kodeOk', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIbsMaster(user)) {
+    res.status(403).json({ error: 'Akses hapus Kamar OK ditolak.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const kodeOk = decodeURIComponent(req.params.kodeOk || '');
+  ibs.kamarOk = ibs.kamarOk.filter((r) => r.kodeOk !== kodeOk);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'room_deleted', id: kodeOk }, 'ALL');
+  res.json({ kamarOk: ibs.kamarOk });
+});
+
+app.post('/api/ibs/shifts', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteIbsOperations(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin tutup shift IBS.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const incoming = req.body as IbsShiftSensus;
+  const [yStr, mStr] = (incoming.tanggal || getIbsWibToday()).split('-');
+  const tahun = Number(yStr) || new Date().getFullYear();
+  const periodeBulan = Math.min(12, Math.max(1, Number(mStr) || 1));
+  const entry: IbsShiftSensus = {
+    ...incoming,
+    idSensus: incoming.idSensus || `SNS-${incoming.tanggal}-${incoming.shift.slice(0, 4)}`,
+    tahun,
+    periodeBulan,
+    periodeTriwulan: Math.ceil(periodeBulan / 3),
+    petugasPj: incoming.petugasPj || user.namaLengkap,
+    timestampKonfirmasi: new Date().toISOString(),
+  };
+  const idx = ibs.shiftSensus.findIndex((s) => s.tanggal === entry.tanggal && s.shift === entry.shift);
+  if (idx >= 0) ibs.shiftSensus[idx] = entry;
+  else ibs.shiftSensus.unshift(entry);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'shift_saved', id: entry.idSensus }, 'ALL');
+  res.json({ shift: entry, shiftSensus: ibs.shiftSensus });
+});
+
+app.post('/api/ibs/lingkungan', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteIbsOperations(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin input log lingkungan OK.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const targets = extractIbsTargets(ibs.referensi);
+  const incoming = req.body as IbsLingkunganSkpLog;
+  const [yStr, mStr] = (incoming.tanggal || getIbsWibToday()).split('-');
+  const tahun = Number(yStr) || new Date().getFullYear();
+  const periodeBulan = Math.min(12, Math.max(1, Number(mStr) || 1));
+  const suhuOk = Number(incoming.suhuOkC) || 0;
+  const rh = Number(incoming.kelembapanPersen) || 0;
+  const sesuai = suhuOk >= targets.suhuMin && suhuOk <= targets.suhuMax && rh >= targets.lembapMin && rh <= targets.lembapMax;
+  const entry: IbsLingkunganSkpLog = {
+    ...incoming,
+    idLog: incoming.idLog || `ENV-${Date.now()}`,
+    tahun,
+    periodeBulan,
+    periodeTriwulan: Math.ceil(periodeBulan / 3),
+    suhuOkC: suhuOk,
+    kelembapanPersen: rh,
+    statusSuhuKelembapan: sesuai ? 'Sesuai Standar' : 'Di Luar Standar',
+    petugasInput: incoming.petugasInput || user.namaLengkap,
+  };
+  ibs.lingkunganLogs.unshift(entry);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'env_saved', id: entry.idLog }, 'ALL');
+  res.json({ log: entry, lingkunganLogs: ibs.lingkunganLogs });
+});
+
+app.post('/api/ibs/sdm', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteIbsOperations(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin mengubah data SDM IBS.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const incoming = req.body as IbsSdmRecord;
+  const entry: IbsSdmRecord = {
+    ...incoming,
+    id: incoming.id || `SDM-${incoming.tahun}-${String(incoming.periodeBulan).padStart(2, '0')}-${Date.now()}`,
+  };
+  const idx = ibs.sdmRecords.findIndex(
+    (r) => r.id === entry.id || (r.tahun === entry.tahun && r.periodeBulan === entry.periodeBulan && r.nama === entry.nama)
+  );
+  if (idx >= 0) ibs.sdmRecords[idx] = entry;
+  else ibs.sdmRecords.push(entry);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'sdm_saved', id: entry.id }, 'ALL');
+  res.json({ sdmRecords: ibs.sdmRecords });
+});
+
+app.post('/api/ibs/rtl', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteIbsOperations(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin menambah RTL IBS.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const incoming = req.body as IbsKendalaRtl;
+  const entry: IbsKendalaRtl = {
+    ...incoming,
+    id: incoming.id || `RTL-${Date.now()}`,
+    pembuat: incoming.pembuat || user.namaLengkap,
+    timestamp: new Date().toISOString(),
+  };
+  const idx = ibs.kendalaRtl.findIndex((r) => r.id === entry.id);
+  if (idx >= 0) ibs.kendalaRtl[idx] = entry;
+  else ibs.kendalaRtl.unshift(entry);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'rtl_saved', id: entry.id }, 'ALL');
+  res.json({ kendalaRtl: ibs.kendalaRtl });
+});
+
+app.delete('/api/ibs/rtl/:id', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteIbsOperations(user)) {
+    res.status(403).json({ error: 'Akses hapus RTL ditolak.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const id = decodeURIComponent(req.params.id || '');
+  ibs.kendalaRtl = ibs.kendalaRtl.filter((r) => r.id !== id);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'rtl_deleted', id }, 'ALL');
+  res.json({ kendalaRtl: ibs.kendalaRtl });
+});
+
+app.post('/api/ibs/master/tindakan', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIbsMaster(user)) {
+    res.status(403).json({ error: 'Hanya Admin, Ka. Instalasi, atau Ka. Unit IBS yang dapat mengubah master tindakan.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const item = req.body as IbsTindakanMaster;
+  if (!item.kodeTindakan?.trim() || !item.namaTindakan?.trim()) {
+    res.status(400).json({ error: 'Kode dan nama tindakan wajib diisi.' });
+    return;
+  }
+  const idx = ibs.tindakan.findIndex((t) => t.kodeTindakan === item.kodeTindakan);
+  if (idx >= 0) ibs.tindakan[idx] = item;
+  else ibs.tindakan.unshift(item);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'tindakan_saved', id: item.kodeTindakan }, 'ALL');
+  res.json({ tindakan: ibs.tindakan });
+});
+
+app.delete('/api/ibs/master/tindakan/:kode', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIbsMaster(user)) {
+    res.status(403).json({ error: 'Akses hapus master tindakan ditolak.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const kode = decodeURIComponent(req.params.kode || '');
+  ibs.tindakan = ibs.tindakan.filter((t) => t.kodeTindakan !== kode);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'tindakan_deleted', id: kode }, 'ALL');
+  res.json({ tindakan: ibs.tindakan });
+});
+
+app.post('/api/ibs/master/referensi', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIbsMaster(user)) {
+    res.status(403).json({ error: 'Hanya Admin, Ka. Instalasi, atau Ka. Unit IBS yang dapat mengubah master referensi.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const incoming = req.body as IbsRefItem;
+  if (!incoming.nilai?.trim()) {
+    res.status(400).json({ error: 'Nilai referensi wajib diisi.' });
+    return;
+  }
+  const entry: IbsRefItem = {
+    ...incoming,
+    id: incoming.id || `ref-${Date.now()}`,
+    kode: incoming.kode || `REF-${String(Date.now()).slice(-4)}`,
+  };
+  const idx = ibs.referensi.findIndex((r) => r.id === entry.id);
+  if (idx >= 0) ibs.referensi[idx] = entry;
+  else ibs.referensi.push(entry);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'referensi_saved', id: entry.id }, 'ALL');
+  res.json({ referensi: ibs.referensi });
+});
+
+app.delete('/api/ibs/master/referensi/:id', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageIbsMaster(user)) {
+    res.status(403).json({ error: 'Akses hapus referensi ditolak.' });
+    return;
+  }
+  const ibs = ensureIbsState();
+  const id = decodeURIComponent(req.params.id || '');
+  ibs.referensi = ibs.referensi.filter((r) => r.id !== id);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'referensi_deleted', id }, 'ALL');
+  res.json({ referensi: ibs.referensi });
+});
+
+app.put('/api/ibs/signatories', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const ibs = ensureIbsState();
+  ibs.signatories = { ...ibs.signatories, ...(req.body as Partial<IbsSignatories>) };
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('ibs:updated', { action: 'signatories_saved' }, 'ALL');
+  res.json({ signatories: ibs.signatories });
+});
+
+app.post('/api/ibs/reports/log', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const ibs = ensureIbsState();
+  const b = (req.body || {}) as Partial<IbsReportLog>;
+  const entry: IbsReportLog = {
+    id: `RPT-${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    jenis: b.jenis || 'PDF_A4',
+    periodeLabel: String(b.periodeLabel || '-'),
+    pembuat: user.namaLengkap,
+    catatan: String(b.catatan || ''),
+  };
+  ibs.reportLogs.unshift(entry);
+  ibs.reportLogs = ibs.reportLogs.slice(0, 60);
+  ibs.updatedAt = new Date().toISOString();
+  saveState(state);
+  res.json({ reportLogs: ibs.reportLogs });
 });
 
 // ===================== AUDIT LOGS =====================

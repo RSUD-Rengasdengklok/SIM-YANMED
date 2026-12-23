@@ -11,6 +11,7 @@ import {
   MonitorPlay,
   Plus,
   ScanLine,
+  Scissors,
   Siren,
   Sparkles,
   Stethoscope,
@@ -41,6 +42,7 @@ export type OverviewNavTarget =
   | 'ipi'
   | 'bdrs'
   | 'radiologi'
+  | 'ibs'
   | 'rm'
   | 'integrasi'
   | 'laporan'
@@ -60,6 +62,7 @@ interface OverviewBentoProps {
   canAccessIpi: boolean;
   canAccessBdrs: boolean;
   canAccessRadiologi: boolean;
+  canAccessIbs: boolean;
   canAccessRm: boolean;
   canAccessIntegrasi: boolean;
   canAccessLaporan: boolean;
@@ -86,6 +89,7 @@ export function OverviewBento({
   canAccessIpi,
   canAccessBdrs,
   canAccessRadiologi,
+  canAccessIbs,
   canAccessRm,
   canAccessIntegrasi,
   canAccessLaporan,
@@ -212,6 +216,15 @@ export function OverviewBento({
         onClick: () => onNavigateTab('radiologi'),
       });
     }
+    if (canAccessIbs) {
+      items.push({
+        id: 'ibs',
+        label: 'IBS / OK',
+        icon: Scissors,
+        iconColor: 'text-[#06523E] dark:text-emerald-300',
+        onClick: () => onNavigateTab('ibs'),
+      });
+    }
     items.push({
       id: 'operasional',
       label: 'Operasional',
@@ -272,6 +285,7 @@ export function OverviewBento({
     canAccessRm,
     canAccessBdrs,
     canAccessRadiologi,
+    canAccessIbs,
     canAccessIntegrasi,
     canAccessLaporan,
     canAccessMaster,
