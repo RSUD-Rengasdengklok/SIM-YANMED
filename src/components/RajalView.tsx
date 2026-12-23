@@ -23,9 +23,11 @@ import {
 import type {
   RajalBootstrapBundle,
   RajalJamBuka,
+  RajalPeriodType,
   RajalPoli,
   RajalRefItem,
   RajalSkpKendalaLog,
+  RajalTriwulan,
   RajalVisit,
   UserProfile,
 } from '../shared/types';
@@ -36,6 +38,7 @@ import {
   computeRajalAnalytics,
   computeRajalReminders,
   filterRajalPolisForUser,
+  getMonthsForTriwulan,
   getWibToday,
   RAJAL_MENU_GUIDES,
 } from '../shared/rajal';
@@ -87,8 +90,17 @@ export function RajalView({
   const todayStr = getWibToday();
   const [year, setYear] = useState<number>(() => Number(todayStr.slice(0, 4)) || 2026);
   const [month, setMonth] = useState<number>(() => Number(todayStr.slice(5, 7)) || 12);
+  const [periodType, setPeriodType] = useState<RajalPeriodType>('BULANAN');
+  const [triwulan, setTriwulan] = useState<RajalTriwulan>(() => {
+    const m = Number(todayStr.slice(5, 7)) || 12;
+    if (m <= 3) return 'Q1';
+    if (m <= 6) return 'Q2';
+    if (m <= 9) return 'Q3';
+    return 'Q4';
+  });
   const [selectedPoli, setSelectedPoli] = useState<string>('ALL');
   const [activeTab, setActiveTab] = useState<RajalSubTab>('dashboard');
+  const [pelayananTab, setPelayananTab] = useState<'live' | 'kunjungan' | 'jambuka'>('live');
   const [showGuide, setShowGuide] = useState(false);
   const [showReminders, setShowReminders] = useState(false);
 
@@ -149,8 +161,8 @@ export function RajalView({
 
   const analytics = useMemo(() => {
     if (!bundle) return null;
-    return computeRajalAnalytics(bundle, year, month, selectedPoli);
-  }, [bundle, year, month, selectedPoli]);
+    return computeRajalAnalytics(bundle, year, month, selectedPoli, periodType, triwulan);
+  }, [bundle, year, month, selectedPoli, periodType, triwulan]);
 
   const reminders = useMemo(() => {
     if (!bundle) return [];
@@ -160,9 +172,19 @@ export function RajalView({
   }, [bundle, allowedPolis]);
 
   const periodLabel = useMemo(() => {
+    if (periodType === 'TAHUNAN') return `Tahun ${year}`;
+    if (periodType === 'TRIWULAN') {
+      const qNames: Record<RajalTriwulan, string> = {
+        Q1: 'Triwulan I (Jan–Mar)',
+        Q2: 'Triwulan II (Apr–Jun)',
+        Q3: 'Triwulan III (Jul–Sep)',
+        Q4: 'Triwulan IV (Okt–Des)',
+      };
+      return `${qNames[triwulan]} ${year}`;
+    }
     if (month === 0) return `Tahun ${year}`;
     return `${MONTH_NAMES_ID[month - 1]} ${year}`;
-  }, [year, month]);
+  }, [year, month, periodType, triwulan]);
 
   const filteredVisitsForDate = useMemo(() => {
     if (!bundle) return [];
@@ -189,11 +211,14 @@ export function RajalView({
   const historyVisits = useMemo(() => {
     if (!bundle) return [];
     const q = historySearch.trim().toLowerCase();
+    const qMonths = getMonthsForTriwulan(triwulan);
     return bundle.visits
       .filter((v) => {
         const ym = v.tanggal.split('-');
         if (Number(ym[0]) !== year) return false;
-        if (month > 0 && Number(ym[1]) !== month) return false;
+        const mNum = Number(ym[1]);
+        if (periodType === 'TRIWULAN' && !qMonths.includes(mNum)) return false;
+        if (periodType === 'BULANAN' && month > 0 && mNum !== month) return false;
         if (selectedPoli !== 'ALL' && v.kodePoli !== selectedPoli) return false;
         if (!allowedPolis.some((p) => p.kodePoli === v.kodePoli)) return false;
         if (!q) return true;
@@ -202,11 +227,13 @@ export function RajalView({
           v.namaPasien.toLowerCase().includes(q) ||
           v.icd10.toLowerCase().includes(q) ||
           v.diagnosa.toLowerCase().includes(q) ||
-          v.kodePoli.toLowerCase().includes(q)
+          v.kodePoli.toLowerCase().includes(q) ||
+          (v.dpjp || '').toLowerCase().includes(q) ||
+          (v.jenisInsiden || '').toLowerCase().includes(q)
         );
       })
       .sort((a, b) => b.tanggal.localeCompare(a.tanggal) || b.jamDaftar.localeCompare(a.jamDaftar));
-  }, [bundle, year, month, selectedPoli, allowedPolis, historySearch]);
+  }, [bundle, year, month, periodType, triwulan, selectedPoli, allowedPolis, historySearch]);
 
   const patientSummary = useMemo(() => {
     if (!bundle || !selectedPatientRm) return null;
@@ -235,29 +262,35 @@ export function RajalView({
 
   const filteredIdentifikasi = useMemo(() => {
     if (!bundle) return [];
+    const qMonths = getMonthsForTriwulan(triwulan);
     return bundle.identifikasi
       .filter((s) => {
         const ym = s.tanggal.split('-');
         if (Number(ym[0]) !== year) return false;
-        if (month > 0 && Number(ym[1]) !== month) return false;
+        const mNum = Number(ym[1]);
+        if (periodType === 'TRIWULAN' && !qMonths.includes(mNum)) return false;
+        if (periodType === 'BULANAN' && month > 0 && mNum !== month) return false;
         if (selectedPoli !== 'ALL' && s.kodePoli !== selectedPoli) return false;
         return allowedPolis.some((p) => p.kodePoli === s.kodePoli);
       })
       .sort((a, b) => b.tanggal.localeCompare(a.tanggal));
-  }, [bundle, year, month, selectedPoli, allowedPolis]);
+  }, [bundle, year, month, periodType, triwulan, selectedPoli, allowedPolis]);
 
   const periodLogs = useMemo(() => {
     if (!bundle) return [];
+    const qMonths = getMonthsForTriwulan(triwulan);
     return bundle.logs
       .filter((l) => {
         const ym = l.tanggal.split('-');
         if (Number(ym[0]) !== year) return false;
-        if (month > 0 && Number(ym[1]) !== month) return false;
+        const mNum = Number(ym[1]);
+        if (periodType === 'TRIWULAN' && !qMonths.includes(mNum)) return false;
+        if (periodType === 'BULANAN' && month > 0 && mNum !== month) return false;
         if (selectedPoli !== 'ALL' && l.kodePoli !== 'ALL' && l.kodePoli !== selectedPoli) return false;
         return true;
       })
       .sort((a, b) => b.tanggal.localeCompare(a.tanggal));
-  }, [bundle, year, month, selectedPoli]);
+  }, [bundle, year, month, periodType, triwulan, selectedPoli]);
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
@@ -402,6 +435,28 @@ export function RajalView({
 
         {/* Filters */}
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E6EEE9] dark:border-[#1E3129]">
+          <div className="inline-flex rounded-xl bg-[#F3F6F4] dark:bg-[#0D1813] border border-[#DCE5DF] dark:border-[#243B31] p-0.5">
+            {(
+              [
+                ['BULANAN', 'Bulanan'],
+                ['TRIWULAN', 'Triwulan'],
+                ['TAHUNAN', 'Tahunan'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setPeriodType(k)}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                  periodType === k
+                    ? 'bg-[#064E3B] dark:bg-[#15803D] text-white'
+                    : 'text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
           <select
             value={year}
             onChange={(e) => setYear(Number(e.target.value))}
@@ -414,19 +469,34 @@ export function RajalView({
               </option>
             ))}
           </select>
-          <select
-            value={month}
-            onChange={(e) => setMonth(Number(e.target.value))}
-            className={INPUT_CLS}
-            aria-label="Filter bulan"
-          >
-            <option value={0}>Semua Bulan</option>
-            {MONTH_NAMES_ID.map((name, i) => (
-              <option key={name} value={i + 1}>
-                {name}
-              </option>
-            ))}
-          </select>
+          {periodType === 'BULANAN' && (
+            <select
+              value={month}
+              onChange={(e) => setMonth(Number(e.target.value))}
+              className={INPUT_CLS}
+              aria-label="Filter bulan"
+            >
+              <option value={0}>Semua Bulan</option>
+              {MONTH_NAMES_ID.map((name, i) => (
+                <option key={name} value={i + 1}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+          {periodType === 'TRIWULAN' && (
+            <select
+              value={triwulan}
+              onChange={(e) => setTriwulan(e.target.value as RajalTriwulan)}
+              className={INPUT_CLS}
+              aria-label="Filter triwulan"
+            >
+              <option value="Q1">Q1 (Jan–Mar)</option>
+              <option value="Q2">Q2 (Apr–Jun)</option>
+              <option value="Q3">Q3 (Jul–Sep)</option>
+              <option value="Q4">Q4 (Okt–Des)</option>
+            </select>
+          )}
           <select
             value={selectedPoli}
             onChange={(e) => setSelectedPoli(e.target.value)}
@@ -495,73 +565,31 @@ export function RajalView({
       )}
 
       {activeTab === 'pelayanan' && (
-        <div className="space-y-5">
-          {/* Live 9-Poli Board */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {clinAllowedPolis.map((p) => {
-              const jb = bundle.jamBuka.find(
-                (j) => j.tanggal === visitDateFilter && j.kodePoli === p.kodePoli
-              );
-              const sn = bundle.sensus.find(
-                (s) => s.tanggal === visitDateFilter && s.kodePoli === p.kodePoli
-              );
-              const pv = bundle.visits.filter(
-                (v) => v.tanggal === visitDateFilter && v.kodePoli === p.kodePoli && v.statusKunjungan !== 'Batal'
-              );
-              const waiting = pv.filter(
-                (v) => v.statusKunjungan === 'Menunggu' || v.statusKunjungan === 'Skrining'
-              ).length;
-              return (
-                <div
-                  key={p.kodePoli}
-                  className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-3.5 flex flex-col justify-between gap-2"
+        <div className="space-y-4">
+          {/* Sub-tabs inside Pelayanan */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-3">
+            <div className="inline-flex flex-wrap gap-1">
+              {(
+                [
+                  ['live', `Live 9 Poliklinik (${clinAllowedPolis.length})`],
+                  ['kunjungan', `Daftar Kunjungan (${filteredVisitsForDate.length})`],
+                  ['jambuka', `Log Jam Buka Dokter (${filteredJamBuka.length})`],
+                ] as const
+              ).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setPelayananTab(k)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    pelayananTab === k
+                      ? 'bg-[#064E3B] dark:bg-[#15803D] text-white'
+                      : 'bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
+                  }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-bold text-[#0F1E17] dark:text-white">
-                        {p.namaPoli.replace('Poliklinik ', '')}
-                      </div>
-                      <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-                        {p.lokasi} · Std {p.jamBukaStd} WIB
-                      </div>
-                    </div>
-                    <span
-                      className={`text-[10px] font-bold whitespace-nowrap ${
-                        sn
-                          ? 'text-[#15803D] dark:text-emerald-400'
-                          : jb
-                            ? 'text-sky-600 dark:text-sky-400'
-                            : 'text-amber-600 dark:text-amber-400'
-                      }`}
-                    >
-                      {sn ? 'Tutup Sensus' : jb ? `Buka ${jb.jamAktual}` : 'Belum Input'}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] pt-2 border-t border-[#EBF2EE] dark:border-[#1D2F27] font-mono tabular-nums">
-                    <span className="text-[#0F1E17] dark:text-white font-semibold">
-                      {pv.length} kunj · {waiting} tunggu
-                    </span>
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditJb(jb ?? null);
-                          setSelectedPoli(p.kodePoli);
-                          setJbModalOpen(true);
-                        }}
-                        className="font-sans font-semibold text-[#15803D] dark:text-emerald-400 hover:underline cursor-pointer"
-                      >
-                        {jb ? 'Ubah Jam' : 'Catat Jam'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Action Toolbar */}
-          <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4 flex flex-wrap items-center justify-between gap-2">
+                  {lbl}
+                </button>
+              ))}
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <label className="text-xs font-semibold text-[#55695E] dark:text-[#9BB2A5]">Tanggal:</label>
               <input
@@ -577,232 +605,317 @@ export function RajalView({
               >
                 Hari Ini
               </button>
+              {canEdit && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditJb(null);
+                      setJbModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#15803D] text-[#15803D] dark:text-emerald-400 text-xs font-bold hover:bg-[#ECFDF5] dark:hover:bg-[#0E2B20] cursor-pointer"
+                  >
+                    <Clock className="w-3.5 h-3.5" /> Catat Jam Buka
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditVisit(null);
+                      setVisitModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Tambah Kunjungan
+                  </button>
+                </>
+              )}
             </div>
-            {canEdit && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditJb(null);
-                    setJbModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#15803D] text-[#15803D] dark:text-emerald-400 text-xs font-bold hover:bg-[#ECFDF5] dark:hover:bg-[#0E2B20] cursor-pointer"
-                >
-                  <Clock className="w-3.5 h-3.5" /> Catat Jam Buka
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditVisit(null);
-                    setVisitModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Tambah Kunjungan
-                </button>
-              </div>
-            )}
           </div>
+
+          {/* Live 9-Poli Board */}
+          {pelayananTab === 'live' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {clinAllowedPolis.map((p) => {
+                const jb = bundle.jamBuka.find(
+                  (j) => j.tanggal === visitDateFilter && j.kodePoli === p.kodePoli
+                );
+                const sn = bundle.sensus.find(
+                  (s) => s.tanggal === visitDateFilter && s.kodePoli === p.kodePoli
+                );
+                const pv = bundle.visits.filter(
+                  (v) => v.tanggal === visitDateFilter && v.kodePoli === p.kodePoli && v.statusKunjungan !== 'Batal'
+                );
+                const waiting = pv.filter(
+                  (v) => v.statusKunjungan === 'Menunggu' || v.statusKunjungan === 'Skrining'
+                ).length;
+                return (
+                  <div
+                    key={p.kodePoli}
+                    className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-3.5 flex flex-col justify-between gap-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-[#0F1E17] dark:text-white">
+                          {p.namaPoli.replace('Poliklinik ', '')}
+                        </div>
+                        <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                          {p.lokasi} · Std {p.jamBukaStd} WIB
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10px] font-bold whitespace-nowrap ${
+                          sn
+                            ? 'text-[#15803D] dark:text-emerald-400'
+                            : jb
+                              ? 'text-sky-600 dark:text-sky-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {sn ? 'Tutup Sensus' : jb ? `Buka ${jb.jamAktual}` : 'Belum Input'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] pt-2 border-t border-[#EBF2EE] dark:border-[#1D2F27] font-mono tabular-nums">
+                      <span className="text-[#0F1E17] dark:text-white font-semibold">
+                        {pv.length} kunj · {waiting} tunggu
+                      </span>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditJb(jb ?? null);
+                            setSelectedPoli(p.kodePoli);
+                            setJbModalOpen(true);
+                          }}
+                          className="font-sans font-semibold text-[#15803D] dark:text-emerald-400 hover:underline cursor-pointer"
+                        >
+                          {jb ? 'Ubah Jam' : 'Catat Jam'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Visits Table */}
-          <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129]">
-              <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
-                Daftar Kunjungan Harian — {formatDmy(visitDateFilter)} ({filteredVisitsForDate.length})
-              </h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] text-left">
-                    <th className="px-3 py-2.5 font-semibold">No. RM / Pasien</th>
-                    <th className="px-3 py-2.5 font-semibold">Poliklinik &amp; DPJP</th>
-                    <th className="px-3 py-2.5 font-semibold">Daftar → Dokter</th>
-                    <th className="px-3 py-2.5 font-semibold text-right">WTRJ</th>
-                    <th className="px-3 py-2.5 font-semibold">Diagnosa</th>
-                    <th className="px-3 py-2.5 font-semibold">Status</th>
-                    {(canEdit || canDel) && <th className="px-3 py-2.5 font-semibold text-right">Aksi</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27]">
-                  {filteredVisitsForDate.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-[#55695E] dark:text-[#9BB2A5]">
-                        Belum ada kunjungan tercatat pada tanggal ini.
-                      </td>
+          {pelayananTab === 'kunjungan' && (
+            <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
+              <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129]">
+                <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+                  Daftar Kunjungan Harian — {formatDmy(visitDateFilter)} ({filteredVisitsForDate.length})
+                </h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] text-left">
+                      <th className="px-3 py-2.5 font-semibold">No. RM / Pasien</th>
+                      <th className="px-3 py-2.5 font-semibold">Poliklinik &amp; DPJP</th>
+                      <th className="px-3 py-2.5 font-semibold">Daftar → Dokter</th>
+                      <th className="px-3 py-2.5 font-semibold text-right">WTRJ</th>
+                      <th className="px-3 py-2.5 font-semibold">Diagnosa</th>
+                      <th className="px-3 py-2.5 font-semibold">Status &amp; IKP</th>
+                      {(canEdit || canDel) && <th className="px-3 py-2.5 font-semibold text-right">Aksi</th>}
                     </tr>
-                  ) : (
-                    filteredVisitsForDate.map((v) => (
-                      <tr key={v.id} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
-                        <td className="px-3 py-2.5">
-                          <div className="font-semibold text-[#0F1E17] dark:text-white">{v.namaPasien}</div>
-                          <div className="text-[11px] font-mono text-[#55695E] dark:text-[#9BB2A5]">
-                            {v.noRm} · {v.jenisPasien} · {v.jaminan}
-                          </div>
+                  </thead>
+                  <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27]">
+                    {filteredVisitsForDate.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-[#55695E] dark:text-[#9BB2A5]">
+                          Belum ada kunjungan tercatat pada tanggal ini.
                         </td>
-                        <td className="px-3 py-2.5">
-                          <div className="font-semibold text-[#0F1E17] dark:text-white">{poliName(v.kodePoli)}</div>
-                          <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">{v.dpjp}</div>
-                        </td>
-                        <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap text-[#0F1E17] dark:text-white">
-                          {v.jamDaftar} → {v.jamDokter || '-'}
-                        </td>
-                        <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                          <div
-                            className={`font-bold ${
-                              v.eksklusiWtrj
-                                ? 'text-[#55695E] dark:text-[#9BB2A5]'
-                                : (v.wtrjMenit ?? 999) <= 60
-                                  ? 'text-[#15803D] dark:text-emerald-400'
-                                  : 'text-rose-600 dark:text-rose-400'
-                            }`}
-                          >
-                            {v.wtrjMenit === null ? '-' : `${v.wtrjMenit} mnt`}
-                          </div>
-                          <div className="text-[10px] text-[#55695E] dark:text-[#9BB2A5]">{v.statusWtrj}</div>
-                        </td>
-                        <td className="px-3 py-2.5 max-w-[200px]">
-                          <div className="font-mono font-semibold text-[#0F1E17] dark:text-white">{v.icd10 || '-'}</div>
-                          <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] truncate">{v.diagnosa || '-'}</div>
-                        </td>
-                        <td className="px-3 py-2.5 font-semibold whitespace-nowrap text-[#0F1E17] dark:text-white">
-                          {v.statusKunjungan}
-                        </td>
-                        {(canEdit || canDel) && (
-                          <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
-                              {canEdit && (
-                                <button
-                                  type="button"
-                                  title="Edit Kunjungan"
-                                  onClick={() => {
-                                    setEditVisit(v);
-                                    setVisitModalOpen(true);
-                                  }}
-                                  className="p-1.5 rounded-lg text-[#55695E] hover:bg-[#EBF2EE] dark:hover:bg-[#1E3129] cursor-pointer"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                              {canDel && (
-                                <button
-                                  type="button"
-                                  title="Hapus Kunjungan"
-                                  onClick={() =>
-                                    setDeleteTarget({
-                                      title: 'Hapus Kunjungan?',
-                                      message: `Data kunjungan ${v.namaPasien} (${v.noRm}) akan dihapus permanen.`,
-                                      endpoint: `/api/rajal/visits/${encodeURIComponent(v.id)}`,
-                                    })
-                                  }
-                                  className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        )}
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      filteredVisitsForDate.map((v) => {
+                        const ikp = v.jenisInsiden || 'Tidak Cedera';
+                        const hasIkp = ikp !== 'Tidak Cedera';
+                        return (
+                          <tr key={v.id} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
+                            <td className="px-3 py-2.5">
+                              <div className="font-semibold text-[#0F1E17] dark:text-white">{v.namaPasien}</div>
+                              <div className="text-[11px] font-mono text-[#55695E] dark:text-[#9BB2A5]">
+                                {v.noRm} · {v.jenisPasien} · {v.jaminan}
+                              </div>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <div className="font-semibold text-[#0F1E17] dark:text-white">{poliName(v.kodePoli)}</div>
+                              <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">{v.dpjp}</div>
+                            </td>
+                            <td className="px-3 py-2.5 font-mono tabular-nums whitespace-nowrap text-[#0F1E17] dark:text-white">
+                              {v.jamDaftar} → {v.jamDokter || '-'}
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                              <div
+                                className={`font-bold ${
+                                  v.eksklusiWtrj
+                                    ? 'text-[#55695E] dark:text-[#9BB2A5]'
+                                    : (v.wtrjMenit ?? 999) <= 60
+                                      ? 'text-[#15803D] dark:text-emerald-400'
+                                      : 'text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {v.wtrjMenit === null ? '-' : `${v.wtrjMenit} mnt`}
+                              </div>
+                              <div className="text-[10px] text-[#55695E] dark:text-[#9BB2A5]">{v.statusWtrj}</div>
+                            </td>
+                            <td className="px-3 py-2.5 max-w-[200px]">
+                              <div className="font-mono font-semibold text-[#0F1E17] dark:text-white">{v.icd10 || '-'}</div>
+                              <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] truncate">{v.diagnosa || '-'}</div>
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap">
+                              <div className="font-semibold text-[#0F1E17] dark:text-white">{v.statusKunjungan}</div>
+                              {hasIkp && (
+                                <div
+                                  className={`text-[10px] font-bold mt-0.5 ${
+                                    ikp === 'Sentinel' || ikp === 'Kejadian Tidak Diharapkan'
+                                      ? 'text-rose-600 dark:text-rose-400'
+                                      : 'text-amber-600 dark:text-amber-400'
+                                  }`}
+                                >
+                                  IKP: {ikp}
+                                </div>
+                              )}
+                            </td>
+                            {(canEdit || canDel) && (
+                              <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                <div className="inline-flex items-center gap-1">
+                                  {canEdit && (
+                                    <button
+                                      type="button"
+                                      title="Edit Kunjungan"
+                                      onClick={() => {
+                                        setEditVisit(v);
+                                        setVisitModalOpen(true);
+                                      }}
+                                      className="p-1.5 rounded-lg text-[#55695E] hover:bg-[#EBF2EE] dark:hover:bg-[#1E3129] cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                  {canDel && (
+                                    <button
+                                      type="button"
+                                      title="Hapus Kunjungan"
+                                      onClick={() =>
+                                        setDeleteTarget({
+                                          title: 'Hapus Kunjungan?',
+                                          message: `Data kunjungan ${v.namaPasien} (${v.noRm}) akan dihapus permanen.`,
+                                          endpoint: `/api/rajal/visits/${encodeURIComponent(v.id)}`,
+                                        })
+                                      }
+                                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Jam Buka Table */}
-          <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129]">
-              <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
-                Log Jam Buka Poliklinik — {formatDmy(visitDateFilter)} ({filteredJamBuka.length})
-              </h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] text-left">
-                    <th className="px-3 py-2 font-semibold">Poliklinik</th>
-                    <th className="px-3 py-2 font-semibold">DPJP</th>
-                    <th className="px-3 py-2 font-semibold">Std / Aktual</th>
-                    <th className="px-3 py-2 font-semibold text-right">Selisih</th>
-                    <th className="px-3 py-2 font-semibold">Status</th>
-                    <th className="px-3 py-2 font-semibold">Alasan &amp; RTL</th>
-                    {(canEdit || canDel) && <th className="px-3 py-2 font-semibold text-right">Aksi</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27]">
-                  {filteredJamBuka.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-6 text-center text-[#55695E] dark:text-[#9BB2A5]">
-                        Belum ada catatan jam buka poli pada tanggal ini.
-                      </td>
+          {pelayananTab === 'jambuka' && (
+            <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
+              <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129]">
+                <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+                  Log Jam Buka Poliklinik — {formatDmy(visitDateFilter)} ({filteredJamBuka.length})
+                </h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] text-left">
+                      <th className="px-3 py-2 font-semibold">Poliklinik</th>
+                      <th className="px-3 py-2 font-semibold">DPJP</th>
+                      <th className="px-3 py-2 font-semibold">Std / Aktual</th>
+                      <th className="px-3 py-2 font-semibold text-right">Selisih</th>
+                      <th className="px-3 py-2 font-semibold">Status</th>
+                      <th className="px-3 py-2 font-semibold">Alasan &amp; RTL</th>
+                      {(canEdit || canDel) && <th className="px-3 py-2 font-semibold text-right">Aksi</th>}
                     </tr>
-                  ) : (
-                    filteredJamBuka.map((j) => (
-                      <tr key={j.id} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
-                        <td className="px-3 py-2 font-semibold text-[#0F1E17] dark:text-white">{poliName(j.kodePoli)}</td>
-                        <td className="px-3 py-2 text-[#55695E] dark:text-[#9BB2A5]">{j.dpjp}</td>
-                        <td className="px-3 py-2 font-mono tabular-nums text-[#0F1E17] dark:text-white whitespace-nowrap">
-                          {j.jamStandar} / {j.jamAktual || '-'}
+                  </thead>
+                  <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27]">
+                    {filteredJamBuka.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-6 text-center text-[#55695E] dark:text-[#9BB2A5]">
+                          Belum ada catatan jam buka poli pada tanggal ini.
                         </td>
-                        <td className="px-3 py-2 text-right font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5]">
-                          {j.selisihMenit > 0 ? `+${j.selisihMenit}` : j.selisihMenit} mnt
-                        </td>
-                        <td
-                          className={`px-3 py-2 font-bold whitespace-nowrap ${
-                            j.status === 'Tepat Waktu' || j.status === 'Buka Lebih Awal'
-                              ? 'text-[#15803D] dark:text-emerald-400'
-                              : j.status === 'Terlambat'
-                                ? 'text-rose-600 dark:text-rose-400'
-                                : 'text-[#55695E] dark:text-[#9BB2A5]'
-                          }`}
-                        >
-                          {j.status}
-                        </td>
-                        <td className="px-3 py-2 text-[11px] text-[#55695E] dark:text-[#9BB2A5]">{j.alasan || '-'}</td>
-                        {(canEdit || canDel) && (
-                          <td className="px-3 py-2 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1">
-                              {canEdit && (
-                                <button
-                                  type="button"
-                                  title="Edit Jam Buka"
-                                  onClick={() => {
-                                    setEditJb(j);
-                                    setJbModalOpen(true);
-                                  }}
-                                  className="p-1.5 rounded-lg text-[#55695E] hover:bg-[#EBF2EE] dark:hover:bg-[#1E3129] cursor-pointer"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                              {canDel && (
-                                <button
-                                  type="button"
-                                  title="Hapus Jam Buka"
-                                  onClick={() =>
-                                    setDeleteTarget({
-                                      title: 'Hapus Catatan Jam Buka?',
-                                      message: `Catatan jam buka ${poliName(j.kodePoli)} tanggal ${formatDmy(j.tanggal)} akan dihapus.`,
-                                      endpoint: `/api/rajal/jam-buka/${encodeURIComponent(j.id)}`,
-                                    })
-                                  }
-                                  className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        )}
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    ) : (
+                      filteredJamBuka.map((j) => (
+                        <tr key={j.id} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
+                          <td className="px-3 py-2 font-semibold text-[#0F1E17] dark:text-white">{poliName(j.kodePoli)}</td>
+                          <td className="px-3 py-2 text-[#55695E] dark:text-[#9BB2A5]">{j.dpjp}</td>
+                          <td className="px-3 py-2 font-mono tabular-nums text-[#0F1E17] dark:text-white whitespace-nowrap">
+                            {j.jamStandar} / {j.jamAktual || '-'}
+                          </td>
+                          <td className="px-3 py-2 text-right font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5]">
+                            {j.selisihMenit > 0 ? `+${j.selisihMenit}` : j.selisihMenit} mnt
+                          </td>
+                          <td
+                            className={`px-3 py-2 font-bold whitespace-nowrap ${
+                              j.status === 'Tepat Waktu' || j.status === 'Buka Lebih Awal'
+                                ? 'text-[#15803D] dark:text-emerald-400'
+                                : j.status === 'Terlambat'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-[#55695E] dark:text-[#9BB2A5]'
+                            }`}
+                          >
+                            {j.status}
+                          </td>
+                          <td className="px-3 py-2 text-[11px] text-[#55695E] dark:text-[#9BB2A5]">{j.alasan || '-'}</td>
+                          {(canEdit || canDel) && (
+                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                {canEdit && (
+                                  <button
+                                    type="button"
+                                    title="Edit Jam Buka"
+                                    onClick={() => {
+                                      setEditJb(j);
+                                      setJbModalOpen(true);
+                                    }}
+                                    className="p-1.5 rounded-lg text-[#55695E] hover:bg-[#EBF2EE] dark:hover:bg-[#1E3129] cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                {canDel && (
+                                  <button
+                                    type="button"
+                                    title="Hapus Jam Buka"
+                                    onClick={() =>
+                                      setDeleteTarget({
+                                        title: 'Hapus Catatan Jam Buka?',
+                                        message: `Catatan jam buka ${poliName(j.kodePoli)} tanggal ${formatDmy(j.tanggal)} akan dihapus.`,
+                                        endpoint: `/api/rajal/jam-buka/${encodeURIComponent(j.id)}`,
+                                      })
+                                    }
+                                    className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          )}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -911,7 +1024,18 @@ export function RajalView({
                           <span className="text-[#55695E] dark:text-[#9BB2A5]">{v.diagnosa}</span>
                         </td>
                         <td className="px-3 py-2.5 whitespace-nowrap text-[#55695E] dark:text-[#9BB2A5]">
-                          {v.disposisi || v.statusKunjungan}
+                          <div>{v.disposisi || v.statusKunjungan}</div>
+                          {v.jenisInsiden && v.jenisInsiden !== 'Tidak Cedera' && (
+                            <div
+                              className={`text-[10px] font-bold mt-0.5 ${
+                                v.jenisInsiden === 'Sentinel' || v.jenisInsiden === 'Kejadian Tidak Diharapkan'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : 'text-amber-600 dark:text-amber-400'
+                              }`}
+                            >
+                              IKP: {v.jenisInsiden}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))

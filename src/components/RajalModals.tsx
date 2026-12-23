@@ -20,6 +20,7 @@ import {
   computeWtrjMinutes,
   getWibNowHhmm,
   getWibToday,
+  RAJAL_IKP_CATEGORIES,
   RAJAL_SKP_ITEMS,
 } from '../shared/rajal';
 import { apiFetch } from '../lib/api';
@@ -123,6 +124,7 @@ export function RajalVisitModal({
   const [rmeLengkap24j, setRmeLengkap24j] = useState(true);
   const [asesmenRisikoJatuh, setAsesmenRisikoJatuh] = useState(true);
   const [skriningRisikoJatuh, setSkriningRisikoJatuh] = useState<'Rendah' | 'Sedang' | 'Tinggi'>('Rendah');
+  const [jenisInsiden, setJenisInsiden] = useState<string>('Tidak Cedera');
   const [disposisi, setDisposisi] = useState('Pulang (Selesai Pelayanan)');
   const [statusKunjungan, setStatusKunjungan] = useState<RajalVisitStatus>('Selesai');
   const [catatan, setCatatan] = useState('');
@@ -158,6 +160,7 @@ export function RajalVisitModal({
       setRmeLengkap24j(editItem.rmeLengkap24j);
       setAsesmenRisikoJatuh(editItem.asesmenRisikoJatuh);
       setSkriningRisikoJatuh(editItem.skriningRisikoJatuh);
+      setJenisInsiden(editItem.jenisInsiden || 'Tidak Cedera');
       setDisposisi(editItem.disposisi);
       setStatusKunjungan(editItem.statusKunjungan);
       setCatatan(editItem.catatan);
@@ -188,6 +191,7 @@ export function RajalVisitModal({
       setRmeLengkap24j(true);
       setAsesmenRisikoJatuh(true);
       setSkriningRisikoJatuh('Rendah');
+      setJenisInsiden('Tidak Cedera');
       setDisposisi(disposisiOpts[0]?.label || 'Pulang (Selesai Pelayanan)');
       setStatusKunjungan('Selesai');
       setCatatan('');
@@ -268,6 +272,7 @@ export function RajalVisitModal({
         rmeLengkap24j,
         asesmenRisikoJatuh,
         skriningRisikoJatuh,
+        jenisInsiden,
         disposisi,
         statusKunjungan,
         catatan,
@@ -469,7 +474,7 @@ export function RajalVisitModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label className={LABEL_CLS}>Disposisi Akhir</label>
             <select value={disposisi} onChange={(e) => setDisposisi(e.target.value)} className={INPUT_CLS}>
@@ -490,6 +495,14 @@ export function RajalVisitModal({
               <option value="Rendah">Rendah</option>
               <option value="Sedang">Sedang</option>
               <option value="Tinggi">Tinggi</option>
+            </select>
+          </div>
+          <div>
+            <label className={LABEL_CLS}>Status Insiden (IKP)</label>
+            <select value={jenisInsiden} onChange={(e) => setJenisInsiden(e.target.value)} className={INPUT_CLS}>
+              {RAJAL_IKP_CATEGORIES.map((kat) => (
+                <option key={kat} value={kat}>{kat}</option>
+              ))}
             </select>
           </div>
         </div>

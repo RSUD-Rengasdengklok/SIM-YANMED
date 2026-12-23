@@ -81,6 +81,7 @@ import {
   computeWtrjMinutes,
   getWibNowHhmm,
   getWibToday,
+  normalizeRajalJenisInsiden,
 } from './src/shared/rajal.ts';
 import {
   buildPublicTvSummary,
@@ -6909,6 +6910,7 @@ app.post('/api/rajal/visits', requireAuth, requireRajalAccess, (req: AuthedReque
     asesmenRisikoJatuh: b.asesmenRisikoJatuh !== false,
     skriningRisikoJatuh:
       b.skriningRisikoJatuh === 'Tinggi' || b.skriningRisikoJatuh === 'Sedang' ? b.skriningRisikoJatuh : 'Rendah',
+    jenisInsiden: normalizeRajalJenisInsiden(b.jenisInsiden),
     disposisi: String(b.disposisi || 'Pulang (Selesai Pelayanan)'),
     statusKunjungan: (b.statusKunjungan as RajalVisit['statusKunjungan']) || (jamSelesai ? 'Selesai' : 'Menunggu'),
     catatan: String(b.catatan || ''),
@@ -6960,6 +6962,7 @@ app.put('/api/rajal/visits/:id', requireAuth, requireRajalAccess, (req: AuthedRe
     eksklusiWtrj,
     wtrjMenit,
     statusWtrj: computeStatusWtrj(wtrjMenit, eksklusiWtrj),
+    jenisInsiden: normalizeRajalJenisInsiden(b.jenisInsiden ?? cur.jenisInsiden),
     updatedAt: new Date().toISOString(),
   };
   rajal.visits[idx] = updated;

@@ -143,6 +143,20 @@ export function createInitialRajalSeed(): RajalStateBundle {
           const age = poli.kodePoli === 'POLI-ANK' ? Math.round(2 + rand() * 11) : Math.round(22 + rand() * 50);
           const birthYear = year - age;
           const isPendingToday = isToday && k === vCount - 1 && pIdx % 2 === 0;
+          const dpjpPoolByPoli: Record<string, string[]> = {
+            'POLI-PD': ['dr. Ryan Tresna Putra, Sp.PD', 'dr. Rury Maharani Adna, Sp.PD'],
+            'POLI-ANK': ['dr. Erick Kristianto Adityatama, Sp.A', 'dr. Nia Kaniasari Definingsih, Sp.A'],
+            'POLI-OBG': ['dr. Yandi Jayaprana, Sp.OG', 'dr. Jeffri Syahputra, Sp.OG', 'dr. Pasca Alfajra, Sp.OG'],
+          };
+          const dpjpPool = dpjpPoolByPoli[poli.kodePoli];
+          const assignedDpjp = dpjpPool ? dpjpPool[(vIdx + k) % dpjpPool.length] : poli.dpjpUtama;
+          const currentVisitNo = vIdx;
+          const jenisInsiden =
+            currentVisitNo === 18
+              ? 'Kondisi Potensial Cedera'
+              : currentVisitNo === 54
+                ? 'Kejadian Nyaris Cedera'
+                : 'Tidak Cedera';
 
           visits.push({
             id: `RJ-KJ-${String(vIdx++).padStart(4, '0')}`,
@@ -156,7 +170,7 @@ export function createInitialRajalSeed(): RajalStateBundle {
             jenisPasien: isBaru ? 'Baru' : 'Lama',
             caraDaftar: caraOpts[Math.floor(rand() * caraOpts.length)],
             jaminan: jaminanOpts[Math.floor(rand() * jaminanOpts.length)],
-            dpjp: poli.dpjpUtama,
+            dpjp: assignedDpjp,
             jamDaftar: daftar,
             jamSkrining: skrining,
             jamDokter: dokter,
@@ -173,6 +187,7 @@ export function createInitialRajalSeed(): RajalStateBundle {
             rmeLengkap24j: rand() > 0.06,
             asesmenRisikoJatuh: rand() > 0.05,
             skriningRisikoJatuh: rand() > 0.85 ? 'Tinggi' : rand() > 0.6 ? 'Sedang' : 'Rendah',
+            jenisInsiden,
             disposisi: disposisiOpts[Math.floor(rand() * disposisiOpts.length)],
             statusKunjungan: isPendingToday ? 'Menunggu' : 'Selesai',
             catatan: '',

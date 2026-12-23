@@ -1863,6 +1863,25 @@ export type RajalPoliStatus = 'Buka' | 'Istirahat' | 'Tutup' | 'Tidak Praktik' |
 export type RajalJamBukaStatus = 'Tepat Waktu' | 'Terlambat' | 'Tidak Praktik' | 'Buka Lebih Awal';
 export type RajalVisitStatus = 'Menunggu' | 'Skrining' | 'Diperiksa' | 'Penunjang' | 'Selesai' | 'Batal';
 export type RajalJenisPasien = 'Baru' | 'Lama';
+export type RajalJenisInsiden =
+  | 'Tidak Cedera'
+  | 'Kondisi Potensial Cedera'
+  | 'Kejadian Nyaris Cedera'
+  | 'Kejadian Tidak Cedera'
+  | 'Kejadian Tidak Diharapkan'
+  | 'Sentinel';
+export type RajalPeriodType = 'BULANAN' | 'TRIWULAN' | 'TAHUNAN';
+export type RajalTriwulan = 'Q1' | 'Q2' | 'Q3' | 'Q4';
+export type RajalAnnualCategoryKey =
+  | 'poli'
+  | 'dpjp'
+  | 'ikp'
+  | 'jenis'
+  | 'caraDaftar'
+  | 'jaminan'
+  | 'gender'
+  | 'usia'
+  | 'disposisi';
 export type RajalYesNo = 'Ya' | 'Tidak';
 export type RajalSkpLogCategory = 'SKP' | 'IKM' | 'SDM' | 'KENDALA' | 'LAPORAN';
 export type RajalRefCategory =
@@ -1918,6 +1937,7 @@ export interface RajalVisit {
   rmeLengkap24j: boolean;
   asesmenRisikoJatuh: boolean;
   skriningRisikoJatuh: 'Rendah' | 'Sedang' | 'Tinggi';
+  jenisInsiden?: RajalJenisInsiden | string;
   disposisi: string;
   statusKunjungan: RajalVisitStatus;
   catatan: string;
@@ -2120,9 +2140,36 @@ export interface RajalDailyComplianceRow {
   compliancePercent: number;
 }
 
+export interface RajalDpjpStat {
+  dpjp: string;
+  poli: string;
+  total: number;
+  baru: number;
+  lama: number;
+  avgWtrj: number | null;
+  wtrjPersen: number | null;
+  insidenCount: number;
+}
+
+export interface RajalAnnualSeriesMatrix {
+  keys: string[];
+  counts: Record<string, number[]>;
+}
+
+export interface RajalIkpSummary {
+  yearTotalAman: number;
+  yearTotalInsiden: number;
+  yearSentinel: number;
+  periodTotalAman: number;
+  periodTotalInsiden: number;
+  periodSentinel: number;
+}
+
 export interface RajalAnalyticsResult {
   year: number;
   month: number; // 0 = all months
+  periodType: RajalPeriodType;
+  triwulan: RajalTriwulan;
   selectedPoli: string; // 'ALL' or kodePoli
   kpi: {
     totalKunjungan: number;
@@ -2156,9 +2203,16 @@ export interface RajalAnalyticsResult {
   };
   monthlyMatrix: RajalMonthlyMatrixRow[];
   poliComparison: RajalPoliComparisonRow[];
+  perDpjp: RajalDpjpStat[];
+  ikpSummary: RajalIkpSummary;
+  annualSeries: Record<RajalAnnualCategoryKey, RajalAnnualSeriesMatrix>;
   topDiagnosa: Array<{ icd10: string; diagnosa: string; count: number }>;
   jaminanBreakdown: Array<{ label: string; count: number }>;
   caraDaftarBreakdown: Array<{ label: string; count: number }>;
+  genderBreakdown: Array<{ label: string; count: number }>;
+  usiaBreakdown: Array<{ label: string; count: number }>;
+  disposisiBreakdown: Array<{ label: string; count: number }>;
+  ikpBreakdown: Array<{ label: string; count: number }>;
   penyebabLamaBreakdown: Array<{ label: string; count: number }>;
   identifikasiByProfesi: Array<{ profesi: string; patuh: number; total: number; percent: number }>;
   identifikasiByMomen: Array<{ momen: string; patuh: number; total: number; percent: number }>;

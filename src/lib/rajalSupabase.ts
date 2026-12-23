@@ -26,6 +26,7 @@ import {
   computeWtrjMinutes,
   getWibNowHhmm,
   getWibToday,
+  normalizeRajalJenisInsiden,
 } from '../shared/rajal';
 import { createInitialRajalSeed } from '../shared/rajalSeed';
 
@@ -272,6 +273,7 @@ export async function handleRajalSupabaseRequest<T>(
         body.skriningRisikoJatuh === 'Tinggi' || body.skriningRisikoJatuh === 'Sedang'
           ? body.skriningRisikoJatuh
           : 'Rendah',
+      jenisInsiden: normalizeRajalJenisInsiden(body.jenisInsiden),
       disposisi: String(body.disposisi || 'Pulang (Selesai Pelayanan)'),
       statusKunjungan: (body.statusKunjungan as RajalVisit['statusKunjungan']) || (jamSelesai ? 'Selesai' : 'Menunggu'),
       catatan: String(body.catatan || ''),
@@ -311,6 +313,7 @@ export async function handleRajalSupabaseRequest<T>(
       eksklusiWtrj,
       wtrjMenit,
       statusWtrj: computeStatusWtrj(wtrjMenit, eksklusiWtrj),
+      jenisInsiden: normalizeRajalJenisInsiden(body.jenisInsiden ?? cur.jenisInsiden),
       updatedAt: new Date().toISOString(),
     };
     state.visits[idx] = updated;

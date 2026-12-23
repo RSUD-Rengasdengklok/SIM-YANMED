@@ -681,6 +681,7 @@ export function exportRajalVisitsCsv(visits: RajalVisit[], polis: RajalPoli[], l
     'Diagnosa',
     'RME 24J',
     'Risiko Jatuh',
+    'Status IKP',
     'Disposisi',
     'Status',
   ];
@@ -706,6 +707,7 @@ export function exportRajalVisitsCsv(visits: RajalVisit[], polis: RajalPoli[], l
       v.diagnosa,
       v.rmeLengkap24j ? 'Ya' : 'Tidak',
       v.asesmenRisikoJatuh ? v.skriningRisikoJatuh : 'Belum',
+      v.jenisInsiden || 'Tidak Cedera',
       v.disposisi,
       v.statusKunjungan,
     ]

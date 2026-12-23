@@ -1,9 +1,14 @@
 import {
   RajalAnalyticsResult,
+  RajalAnnualCategoryKey,
+  RajalAnnualSeriesMatrix,
   RajalDailyComplianceCell,
   RajalDailyComplianceRow,
+  RajalDpjpStat,
   RajalJamBukaStatus,
+  RajalJenisInsiden,
   RajalMonthlyMatrixRow,
+  RajalPeriodType,
   RajalPmkpSyncMetrics,
   RajalPoli,
   RajalPoliComparisonRow,
@@ -12,10 +17,47 @@ import {
   RajalRefItem,
   RajalReminderItem,
   RajalStateBundle,
+  RajalTriwulan,
   RajalYesNo,
   UserProfile,
 } from './types';
 import { MONTH_SHORTS_ID } from './unitsData';
+
+export const RAJAL_IKP_CATEGORIES: RajalJenisInsiden[] = [
+  'Tidak Cedera',
+  'Kondisi Potensial Cedera',
+  'Kejadian Nyaris Cedera',
+  'Kejadian Tidak Cedera',
+  'Kejadian Tidak Diharapkan',
+  'Sentinel',
+];
+
+export const RAJAL_USIA_CATEGORIES = [
+  'Balita (<5 Thn)',
+  'Anak & Remaja (5-17 Thn)',
+  'Dewasa (18-59 Thn)',
+  'Lansia (>=60 Thn)',
+] as const;
+
+export function normalizeRajalJenisInsiden(raw: unknown): RajalJenisInsiden {
+  const s = String(raw || '').trim();
+  const matched = RAJAL_IKP_CATEGORIES.find((k) => k.toLowerCase() === s.toLowerCase());
+  return matched || 'Tidak Cedera';
+}
+
+export function calcRajalUsiaKategori(umur: number): (typeof RAJAL_USIA_CATEGORIES)[number] {
+  if (!Number.isFinite(umur) || umur < 5) return 'Balita (<5 Thn)';
+  if (umur <= 17) return 'Anak & Remaja (5-17 Thn)';
+  if (umur <= 59) return 'Dewasa (18-59 Thn)';
+  return 'Lansia (>=60 Thn)';
+}
+
+export function getMonthsForTriwulan(triwulan: RajalTriwulan): number[] {
+  if (triwulan === 'Q1') return [1, 2, 3];
+  if (triwulan === 'Q2') return [4, 5, 6];
+  if (triwulan === 'Q3') return [7, 8, 9];
+  return [10, 11, 12];
+}
 
 export const RAJAL_DEFAULT_POLIS: RajalPoli[] = [
   {
@@ -273,17 +315,17 @@ export const RAJAL_MENU_GUIDES: Record<
   dashboard: {
     title: 'Panduan Dashboard & Indikator Mutu',
     steps: [
-      'Gunakan filter Tahun, Bulan, dan Poliklinik di bagian atas untuk memperbarui 4 KPI utama, matriks 12 bulan, dan perbandingan 9 poliklinik.',
+      'Gunakan filter Periode (Bulanan, Triwulan, atau Tahunan), Tahun, dan Poliklinik untuk memperbarui KPI, matriks 3 IMU (5 baris resmi), grafik DPJP, dan laporan IKP 12 bulan.',
       'Angka WTRJ ≤60 mnt (INM-05), Jam Buka Poli (IMU-RJ-02), dan Survey Identifikasi (INM-03) otomatis disinkronkan ke Menu Mutu PMKP.',
-      'Pantau indikator berwarna merah/kuning untuk segera menyusun RTL/PDSA di sub-menu Kepatuhan & 6 SKP.',
+      'Telusuri tab Rekapitulasi Tahunan 12 Bulan (9 kategori) dan pantau indikator berwarna merah/kuning untuk segera menyusun RTL/PDSA di sub-menu Kepatuhan & 6 SKP.',
     ],
-    note: 'Target resmi Pedoman PMKP RSUD Rengasdengklok: WTRJ ≤60 mnt ≥80%, Jam Buka Tepat Waktu 100%, Identifikasi Pasien 100%.',
+    note: 'Target resmi Pedoman PMKP RSUD Rengasdengklok: WTRJ ≤60 mnt ≥80%, Jam Buka Tepat Waktu 100%, Identifikasi Pasien 100%, Zero Sentinel.',
   },
   pelayanan: {
     title: 'Panduan Pelayanan Harian & Jam Buka Poli',
     steps: [
-      'Catat jam buka aktual poliklinik setiap pagi sebelum pelayanan dimulai untuk menghitung ketepatan jam buka terhadap jadwal standar.',
-      'Saat menambah kunjungan, ketik No. RM untuk mengisi otomatis data identitas pasien lama dari riwayat sebelumnya.',
+      'Gunakan sub-tab Live 9 Poliklinik, Daftar Kunjungan, dan Log Jam Buka Dokter untuk memantau operasional harian secara fokus.',
+      'Saat menambah kunjungan, ketik No. RM untuk isi otomatis data pasien lama serta pastikan Status Insiden Keselamatan Pasien (IKP) terisi sesuai kondisi (default: Tidak Cedera).',
       'Pastikan Jam Daftar dan Jam Dilayani Dokter terisi agar durasi WTRJ (menit) dan status kepatuhan dihitung otomatis.',
     ],
     note: 'Centang Eksklusi WTRJ hanya bila memenuhi kriteria pedoman (pasien daring datang >60 mnt terlambat atau ada tindakan khusus sebelumnya).',
@@ -524,14 +566,20 @@ export function computeRajalAnalytics(
   state: RajalStateBundle,
   year: number,
   month: number,
-  selectedPoli = 'ALL'
+  selectedPoli = 'ALL',
+  periodType: RajalPeriodType = 'BULANAN',
+  triwulan: RajalTriwulan = 'Q1'
 ): RajalAnalyticsResult {
   const activePolis = state.polis.filter((p) => p.statusAktif);
   const poliFilter = (kode: string) => selectedPoli === 'ALL' || kode === selectedPoli;
   const yearFilter = (tgl: string) => parseYm(tgl).year === year;
+  const qMonths = getMonthsForTriwulan(triwulan);
   const periodFilter = (tgl: string) => {
     const ym = parseYm(tgl);
-    return ym.year === year && (month === 0 || ym.month === month);
+    if (ym.year !== year) return false;
+    if (periodType === 'TAHUNAN') return true;
+    if (periodType === 'TRIWULAN') return qMonths.includes(ym.month);
+    return month === 0 || ym.month === month;
   };
 
   const visitsYear = state.visits.filter((v) => yearFilter(v.tanggal) && poliFilter(v.kodePoli));
@@ -680,9 +728,133 @@ export function computeRajalAnalytics(
 
   const jaminanBreakdown = countBy(nonBatalVisits.map((v) => v.jaminan));
   const caraDaftarBreakdown = countBy(nonBatalVisits.map((v) => v.caraDaftar));
+  const genderBreakdown = countBy(nonBatalVisits.map((v) => (v.jk === 'P' ? 'Perempuan' : 'Laki-laki')));
+  const usiaBreakdown = countBy(nonBatalVisits.map((v) => calcRajalUsiaKategori(v.umur)));
+  const disposisiBreakdown = countBy(nonBatalVisits.map((v) => v.disposisi || 'Lainnya'));
+  const ikpBreakdown = countBy(nonBatalVisits.map((v) => normalizeRajalJenisInsiden(v.jenisInsiden)));
   const penyebabLamaBreakdown = countBy(
     nonBatalVisits.filter((v) => (v.wtrjMenit ?? 0) > 60).map((v) => v.penyebabTungguLama || 'Belum Dicatat')
   );
+
+  // Per-DPJP summary for active period
+  const dpjpMap = new Map<
+    string,
+    { dpjp: string; poliSet: Set<string>; total: number; baru: number; lama: number; wtrjSum: number; wtrjDen: number; wtrjNum: number; insidenCount: number }
+  >();
+  nonBatalVisits.forEach((v) => {
+    const name = (v.dpjp || 'Belum Ditentukan').trim() || 'Belum Ditentukan';
+    const poliShort = (activePolis.find((p) => p.kodePoli === v.kodePoli)?.namaPoli || v.kodePoli).replace('Poliklinik ', '');
+    let entry = dpjpMap.get(name);
+    if (!entry) {
+      entry = { dpjp: name, poliSet: new Set<string>(), total: 0, baru: 0, lama: 0, wtrjSum: 0, wtrjDen: 0, wtrjNum: 0, insidenCount: 0 };
+      dpjpMap.set(name, entry);
+    }
+    entry.poliSet.add(poliShort);
+    entry.total += 1;
+    if (v.jenisPasien === 'Baru') entry.baru += 1;
+    else entry.lama += 1;
+    if (!v.eksklusiWtrj && v.wtrjMenit !== null) {
+      entry.wtrjDen += 1;
+      entry.wtrjSum += v.wtrjMenit;
+      if (v.wtrjMenit <= 60) entry.wtrjNum += 1;
+    }
+    if (normalizeRajalJenisInsiden(v.jenisInsiden) !== 'Tidak Cedera') {
+      entry.insidenCount += 1;
+    }
+  });
+  const perDpjp: RajalDpjpStat[] = Array.from(dpjpMap.values())
+    .map((e) => ({
+      dpjp: e.dpjp,
+      poli: Array.from(e.poliSet).join(', '),
+      total: e.total,
+      baru: e.baru,
+      lama: e.lama,
+      avgWtrj: e.wtrjDen > 0 ? Number((e.wtrjSum / e.wtrjDen).toFixed(1)) : null,
+      wtrjPersen: pct(e.wtrjNum, e.wtrjDen),
+      insidenCount: e.insidenCount,
+    }))
+    .sort((a, b) => b.total - a.total || a.dpjp.localeCompare(b.dpjp));
+
+  // IKP Summary (Year + Active Period)
+  const activeYearVisits = visitsYear.filter((v) => v.statusKunjungan !== 'Batal');
+  let yearTotalAman = 0;
+  let yearTotalInsiden = 0;
+  let yearSentinel = 0;
+  activeYearVisits.forEach((v) => {
+    const ikp = normalizeRajalJenisInsiden(v.jenisInsiden);
+    if (ikp === 'Tidak Cedera') yearTotalAman += 1;
+    else {
+      yearTotalInsiden += 1;
+      if (ikp === 'Sentinel') yearSentinel += 1;
+    }
+  });
+  let periodTotalAman = 0;
+  let periodTotalInsiden = 0;
+  let periodSentinel = 0;
+  nonBatalVisits.forEach((v) => {
+    const ikp = normalizeRajalJenisInsiden(v.jenisInsiden);
+    if (ikp === 'Tidak Cedera') periodTotalAman += 1;
+    else {
+      periodTotalInsiden += 1;
+      if (ikp === 'Sentinel') periodSentinel += 1;
+    }
+  });
+
+  // 9-Category 12-Month Annual Series
+  const buildSeries12 = (
+    initialKeys: string[],
+    getKey: (v: RajalStateBundle['visits'][number]) => string
+  ): RajalAnnualSeriesMatrix => {
+    const counts: Record<string, number[]> = {};
+    const keys: string[] = [];
+    const ensure = (k: string) => {
+      const clean = k || 'Lainnya';
+      if (!counts[clean]) {
+        counts[clean] = Array(12).fill(0);
+        keys.push(clean);
+      }
+      return counts[clean];
+    };
+    initialKeys.forEach((k) => ensure(k));
+    activeYearVisits.forEach((v) => {
+      const mIdx = parseYm(v.tanggal).month - 1;
+      if (mIdx >= 0 && mIdx < 12) {
+        ensure(getKey(v))[mIdx] += 1;
+      }
+    });
+    return { keys, counts };
+  };
+
+  const poliNames = activePolis.filter((p) => p.isKlinis).map((p) => p.namaPoli.replace('Poliklinik ', ''));
+  const dpjpNamesFromRef = state.references.filter((r) => r.kategori === 'DPJP' && r.statusAktif).map((r) => r.label);
+  const dpjpNamesUsed = Array.from(new Set([...dpjpNamesFromRef, ...activeYearVisits.map((v) => v.dpjp || 'Belum Ditentukan')]));
+  const jaminanNames = Array.from(new Set([
+    ...state.references.filter((r) => r.kategori === 'JAMINAN' && r.statusAktif).map((r) => r.label),
+    ...activeYearVisits.map((v) => v.jaminan),
+  ]));
+  const caraDaftarNames = Array.from(new Set([
+    ...state.references.filter((r) => r.kategori === 'CARA_DAFTAR' && r.statusAktif).map((r) => r.label),
+    ...activeYearVisits.map((v) => v.caraDaftar),
+  ]));
+  const disposisiNames = Array.from(new Set([
+    ...state.references.filter((r) => r.kategori === 'DISPOSISI' && r.statusAktif).map((r) => r.label),
+    ...activeYearVisits.map((v) => v.disposisi || 'Lainnya'),
+  ]));
+
+  const annualSeries: Record<RajalAnnualCategoryKey, RajalAnnualSeriesMatrix> = {
+    poli: buildSeries12(poliNames, (v) => {
+      const p = activePolis.find((x) => x.kodePoli === v.kodePoli);
+      return p ? p.namaPoli.replace('Poliklinik ', '') : v.kodePoli;
+    }),
+    dpjp: buildSeries12(dpjpNamesUsed, (v) => (v.dpjp || 'Belum Ditentukan').trim() || 'Belum Ditentukan'),
+    ikp: buildSeries12([...RAJAL_IKP_CATEGORIES], (v) => normalizeRajalJenisInsiden(v.jenisInsiden)),
+    jenis: buildSeries12(['Baru', 'Lama'], (v) => (v.jenisPasien === 'Baru' ? 'Baru' : 'Lama')),
+    caraDaftar: buildSeries12(caraDaftarNames, (v) => v.caraDaftar || 'Lainnya'),
+    jaminan: buildSeries12(jaminanNames, (v) => v.jaminan || 'Lainnya'),
+    gender: buildSeries12(['Laki-laki', 'Perempuan'], (v) => (v.jk === 'P' ? 'Perempuan' : 'Laki-laki')),
+    usia: buildSeries12([...RAJAL_USIA_CATEGORIES], (v) => calcRajalUsiaKategori(v.umur)),
+    disposisi: buildSeries12(disposisiNames, (v) => v.disposisi || 'Lainnya'),
+  };
 
   // Identifikasi by profesi & momen
   const idProfMap = new Map<string, { patuh: number; total: number }>();
@@ -706,8 +878,15 @@ export function computeRajalAnalytics(
     .map(([momen, v]) => ({ momen, patuh: v.patuh, total: v.total, percent: pct(v.patuh, v.total) ?? 0 }))
     .sort((a, b) => b.total - a.total);
 
-  // Daily 31-day compliance matrix (for selected month, or current month if month===0)
-  const targetMonth = month > 0 ? month : new Date().getMonth() + 1;
+  // Daily 31-day compliance matrix (for selected month, or end of quarter / current month)
+  const targetMonth =
+    periodType === 'TRIWULAN'
+      ? qMonths[0]
+      : periodType === 'TAHUNAN'
+        ? new Date().getMonth() + 1
+        : month > 0
+          ? month
+          : new Date().getMonth() + 1;
   const daysInMonth = new Date(year, targetMonth, 0).getDate();
   const dailyCompliance: RajalDailyComplianceRow[] = activePolis
     .filter((p) => p.isKlinis && poliFilter(p.kodePoli))
@@ -764,6 +943,8 @@ export function computeRajalAnalytics(
   return {
     year,
     month,
+    periodType,
+    triwulan,
     selectedPoli,
     kpi: {
       totalKunjungan: visitsPeriod.length,
@@ -797,9 +978,23 @@ export function computeRajalAnalytics(
     },
     monthlyMatrix,
     poliComparison,
+    perDpjp,
+    ikpSummary: {
+      yearTotalAman,
+      yearTotalInsiden,
+      yearSentinel,
+      periodTotalAman,
+      periodTotalInsiden,
+      periodSentinel,
+    },
+    annualSeries,
     topDiagnosa,
     jaminanBreakdown,
     caraDaftarBreakdown,
+    genderBreakdown,
+    usiaBreakdown,
+    disposisiBreakdown,
+    ikpBreakdown,
     penyebabLamaBreakdown,
     identifikasiByProfesi,
     identifikasiByMomen,

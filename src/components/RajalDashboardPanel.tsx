@@ -1,7 +1,10 @@
+import { useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
   CartesianGrid,
+  ComposedChart,
+  Legend,
   Line,
   LineChart,
   ReferenceLine,
@@ -10,8 +13,47 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Activity, Clock, FileCheck2, ShieldCheck, Users } from 'lucide-react';
-import type { RajalAnalyticsResult } from '../shared/types';
+import { Activity, AlertTriangle, Clock, FileCheck2, ShieldCheck, Stethoscope, Users } from 'lucide-react';
+import type { RajalAnalyticsResult, RajalAnnualCategoryKey } from '../shared/types';
+import { MONTH_SHORTS_ID } from '../shared/unitsData';
+
+const SERIES_PALETTE = [
+  '#064E3B',
+  '#15803D',
+  '#10B981',
+  '#0284C7',
+  '#D97706',
+  '#7C3AED',
+  '#E11D48',
+  '#0D9488',
+  '#6366F1',
+  '#EA580C',
+  '#64748B',
+  '#84CC16',
+];
+
+const IKP_COLOR_MAP: Record<string, string> = {
+  'Tidak Cedera': '#15803D',
+  'Kondisi Potensial Cedera': '#D97706',
+  'Kejadian Nyaris Cedera': '#EA580C',
+  'Kejadian Tidak Cedera': '#EAB308',
+  'Kejadian Tidak Diharapkan': '#E11D48',
+  Sentinel: '#991B1B',
+};
+
+const ANNUAL_TABS: Array<{ key: RajalAnnualCategoryKey; label: string }> = [
+  { key: 'poli', label: 'Poliklinik' },
+  { key: 'dpjp', label: 'Dokter DPJP' },
+  { key: 'ikp', label: 'Laporan IKP' },
+  { key: 'jenis', label: 'Baru / Lama' },
+  { key: 'caraDaftar', label: 'Cara Daftar' },
+  { key: 'jaminan', label: 'Jaminan' },
+  { key: 'gender', label: 'Gender' },
+  { key: 'usia', label: 'Usia' },
+  { key: 'disposisi', label: 'Disposisi' },
+];
+
+type ImuFilter = 'ALL' | 'WTRJ' | 'JAM_BUKA' | 'IDENTIFIKASI';
 
 function fmtPct(v: number | null): string {
   return v === null ? '-' : `${v.toFixed(1)}%`;
@@ -28,11 +70,32 @@ function metricTone(val: number | null, target: number): string {
   return 'text-rose-600 dark:text-rose-400';
 }
 
-function statusText(val: number | null, target: number): string {
-  if (val === null) return 'Belum Ada Data';
-  if (val >= target) return 'Tercapai';
-  if (val >= target - 15) return 'Perlu Pantau';
-  return 'Perlu PDSA';
+function imuStatus(val: number | null, target: number): { label: string; cls: string } {
+  if (val === null) return { label: 'TDD', cls: 'text-amber-600 dark:text-amber-400' };
+  if (val >= target) return { label: 'TERCAPAI', cls: 'text-sky-700 dark:text-sky-400' };
+  return { label: 'EVALUASI', cls: 'text-rose-600 dark:text-rose-400' };
+}
+
+function buildAnnualChartRows(
+  matrix: { keys: string[]; counts: Record<string, number[]> },
+  maxSeries = 8
+) {
+  // Pick top keys by annual total so stacked bar stays legible
+  const ranked = [...matrix.keys]
+    .map((k) => ({ key: k, total: (matrix.counts[k] || []).reduce((a, b) => a + b, 0) }))
+    .sort((a, b) => b.total - a.total);
+  const selectedKeys = ranked.filter((r) => r.total > 0).slice(0, maxSeries).map((r) => r.key);
+  const activeKeys = selectedKeys.length > 0 ? selectedKeys : matrix.keys.slice(0, Math.min(4, matrix.keys.length));
+
+  const rows = MONTH_SHORTS_ID.map((label, idx) => {
+    const obj: Record<string, string | number> = { label };
+    activeKeys.forEach((k) => {
+      obj[k] = matrix.counts[k]?.[idx] ?? 0;
+    });
+    return obj;
+  });
+
+  return { activeKeys, rows };
 }
 
 export function RajalDashboardPanel({
@@ -42,8 +105,22 @@ export function RajalDashboardPanel({
   analytics: RajalAnalyticsResult;
   periodLabel: string;
 }) {
-  const { kpi, clinicalStrip, monthlyMatrix, poliComparison, penyebabLamaBreakdown, topDiagnosa } =
-    analytics;
+  const [imuTab, setImuTab] = useState<ImuFilter>('ALL');
+  const [dpjpTab, setDpjpTab] = useState<'rekap' | '12bulan'>('rekap');
+  const [annualTab, setAnnualTab] = useState<RajalAnnualCategoryKey>('poli');
+
+  const {
+    kpi,
+    clinicalStrip,
+    monthlyMatrix,
+    poliComparison,
+    perDpjp,
+    ikpSummary,
+    annualSeries,
+    jaminanBreakdown,
+    penyebabLamaBreakdown,
+    topDiagnosa,
+  } = analytics;
 
   const kpiCards = [
     {
@@ -51,9 +128,8 @@ export function RajalDashboardPanel({
       value: kpi.totalKunjungan.toLocaleString('id-ID'),
       sub: `Baru ${kpi.pasienBaru} · Lama ${kpi.pasienLama}`,
       target: '100% Terdata',
-      status: kpi.totalKunjungan > 0 ? 'Aktif' : 'Belum Ada Data',
+      status: kpi.totalKunjungan > 0 ? { label: 'AKTIF', cls: 'text-[#15803D] dark:text-emerald-400' } : { label: 'TDD', cls: 'text-amber-600 dark:text-amber-400' },
       valTone: 'text-[#0F1E17] dark:text-white',
-      statusTone: kpi.totalKunjungan > 0 ? 'text-[#15803D] dark:text-emerald-400' : 'text-[#55695E] dark:text-[#9BB2A5]',
       icon: Users,
     },
     {
@@ -61,9 +137,8 @@ export function RajalDashboardPanel({
       value: fmtPct(kpi.wtrjPercent),
       sub: `${kpi.wtrjNum}/${kpi.wtrjDen} pasien · Rata ${fmtMin(kpi.avgWtrjMenit)}`,
       target: 'Target ≥80%',
-      status: statusText(kpi.wtrjPercent, 80),
+      status: imuStatus(kpi.wtrjPercent, 80),
       valTone: metricTone(kpi.wtrjPercent, 80),
-      statusTone: metricTone(kpi.wtrjPercent, 80),
       icon: Clock,
     },
     {
@@ -71,9 +146,8 @@ export function RajalDashboardPanel({
       value: fmtPct(kpi.jamBukaPercent),
       sub: `${kpi.jamBukaNum}/${kpi.jamBukaDen} hari praktik`,
       target: 'Target 100%',
-      status: statusText(kpi.jamBukaPercent, 100),
+      status: imuStatus(kpi.jamBukaPercent, 100),
       valTone: metricTone(kpi.jamBukaPercent, 100),
-      statusTone: metricTone(kpi.jamBukaPercent, 100),
       icon: Activity,
     },
     {
@@ -81,19 +155,104 @@ export function RajalDashboardPanel({
       value: fmtPct(kpi.idPercent),
       sub: `${kpi.idNum}/${kpi.idDen} obs · Sampel min. ${kpi.idSampleTarget}`,
       target: 'Target 100%',
-      status: statusText(kpi.idPercent, 100),
+      status: imuStatus(kpi.idPercent, 100),
       valTone: metricTone(kpi.idPercent, 100),
-      statusTone: metricTone(kpi.idPercent, 100),
       icon: ShieldCheck,
     },
   ];
 
-  const chartMonthly = monthlyMatrix.map((m) => ({
+  // 3 IMU Matrix Config
+  const imuConfigs = useMemo(
+    () => [
+      {
+        id: 'WTRJ' as const,
+        code: 'INM-05 · IMPRS-09',
+        title: '1. Waktu Tunggu Rawat Jalan (WTRJ) ≤ 60 Menit',
+        target: 80,
+        targetLabel: '≥ 80%',
+        color: '#064E3B',
+        points: monthlyMatrix.map((m) => ({
+          label: m.label,
+          num: m.wtrjNum,
+          den: m.wtrjDen,
+          pct: m.wtrjPercent,
+        })),
+      },
+      {
+        id: 'JAM_BUKA' as const,
+        code: 'IMU-RJ-02',
+        title: '2. Kesesuaian Jam Buka Poliklinik',
+        target: 100,
+        targetLabel: '100%',
+        color: '#0284C7',
+        points: monthlyMatrix.map((m) => ({
+          label: m.label,
+          num: m.jamBukaNum,
+          den: m.jamBukaDen,
+          pct: m.jamBukaPercent,
+        })),
+      },
+      {
+        id: 'IDENTIFIKASI' as const,
+        code: 'INM-03 · IMPRS-01',
+        title: '3. Kepatuhan Identifikasi Pasien',
+        target: 100,
+        targetLabel: '100%',
+        color: '#15803D',
+        points: monthlyMatrix.map((m) => ({
+          label: m.label,
+          num: m.idNum,
+          den: m.idDen,
+          pct: m.idPercent,
+        })),
+      },
+    ],
+    [monthlyMatrix]
+  );
+
+  const visibleImus = imuTab === 'ALL' ? imuConfigs : imuConfigs.filter((c) => c.id === imuTab);
+
+  // Combo chart data (Volume + WTRJ %)
+  const comboMonthly = monthlyMatrix.map((m) => ({
     label: m.label,
+    kunjungan: m.kunjungan,
     pasienBaru: m.pasienBaru,
     pasienLama: m.pasienLama,
     wtrjPercent: m.wtrjPercent,
   }));
+
+  // Poli visit chart data
+  const poliVisitTotal = poliComparison.reduce((s, p) => s + p.kunjungan, 0);
+  const poliBarData = poliComparison.map((p) => ({
+    name: p.namaPoli.replace('Kebidanan & Kandungan (Obgyn)', 'Obgyn').replace('Medical Check Up (MCU)', 'MCU').replace('Penyakit Dalam', 'P. Dalam'),
+    fullName: p.namaPoli,
+    baru: p.pasienBaru,
+    lama: p.pasienLama,
+    total: p.kunjungan,
+  }));
+
+  // DPJP 12-month chart & table
+  const dpjpChart = useMemo(() => buildAnnualChartRows(annualSeries.dpjp, 8), [annualSeries.dpjp]);
+
+  // 9-category active annual matrix
+  const activeAnnualMatrix = annualSeries[annualTab];
+  const activeAnnualChart = useMemo(
+    () => buildAnnualChartRows(activeAnnualMatrix, 8),
+    [activeAnnualMatrix]
+  );
+
+  // IKP 12-month chart & table (only show incident categories on grouped chart + full 6 rows in table)
+  const ikpChartData = useMemo(
+    () =>
+      MONTH_SHORTS_ID.map((label, idx) => {
+        const obj: Record<string, string | number> = { label };
+        annualSeries.ikp.keys.forEach((k) => {
+          obj[k] = annualSeries.ikp.counts[k]?.[idx] ?? 0;
+        });
+        return obj;
+      }),
+    [annualSeries.ikp]
+  );
 
   const penyebabData = penyebabLamaBreakdown.slice(0, 6).map((item) => ({
     name: item.label.length > 26 ? `${item.label.slice(0, 26)}…` : item.label,
@@ -107,9 +266,11 @@ export function RajalDashboardPanel({
     count: item.count,
   }));
 
+  const jaminanTotal = jaminanBreakdown.reduce((s, j) => s + j.count, 0);
+
   return (
     <div className="space-y-5">
-      {/* 4 Primary KPI Cards */}
+      {/* 1. 4 Primary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {kpiCards.map((card) => {
           const Icon = card.icon;
@@ -133,7 +294,7 @@ export function RajalDashboardPanel({
                 </div>
                 <div className="flex items-center justify-between pt-1 border-t border-[#EBF2EE] dark:border-[#1D2F27]">
                   <span className="text-[#55695E] dark:text-[#9BB2A5]">{card.target}</span>
-                  <span className={`font-bold ${card.statusTone}`}>{card.status}</span>
+                  <span className={`font-bold ${card.status.cls}`}>{card.status.label}</span>
                 </div>
               </div>
             </div>
@@ -141,7 +302,7 @@ export function RajalDashboardPanel({
         })}
       </div>
 
-      {/* 4 Clinical Quality Strip Items */}
+      {/* 2. 4 Clinical Quality Strip Items */}
       <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E6EEE9] dark:divide-[#1E3129]">
         <div className="p-4">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
@@ -194,50 +355,387 @@ export function RajalDashboardPanel({
         </div>
       </div>
 
-      {/* Charts Row 1: Baru vs Lama & WTRJ vs Target 80% */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
-          <div className="flex items-baseline justify-between gap-2 mb-3">
-            <div>
-              <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
-                Tren Kunjungan Baru vs Lama ({analytics.year})
-              </h3>
-              <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-                Komposisi kunjungan bulanan · sinkron filter poliklinik
-              </p>
+      {/* 3. Matriks & Grafik Capaian 3 Indikator Mutu Utama (12 Bulan) — Official 5-Row Format */}
+      <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+              Matriks &amp; Grafik Capaian 3 Indikator Mutu Utama (12 Bulan) — {analytics.year}
+            </h3>
+            <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+              Format resmi 5 baris: Numerator, Denominator, Capaian (%), Standar Target, dan Status Capaian · Auto-sync PMKP
+            </p>
+          </div>
+          <div className="inline-flex flex-wrap gap-1 rounded-xl bg-[#F3F6F4] dark:bg-[#0D1813] border border-[#DCE5DF] dark:border-[#243B31] p-1">
+            {(
+              [
+                ['ALL', 'Semua (3 IMU)'],
+                ['WTRJ', '1. WTRJ ≤60m'],
+                ['JAM_BUKA', '2. Jam Buka'],
+                ['IDENTIFIKASI', '3. INM Identifikasi'],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setImuTab(k)}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  imuTab === k
+                    ? 'bg-[#064E3B] dark:bg-[#15803D] text-white'
+                    : 'text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-5">
+          {visibleImus.map((imu) => (
+            <div
+              key={imu.id}
+              className="rounded-xl border border-[#E6EEE9] dark:border-[#1E3129] overflow-hidden"
+            >
+              <div className="px-4 py-2.5 bg-[#F8FBF9] dark:bg-[#0D1813] border-b border-[#E6EEE9] dark:border-[#1E3129] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-bold text-[#0F1E17] dark:text-white">{imu.title}</span>
+                  <span className="ml-2 text-[11px] font-mono text-[#55695E] dark:text-[#9BB2A5]">{imu.code}</span>
+                </div>
+                <span className="text-[11px] font-mono font-bold text-[#15803D] dark:text-emerald-400">
+                  Target {imu.targetLabel}
+                </span>
+              </div>
+
+              <div className="p-3 h-48 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={imu.points} margin={{ top: 8, right: 16, left: -16, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.5} />
+                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <Tooltip
+                      formatter={(v: unknown) => [v === null || v === undefined ? 'TDD' : `${Number(v).toFixed(1)}%`, 'Capaian']}
+                      contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }}
+                    />
+                    <ReferenceLine
+                      y={imu.target}
+                      stroke="#D97706"
+                      strokeDasharray="5 4"
+                      label={{ value: `Target ${imu.target}%`, position: 'insideTopRight', fill: '#D97706', fontSize: 10 }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="pct"
+                      name="Capaian %"
+                      stroke={imu.color}
+                      strokeWidth={2.5}
+                      dot={{ r: 3.5, fill: imu.color }}
+                      connectNulls
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div className="overflow-x-auto border-t border-[#E6EEE9] dark:border-[#1E3129]">
+                <table className="w-full text-[11px]">
+                  <thead>
+                    <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5]">
+                      <th className="px-3 py-2 text-left font-semibold min-w-[155px]">Komponen Indikator</th>
+                      {MONTH_SHORTS_ID.map((lbl) => (
+                        <th key={lbl} className="px-2 py-2 text-center font-semibold">
+                          {lbl}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27] font-mono tabular-nums">
+                    <tr>
+                      <td className="px-3 py-1.5 font-sans font-semibold text-[#0F1E17] dark:text-white">
+                        1. Numerator
+                      </td>
+                      {imu.points.map((pt) => (
+                        <td key={pt.label} className="px-2 py-1.5 text-center text-[#0F1E17] dark:text-white">
+                          {pt.den > 0 ? pt.num : '-'}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td className="px-3 py-1.5 font-sans font-semibold text-[#0F1E17] dark:text-white">
+                        2. Denominator
+                      </td>
+                      {imu.points.map((pt) => (
+                        <td key={pt.label} className="px-2 py-1.5 text-center text-[#55695E] dark:text-[#9BB2A5]">
+                          {pt.den > 0 ? pt.den : '-'}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr className="bg-[#F8FBF9] dark:bg-[#0E1A15]">
+                      <td className="px-3 py-1.5 font-sans font-bold text-[#0F1E17] dark:text-white">
+                        3. Capaian Mutu (%)
+                      </td>
+                      {imu.points.map((pt) => (
+                        <td
+                          key={pt.label}
+                          className={`px-2 py-1.5 text-center font-bold ${metricTone(pt.pct, imu.target)}`}
+                        >
+                          {pt.pct === null ? '-' : `${pt.pct.toFixed(1)}%`}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td className="px-3 py-1.5 font-sans font-semibold text-[#55695E] dark:text-[#9BB2A5]">
+                        4. Standar Target
+                      </td>
+                      {imu.points.map((pt) => (
+                        <td key={pt.label} className="px-2 py-1.5 text-center text-[#55695E] dark:text-[#9BB2A5]">
+                          {imu.targetLabel}
+                        </td>
+                      ))}
+                    </tr>
+                    <tr>
+                      <td className="px-3 py-1.5 font-sans font-semibold text-[#0F1E17] dark:text-white">
+                        5. Status Capaian
+                      </td>
+                      {imu.points.map((pt) => {
+                        const st = imuStatus(pt.pct, imu.target);
+                        return (
+                          <td key={pt.label} className={`px-2 py-1.5 text-center font-sans font-bold text-[10px] ${st.cls}`}>
+                            {st.label}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
             </div>
-            <span className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
-              Baru · Lama
-            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* 4. Jumlah Kunjungan Poliklinik (Grafik & Rekapan Side-by-Side) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="xl:col-span-7 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
+          <div className="mb-3">
+            <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+              Jumlah Kunjungan per Poliklinik
+            </h3>
+            <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+              Komposisi pasien Baru vs Lama · {periodLabel}
+            </p>
           </div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartMonthly} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+              <BarChart data={poliBarData} margin={{ top: 8, right: 8, left: -16, bottom: 28 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.5} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
+                <XAxis dataKey="name" angle={-22} textAnchor="end" interval={0} height={54} tick={{ fontSize: 10, fill: '#64748B' }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: '12px',
-                    borderColor: '#DCE5DF',
-                    fontSize: '12px',
-                  }}
-                />
-                <Bar dataKey="pasienBaru" name="Pasien Baru" stackId="a" fill="#15803D" radius={[0, 0, 0, 0]} />
-                <Bar dataKey="pasienLama" name="Pasien Lama" stackId="a" fill="#6EE7B7" radius={[6, 6, 0, 0]} />
+                <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }} />
+                <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <Bar dataKey="baru" name="Pasien Baru" stackId="p" fill="#15803D" />
+                <Bar dataKey="lama" name="Pasien Lama" stackId="p" fill="#6EE7B7" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
+        <div className="xl:col-span-5 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden flex flex-col">
+          <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129]">
+            <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+              Rekapan Kunjungan 9 Poliklinik
+            </h3>
+            <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+              Proporsi beban layanan · Total {poliVisitTotal} kunjungan
+            </p>
+          </div>
+          <div className="overflow-x-auto flex-1">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] text-left">
+                  <th className="px-3 py-2 font-semibold">Poliklinik</th>
+                  <th className="px-2 py-2 font-semibold text-right">Baru</th>
+                  <th className="px-2 py-2 font-semibold text-right">Lama</th>
+                  <th className="px-2 py-2 font-semibold text-right">Total</th>
+                  <th className="px-3 py-2 font-semibold text-right">%</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27] font-mono tabular-nums">
+                {poliComparison.map((p) => {
+                  const share = poliVisitTotal > 0 ? ((p.kunjungan / poliVisitTotal) * 100).toFixed(1) : '0.0';
+                  return (
+                    <tr key={p.kodePoli} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
+                      <td className="px-3 py-1.5 font-sans font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">
+                        {p.namaPoli}
+                      </td>
+                      <td className="px-2 py-1.5 text-right text-[#55695E] dark:text-[#9BB2A5]">{p.pasienBaru}</td>
+                      <td className="px-2 py-1.5 text-right text-[#55695E] dark:text-[#9BB2A5]">{p.pasienLama}</td>
+                      <td className="px-2 py-1.5 text-right font-bold text-[#0F1E17] dark:text-white">{p.kunjungan}</td>
+                      <td className="px-3 py-1.5 text-right text-[#15803D] dark:text-emerald-400">{share}%</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* 5. Rekapan & Grafik Kunjungan per Dokter DPJP */}
+      <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Stethoscope className="w-4 h-4 text-[#15803D] dark:text-emerald-400" />
+            <div>
+              <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+                Rekap &amp; Grafik Kunjungan per Dokter DPJP
+              </h3>
+              <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                Beban kunjungan, WTRJ rata-rata, dan catatan insiden IKP per dokter penanggung jawab · {periodLabel}
+              </p>
+            </div>
+          </div>
+          <div className="inline-flex rounded-xl bg-[#F3F6F4] dark:bg-[#0D1813] border border-[#DCE5DF] dark:border-[#243B31] p-0.5">
+            <button
+              type="button"
+              onClick={() => setDpjpTab('rekap')}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                dpjpTab === 'rekap'
+                  ? 'bg-[#064E3B] dark:bg-[#15803D] text-white'
+                  : 'text-[#55695E] dark:text-[#9BB2A5]'
+              }`}
+            >
+              Rekap Periode Aktif
+            </button>
+            <button
+              type="button"
+              onClick={() => setDpjpTab('12bulan')}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer ${
+                dpjpTab === '12bulan'
+                  ? 'bg-[#064E3B] dark:bg-[#15803D] text-white'
+                  : 'text-[#55695E] dark:text-[#9BB2A5]'
+              }`}
+            >
+              Tabel 12 Bulan (Jan–Des)
+            </button>
+          </div>
+        </div>
+
+        <div className="p-4 border-b border-[#E6EEE9] dark:border-[#1E3129]">
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={dpjpChart.rows} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.5} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
+                <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }} />
+                <Legend wrapperStyle={{ fontSize: '10px' }} />
+                {dpjpChart.activeKeys.map((k, i) => (
+                  <Bar
+                    key={k}
+                    dataKey={k}
+                    name={k}
+                    stackId="dpjp"
+                    fill={SERIES_PALETTE[i % SERIES_PALETTE.length]}
+                  />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {dpjpTab === 'rekap' ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] text-left">
+                  <th className="px-3 py-2.5 font-semibold">Nama Dokter DPJP</th>
+                  <th className="px-3 py-2.5 font-semibold">Poliklinik</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Baru</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Lama</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Total</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Rata WTRJ</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">WTRJ ≤60m</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Insiden IKP</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27] font-mono tabular-nums">
+                {perDpjp.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-6 text-center font-sans text-[#55695E] dark:text-[#9BB2A5]">
+                      Belum ada kunjungan DPJP pada periode ini.
+                    </td>
+                  </tr>
+                ) : (
+                  perDpjp.map((d) => (
+                    <tr key={d.dpjp} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
+                      <td className="px-3 py-2 font-sans font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">
+                        {d.dpjp}
+                      </td>
+                      <td className="px-3 py-2 font-sans text-[#55695E] dark:text-[#9BB2A5] whitespace-nowrap">
+                        {d.poli}
+                      </td>
+                      <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">{d.baru}</td>
+                      <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">{d.lama}</td>
+                      <td className="px-3 py-2 text-right font-bold text-[#0F1E17] dark:text-white">{d.total}</td>
+                      <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">{fmtMin(d.avgWtrj)}</td>
+                      <td className={`px-3 py-2 text-right font-semibold ${metricTone(d.wtrjPersen, 80)}`}>
+                        {fmtPct(d.wtrjPersen)}
+                      </td>
+                      <td className={`px-3 py-2 text-right font-semibold ${d.insidenCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[#15803D] dark:text-emerald-400'}`}>
+                        {d.insidenCount}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-[11px]">
+              <thead>
+                <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5]">
+                  <th className="px-3 py-2 text-left font-semibold min-w-[200px]">Nama Dokter DPJP</th>
+                  {MONTH_SHORTS_ID.map((lbl) => (
+                    <th key={lbl} className="px-2 py-2 text-right font-semibold">{lbl}</th>
+                  ))}
+                  <th className="px-3 py-2 text-right font-bold">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27] font-mono tabular-nums">
+                {annualSeries.dpjp.keys.map((name) => {
+                  const arr = annualSeries.dpjp.counts[name] || Array(12).fill(0);
+                  const sum = arr.reduce((a, b) => a + b, 0);
+                  return (
+                    <tr key={name} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
+                      <td className="px-3 py-1.5 font-sans font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">
+                        {name}
+                      </td>
+                      {arr.map((val, idx) => (
+                        <td key={idx} className={`px-2 py-1.5 text-right ${val > 0 ? 'text-[#0F1E17] dark:text-white font-semibold' : 'text-[#94A3B8]'}`}>
+                          {val}
+                        </td>
+                      ))}
+                      <td className="px-3 py-1.5 text-right font-bold text-[#15803D] dark:text-emerald-400">{sum}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* 6. Combo Chart (Volume + WTRJ % Dual Y-Axis) & Distribusi Penjaminan */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div className="xl:col-span-8 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
           <div className="flex items-baseline justify-between gap-2 mb-3">
             <div>
               <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
-                Tren Capaian WTRJ ≤60 mnt vs Target 80%
+                Tren Kunjungan &amp; Capaian Mutu 12 Bulan ({analytics.year})
               </h3>
               <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-                Auto-sync ke INM-05 &amp; IMPRS-09 di Menu Mutu PMKP
+                Batang volume kunjungan (kiri) vs garis capaian WTRJ ≤60 mnt % (kanan)
               </p>
             </div>
             <span className="text-[11px] font-mono font-bold text-[#15803D] dark:text-emerald-400">
@@ -246,35 +744,80 @@ export function RajalDashboardPanel({
           </div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartMonthly} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <ComposedChart data={comboMonthly} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.5} />
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
-                <Tooltip
-                  formatter={(v: unknown) => [`${v ?? '-'}%`, 'WTRJ ≤60 mnt']}
-                  contentStyle={{
-                    borderRadius: '12px',
-                    borderColor: '#DCE5DF',
-                    fontSize: '12px',
-                  }}
-                />
-                <ReferenceLine y={80} stroke="#D97706" strokeDasharray="5 4" label={{ value: 'Target 80%', position: 'insideTopRight', fill: '#D97706', fontSize: 10 }} />
+                <YAxis yAxisId="left" allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
+                <YAxis yAxisId="right" orientation="right" domain={[0, 100]} tick={{ fontSize: 11, fill: '#0284C7' }} unit="%" />
+                <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }} />
+                <Legend wrapperStyle={{ fontSize: '11px' }} />
+                <Bar yAxisId="left" dataKey="pasienBaru" name="Pasien Baru" stackId="v" fill="#15803D" />
+                <Bar yAxisId="left" dataKey="pasienLama" name="Pasien Lama" stackId="v" fill="#86EFAC" radius={[4, 4, 0, 0]} />
+                <ReferenceLine yAxisId="right" y={80} stroke="#D97706" strokeDasharray="4 4" />
                 <Line
+                  yAxisId="right"
                   type="monotone"
                   dataKey="wtrjPercent"
-                  name="WTRJ ≤60 mnt"
-                  stroke="#064E3B"
+                  name="WTRJ ≤60m (%)"
+                  stroke="#0284C7"
                   strokeWidth={2.5}
-                  dot={{ r: 3.5, fill: '#15803D' }}
+                  dot={{ r: 3.5, fill: '#0284C7' }}
                   connectNulls
                 />
-              </LineChart>
+              </ComposedChart>
             </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="xl:col-span-4 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4 flex flex-col justify-between">
+          <div>
+            <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+              Distribusi Penjaminan
+            </h3>
+            <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] mb-3">
+              Proporsi jaminan pasien · {periodLabel}
+            </p>
+            <div className="space-y-2.5">
+              {jaminanBreakdown.length === 0 ? (
+                <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] py-6 text-center">
+                  Belum ada data jaminan.
+                </p>
+              ) : (
+                jaminanBreakdown.map((j, i) => {
+                  const pctVal = jaminanTotal > 0 ? (j.count / jaminanTotal) * 100 : 0;
+                  return (
+                    <div key={j.label} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-[#0F1E17] dark:text-white truncate pr-2">
+                          {j.label}
+                        </span>
+                        <span className="font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5] whitespace-nowrap">
+                          {j.count} ({pctVal.toFixed(1)}%)
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#EBF2EE] dark:bg-[#1D2F27] overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${Math.max(2, pctVal)}%`,
+                            backgroundColor: SERIES_PALETTE[i % SERIES_PALETTE.length],
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+          <div className="pt-3 mt-3 border-t border-[#EBF2EE] dark:border-[#1D2F27] flex items-center justify-between text-[11px] text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums">
+            <span>Total Aktif</span>
+            <span className="font-bold text-[#0F1E17] dark:text-white">{jaminanTotal} pasien</span>
           </div>
         </div>
       </div>
 
-      {/* Charts Row 2: Penyebab Tunggu Lama & Top 10 ICD-10 */}
+      {/* 7. Penyebab Tunggu Lama & Top 10 ICD-10 */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
           <div className="mb-3">
@@ -342,7 +885,210 @@ export function RajalDashboardPanel({
         </div>
       </div>
 
-      {/* 12-Month 7-Dimension Matrix */}
+      {/* 8. Rekapitulasi Tahunan 12 Bulan per Kategori (9 Interactive Tabs) */}
+      <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129] space-y-2.5">
+          <div>
+            <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+              Rekapitulasi Tahunan 12 Bulan per Kategori — {analytics.year}
+            </h3>
+            <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+              Pilih dimensi untuk melihat grafik batang dan tabel kumulatif Jan–Des
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {ANNUAL_TABS.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setAnnualTab(t.key)}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  annualTab === t.key
+                    ? 'bg-[#15803D] text-white'
+                    : 'bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="p-4 border-b border-[#E6EEE9] dark:border-[#1E3129]">
+          <div className="h-60 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={activeAnnualChart.rows} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.5} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
+                <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }} />
+                <Legend wrapperStyle={{ fontSize: '10px' }} />
+                {activeAnnualChart.activeKeys.map((k, i) => (
+                  <Bar
+                    key={k}
+                    dataKey={k}
+                    name={k}
+                    stackId="cat"
+                    fill={
+                      annualTab === 'ikp'
+                        ? IKP_COLOR_MAP[k] || SERIES_PALETTE[i % SERIES_PALETTE.length]
+                        : SERIES_PALETTE[i % SERIES_PALETTE.length]
+                    }
+                  />
+                ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-[11px]">
+            <thead>
+              <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5]">
+                <th className="px-3 py-2 text-left font-semibold min-w-[200px]">
+                  Kategori ({ANNUAL_TABS.find((t) => t.key === annualTab)?.label})
+                </th>
+                {MONTH_SHORTS_ID.map((lbl) => (
+                  <th key={lbl} className="px-2 py-2 text-right font-semibold">{lbl}</th>
+                ))}
+                <th className="px-3 py-2 text-right font-bold">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27] font-mono tabular-nums">
+              {activeAnnualMatrix.keys.map((key) => {
+                const arr = activeAnnualMatrix.counts[key] || Array(12).fill(0);
+                const total = arr.reduce((a, b) => a + b, 0);
+                return (
+                  <tr key={key} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
+                    <td className="px-3 py-1.5 font-sans font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">
+                      {key}
+                    </td>
+                    {arr.map((val, idx) => (
+                      <td
+                        key={idx}
+                        className={`px-2 py-1.5 text-right ${val > 0 ? 'text-[#0F1E17] dark:text-white font-semibold' : 'text-[#94A3B8]'}`}
+                      >
+                        {val}
+                      </td>
+                    ))}
+                    <td className="px-3 py-1.5 text-right font-bold text-[#15803D] dark:text-emerald-400">
+                      {total}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* 9. Laporan Insiden Keselamatan Pasien (IKP) — 12 Bulan */}
+      <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+            <div>
+              <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+                Laporan Insiden Keselamatan Pasien (IKP) — 12 Bulan ({analytics.year})
+              </h3>
+              <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                Pemantauan KPC, KNC, KTC, KTD, dan Sentinel · Target Zero Sentinel
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
+            <div className="px-3 py-1.5 rounded-xl bg-[#ECFDF5] dark:bg-[#0E2B20] border border-[#BBF7D0] dark:border-[#1E4D3A]">
+              <span className="font-sans text-[#065F46] dark:text-emerald-200 mr-1.5">Tidak Cedera</span>
+              <strong className="text-[#15803D] dark:text-emerald-400">{ikpSummary.yearTotalAman}</strong>
+            </div>
+            <div className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
+              <span className="font-sans text-amber-800 dark:text-amber-200 mr-1.5">Insiden IKP</span>
+              <strong className="text-amber-700 dark:text-amber-400">{ikpSummary.yearTotalInsiden}</strong>
+            </div>
+            <div className="px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800">
+              <span className="font-sans text-rose-800 dark:text-rose-200 mr-1.5">Sentinel</span>
+              <strong className="text-rose-700 dark:text-rose-400">{ikpSummary.yearSentinel}</strong>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-4 border-b border-[#E6EEE9] dark:border-[#1E3129]">
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={ikpChartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.5} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
+                <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }} />
+                <Legend wrapperStyle={{ fontSize: '10px' }} />
+                {annualSeries.ikp.keys
+                  .filter((k) => k !== 'Tidak Cedera')
+                  .map((k) => (
+                    <Bar
+                      key={k}
+                      dataKey={k}
+                      name={k}
+                      fill={IKP_COLOR_MAP[k] || '#D97706'}
+                      radius={[4, 4, 0, 0]}
+                    />
+                  ))}
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-[11px]">
+            <thead>
+              <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5]">
+                <th className="px-3 py-2 text-left font-bold min-w-[220px]">
+                  Σ PASIEN BERDASARKAN JENIS INSIDEN
+                </th>
+                {MONTH_SHORTS_ID.map((lbl) => (
+                  <th key={lbl} className="px-2 py-2 text-right font-semibold">{lbl}</th>
+                ))}
+                <th className="px-3 py-2 text-right font-bold">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27] font-mono tabular-nums">
+              {annualSeries.ikp.keys.map((key) => {
+                const arr = annualSeries.ikp.counts[key] || Array(12).fill(0);
+                const total = arr.reduce((a, b) => a + b, 0);
+                const isSentinel = key === 'Sentinel';
+                const isSafe = key === 'Tidak Cedera';
+                return (
+                  <tr key={key} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
+                    <td className={`px-3 py-1.5 font-sans font-semibold whitespace-nowrap ${isSentinel ? 'text-rose-700 dark:text-rose-400' : isSafe ? 'text-[#15803D] dark:text-emerald-400' : 'text-[#0F1E17] dark:text-white'}`}>
+                      {key}
+                    </td>
+                    {arr.map((val, idx) => (
+                      <td
+                        key={idx}
+                        className={`px-2 py-1.5 text-right ${
+                          val > 0
+                            ? isSentinel || key === 'Kejadian Tidak Diharapkan'
+                              ? 'text-rose-600 dark:text-rose-400 font-bold'
+                              : isSafe
+                                ? 'text-[#0F1E17] dark:text-white font-semibold'
+                                : 'text-amber-600 dark:text-amber-400 font-bold'
+                            : 'text-[#94A3B8]'
+                        }`}
+                      >
+                        {val}
+                      </td>
+                    ))}
+                    <td className={`px-3 py-1.5 text-right font-bold ${total > 0 && !isSafe ? (isSentinel ? 'text-rose-700 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400') : 'text-[#0F1E17] dark:text-white'}`}>
+                      {total}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* 10. Matriks Kinerja 12 Bulan (7 Dimensi Mutu) */}
       <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
         <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129] flex flex-wrap items-baseline justify-between gap-2">
           <div>
@@ -407,11 +1153,11 @@ export function RajalDashboardPanel({
         </div>
       </div>
 
-      {/* 9-Poli Comparison Table */}
+      {/* 11. Perbandingan Kinerja 9 Poliklinik Klinis */}
       <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
         <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129]">
           <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
-            Perbandingan Kinerja 9 Poliklinik
+            Perbandingan Kinerja 9 Poliklinik Klinis
           </h3>
           <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
             Ringkasan mutu klinis dan kedisiplinan sensus harian · {periodLabel}
@@ -431,41 +1177,48 @@ export function RajalDashboardPanel({
                 <th className="px-3 py-2.5 font-semibold text-right">RME 24J %</th>
                 <th className="px-3 py-2.5 font-semibold text-right">Jatuh %</th>
                 <th className="px-3 py-2.5 font-semibold text-right">Sensus</th>
+                <th className="px-3 py-2.5 font-semibold text-center">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27] font-mono tabular-nums">
-              {poliComparison.map((p) => (
-                <tr key={p.kodePoli} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
-                  <td className="px-3 py-2 font-sans font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">
-                    {p.namaPoli}
-                  </td>
-                  <td className="px-3 py-2 text-right text-[#0F1E17] dark:text-white">{p.kunjungan}</td>
-                  <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">
-                    {p.pasienBaru} / {p.pasienLama}
-                  </td>
-                  <td className={`px-3 py-2 text-right font-semibold ${metricTone(p.wtrjPercent, 80)}`}>
-                    {fmtPct(p.wtrjPercent)}
-                  </td>
-                  <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">
-                    {fmtMin(p.avgWtrj)}
-                  </td>
-                  <td className={`px-3 py-2 text-right font-semibold ${metricTone(p.jamBukaPercent, 100)}`}>
-                    {fmtPct(p.jamBukaPercent)}
-                  </td>
-                  <td className={`px-3 py-2 text-right font-semibold ${metricTone(p.idPercent, 100)}`}>
-                    {fmtPct(p.idPercent)}
-                  </td>
-                  <td className={`px-3 py-2 text-right font-semibold ${metricTone(p.rmePercent, 100)}`}>
-                    {fmtPct(p.rmePercent)}
-                  </td>
-                  <td className={`px-3 py-2 text-right font-semibold ${metricTone(p.jatuhPercent, 100)}`}>
-                    {fmtPct(p.jatuhPercent)}
-                  </td>
-                  <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">
-                    {p.sensusTutupCount}
-                  </td>
-                </tr>
-              ))}
+              {poliComparison.map((p) => {
+                const st = imuStatus(p.wtrjPercent, 80);
+                return (
+                  <tr key={p.kodePoli} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
+                    <td className="px-3 py-2 font-sans font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">
+                      {p.namaPoli}
+                    </td>
+                    <td className="px-3 py-2 text-right text-[#0F1E17] dark:text-white">{p.kunjungan}</td>
+                    <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">
+                      {p.pasienBaru} / {p.pasienLama}
+                    </td>
+                    <td className={`px-3 py-2 text-right font-semibold ${metricTone(p.wtrjPercent, 80)}`}>
+                      {fmtPct(p.wtrjPercent)}
+                    </td>
+                    <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">
+                      {fmtMin(p.avgWtrj)}
+                    </td>
+                    <td className={`px-3 py-2 text-right font-semibold ${metricTone(p.jamBukaPercent, 100)}`}>
+                      {fmtPct(p.jamBukaPercent)}
+                    </td>
+                    <td className={`px-3 py-2 text-right font-semibold ${metricTone(p.idPercent, 100)}`}>
+                      {fmtPct(p.idPercent)}
+                    </td>
+                    <td className={`px-3 py-2 text-right font-semibold ${metricTone(p.rmePercent, 100)}`}>
+                      {fmtPct(p.rmePercent)}
+                    </td>
+                    <td className={`px-3 py-2 text-right font-semibold ${metricTone(p.jatuhPercent, 100)}`}>
+                      {fmtPct(p.jatuhPercent)}
+                    </td>
+                    <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">
+                      {p.sensusTutupCount}
+                    </td>
+                    <td className={`px-3 py-2 text-center font-sans font-bold text-[10px] ${st.cls}`}>
+                      {st.label}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
