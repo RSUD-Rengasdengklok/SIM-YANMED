@@ -10,6 +10,7 @@ import {
   HeartPulse,
   MonitorPlay,
   Plus,
+  ScanLine,
   Siren,
   Sparkles,
   Stethoscope,
@@ -39,6 +40,7 @@ export type OverviewNavTarget =
   | 'ranap'
   | 'ipi'
   | 'bdrs'
+  | 'radiologi'
   | 'rm'
   | 'integrasi'
   | 'laporan'
@@ -57,6 +59,7 @@ interface OverviewBentoProps {
   canAccessRanap: boolean;
   canAccessIpi: boolean;
   canAccessBdrs: boolean;
+  canAccessRadiologi: boolean;
   canAccessRm: boolean;
   canAccessIntegrasi: boolean;
   canAccessLaporan: boolean;
@@ -82,6 +85,7 @@ export function OverviewBento({
   canAccessRanap,
   canAccessIpi,
   canAccessBdrs,
+  canAccessRadiologi,
   canAccessRm,
   canAccessIntegrasi,
   canAccessLaporan,
@@ -199,6 +203,15 @@ export function OverviewBento({
         onClick: () => onNavigateTab('bdrs'),
       });
     }
+    if (canAccessRadiologi) {
+      items.push({
+        id: 'radiologi',
+        label: 'Radiologi',
+        icon: ScanLine,
+        iconColor: 'text-[#15803D] dark:text-[#34D399]',
+        onClick: () => onNavigateTab('radiologi'),
+      });
+    }
     items.push({
       id: 'operasional',
       label: 'Operasional',
@@ -250,7 +263,7 @@ export function OverviewBento({
       });
     }
 
-    return items.slice(0, 10);
+    return items.slice(0, 12);
   }, [
     canAccessRajal,
     canAccessIgd,
@@ -258,6 +271,7 @@ export function OverviewBento({
     canAccessIpi,
     canAccessRm,
     canAccessBdrs,
+    canAccessRadiologi,
     canAccessIntegrasi,
     canAccessLaporan,
     canAccessMaster,
@@ -379,7 +393,7 @@ export function OverviewBento({
           <div className="flex-1 h-px bg-[#DCE7DF] dark:bg-[#1E3129]" />
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-10 gap-3">
+        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3.5">
           {categoryShortcuts.map((item) => {
             const Icon = item.icon;
             return (

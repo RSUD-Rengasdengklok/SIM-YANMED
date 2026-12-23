@@ -25,6 +25,7 @@ import {
   Moon,
   Pencil,
   Plus,
+  ScanLine,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -57,6 +58,7 @@ import { RANAP_ZONE_MAP } from './shared/ranap';
 import { canAccessIgdModule } from './shared/igd';
 import { canAccessIpiModule } from './shared/ipi';
 import { canAccessRajalModule } from './shared/rajal';
+import { canAccessRadiologiModule } from './shared/radiologi';
 import { canAccessRmModule } from './shared/rmCasemix';
 import { detectActiveShift, formatDmy, formatPct } from './shared/dateUtils';
 import { apiFetch, buildFilterQuery, getAuthToken, setAuthToken } from './lib/api';
@@ -84,6 +86,7 @@ import { IpiView } from './components/IpiView';
 import { RmView } from './components/RmView';
 import { PmkpView } from './components/PmkpView';
 import { RajalView } from './components/RajalView';
+import { RadiologiView } from './components/RadiologiView';
 import { TvSlideTab, UnifiedTvDisplay } from './components/UnifiedTvDisplay';
 import rsudLogo from './assets/images/logo-rsud-rengasdengklok.png';
 
@@ -95,6 +98,7 @@ type NavTab =
   | 'ranap'
   | 'ipi'
   | 'bdrs'
+  | 'radiologi'
   | 'rm'
   | 'pmkp'
   | 'integrasi'
@@ -159,6 +163,7 @@ export default function App() {
     defaultTab: 'ranap',
   });
   const [unitScope, setUnitScope] = useState<UnitCode | 'ALL'>('ALL');
+  const [recordModalForceUnit, setRecordModalForceUnit] = useState<UnitCode | null>(null);
   const [filter, setFilter] = useState<PeriodFilter>({
     periodeTipe: 'Tahunan',
     tahun: DEFAULT_YEAR,
@@ -660,6 +665,7 @@ export default function App() {
   const canRanap = user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode);
   const canIpi = canAccessIpiModule(user);
   const canBdrs = user.unitCode === 'ALL' || user.unitCode === 'BDR';
+  const canRadiologi = canAccessRadiologiModule(user);
   const canRm = canAccessRmModule(user);
 
   const navItems: Array<{ key: NavTab; label: string; shortLabel: string; icon: typeof LayoutGrid; show: boolean }> = [
@@ -670,6 +676,7 @@ export default function App() {
     { key: 'ranap', label: 'Rawat Inap', shortLabel: 'Rawat Inap', icon: BedDouble, show: canRanap },
     { key: 'ipi', label: 'Intensif & Perina', shortLabel: 'Intensif', icon: HeartPulse, show: canIpi },
     { key: 'bdrs', label: 'BDRS', shortLabel: 'BDRS', icon: Droplets, show: canBdrs },
+    { key: 'radiologi', label: 'Radiologi', shortLabel: 'Radiologi', icon: ScanLine, show: canRadiologi },
     { key: 'rm', label: 'Rekam Medis', shortLabel: 'Rekam Medis', icon: FileCheck2, show: canRm },
     { key: 'pmkp', label: 'Mutu PMKP', shortLabel: 'Mutu PMKP', icon: ClipboardCheck, show: can('dashboard') },
     { key: 'integrasi', label: 'Integrasi Rujukan', shortLabel: 'Integrasi', icon: ArrowLeftRight, show: can('integrasi_rujukan') },
@@ -682,7 +689,9 @@ export default function App() {
   const visibleNav = navItems.filter((item) => item.show);
   const activeNavMeta = visibleNav.find((item) => item.key === activeTab) || visibleNav[0];
   const modalDefaultUnit: UnitCode =
-    referralForRecord?.toUnit || (unitScope === 'ALL' ? (user.unitCode === 'ALL' ? 'RAD' : user.unitCode) : unitScope);
+    recordModalForceUnit ||
+    referralForRecord?.toUnit ||
+    (unitScope === 'ALL' ? (user.unitCode === 'ALL' ? 'RAD' : user.unitCode) : unitScope);
 
   return (
     <div className="min-h-screen bg-[#E6EFE9] dark:bg-[#070E0B] text-[#0F1E17] dark:text-white p-0 md:p-3 lg:p-4 transition-colors">
@@ -1060,6 +1069,7 @@ export default function App() {
                   canAccessRanap={canRanap}
                   canAccessIpi={canIpi}
                   canAccessBdrs={canBdrs}
+                  canAccessRadiologi={canRadiologi}
                   canAccessRm={canRm}
                   canAccessIntegrasi={can('integrasi_rujukan')}
                   canAccessLaporan={can('generate_laporan')}
@@ -1068,6 +1078,7 @@ export default function App() {
                   onQuickInput={(openAi) => {
                     setEditingRecord(null);
                     setReferralForRecord(null);
+                    setRecordModalForceUnit(null);
                     setRecordModalAi(Boolean(openAi));
                     setRecordModalOpen(true);
                   }}
@@ -1086,6 +1097,7 @@ export default function App() {
                     unitScope={unitScope}
                     canCrossUnit={can('akses_lintas_unit')}
                     canQuickInput={can('input_data')}
+                    canAccessRadiologi={canRadiologi}
                     onSelectUnit={(code) => {
                       if (can('akses_lintas_unit')) setUnitScope(code);
                     }}
@@ -1421,6 +1433,46 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'radiologi' && canRadiologi && (
+              <RadiologiView
+                user={user}
+                records={records}
+                master={master}
+                targets={targets}
+                reportLogs={reportLogs}
+                darkMode={darkMode}
+                canInput={can('input_data')}
+                canEdit={can('edit_data')}
+                canDelete={can('hapus_data')}
+                canVerify={can('verifikasi_hasil')}
+                canGenerateReport={can('generate_laporan')}
+                canManageMaster={can('master_data')}
+                onInputNew={() => {
+                  setEditingRecord(null);
+                  setReferralForRecord(null);
+                  setRecordModalForceUnit('RAD');
+                  setRecordModalAi(false);
+                  setRecordModalOpen(true);
+                }}
+                onEditRecord={(rec) => {
+                  setEditingRecord(rec);
+                  setReferralForRecord(null);
+                  setRecordModalForceUnit('RAD');
+                  setRecordModalAi(false);
+                  setRecordModalOpen(true);
+                }}
+                onVerifyRecord={(rec) => setVerifyingRecord(rec)}
+                onDeleteRecord={(rec) => setDeleteTarget(rec)}
+                onMasterUpdated={setMaster}
+                onTargetsUpdated={(nextT) => {
+                  setTargets(nextT);
+                  refreshAnalytics(unitScope, filter);
+                }}
+                onReportLogsUpdated={setReportLogs}
+                onToast={pushToast}
+              />
+            )}
+
             {activeTab === 'rm' && canAccessRmModule(user) && (
               <RmView
                 user={user}
@@ -1470,6 +1522,7 @@ export default function App() {
               unitScope={unitScope}
               canCrossUnit={can('akses_lintas_unit')}
               canQuickInput={can('input_data')}
+              canAccessRadiologi={canRadiologi}
               onSelectUnit={(code) => {
                 if (can('akses_lintas_unit')) setUnitScope(code);
               }}
@@ -1515,6 +1568,7 @@ export default function App() {
           setRecordModalOpen(false);
           setEditingRecord(null);
           setReferralForRecord(null);
+          setRecordModalForceUnit(null);
         }}
         onSaved={(rec, isEdit) => {
           setRecords((prev) =>
@@ -1528,7 +1582,7 @@ export default function App() {
         }}
         master={master}
         defaultUnit={modalDefaultUnit}
-        canChooseUnit={can('akses_lintas_unit')}
+        canChooseUnit={recordModalForceUnit ? false : can('akses_lintas_unit')}
         defaultStaffName={user.namaLengkap}
         editRecord={editingRecord}
         fromReferral={referralForRecord}
