@@ -665,7 +665,7 @@ export default function App() {
   const navItems: Array<{ key: NavTab; label: string; shortLabel: string; icon: typeof LayoutGrid; show: boolean }> = [
     { key: 'ringkasan', label: 'Overview', shortLabel: 'Beranda', icon: LayoutGrid, show: can('dashboard') },
     { key: 'operasional', label: 'Operasional', shortLabel: 'Operasional', icon: ClipboardList, show: can('dashboard') },
-    { key: 'rajal', label: 'Rawat Jalan', shortLabel: 'Rajal', icon: Stethoscope, show: canRajal },
+    { key: 'rajal', label: 'Rawat Jalan', shortLabel: 'Rawat Jalan', icon: Stethoscope, show: canRajal },
     { key: 'igd', label: 'IGD & PONEK', shortLabel: 'IGD', icon: Siren, show: canIgd },
     { key: 'ranap', label: 'Rawat Inap', shortLabel: 'Rawat Inap', icon: BedDouble, show: canRanap },
     { key: 'ipi', label: 'Intensif & Perina', shortLabel: 'Intensif', icon: HeartPulse, show: canIpi },
@@ -1055,6 +1055,7 @@ export default function App() {
                   activeShift={activeShift}
                   records={records}
                   referrals={referrals}
+                  canAccessRajal={canRajal}
                   canAccessIgd={canIgd}
                   canAccessRanap={canRanap}
                   canAccessIpi={canIpi}

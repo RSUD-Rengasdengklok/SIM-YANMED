@@ -12,6 +12,7 @@ import {
   Plus,
   Siren,
   Sparkles,
+  Stethoscope,
   X,
 } from 'lucide-react';
 import {
@@ -33,6 +34,7 @@ import clinicalEmeraldArtwork from '../assets/images/card_art_emerald_queue_1797
 
 export type OverviewNavTarget =
   | 'operasional'
+  | 'rajal'
   | 'igd'
   | 'ranap'
   | 'ipi'
@@ -50,6 +52,7 @@ interface OverviewBentoProps {
   activeShift: ShiftCode;
   records: ServiceRecord[];
   referrals: CrossUnitReferral[];
+  canAccessRajal: boolean;
   canAccessIgd: boolean;
   canAccessRanap: boolean;
   canAccessIpi: boolean;
@@ -74,6 +77,7 @@ export function OverviewBento({
   activeShift,
   records,
   referrals,
+  canAccessRajal,
   canAccessIgd,
   canAccessRanap,
   canAccessIpi,
@@ -141,6 +145,15 @@ export function OverviewBento({
       onClick: () => void;
     }> = [];
 
+    if (canAccessRajal) {
+      items.push({
+        id: 'rajal',
+        label: 'Rawat Jalan',
+        icon: Stethoscope,
+        iconColor: 'text-[#0F766E] dark:text-teal-300',
+        onClick: () => onNavigateTab('rajal'),
+      });
+    }
     if (canAccessIgd) {
       items.push({
         id: 'igd',
@@ -237,8 +250,9 @@ export function OverviewBento({
       });
     }
 
-    return items.slice(0, 9);
+    return items.slice(0, 10);
   }, [
+    canAccessRajal,
     canAccessIgd,
     canAccessRanap,
     canAccessIpi,
@@ -365,7 +379,7 @@ export function OverviewBento({
           <div className="flex-1 h-px bg-[#DCE7DF] dark:bg-[#1E3129]" />
         </div>
 
-        <div className="grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-9 gap-3 sm:gap-4">
+        <div className="grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-10 gap-3">
           {categoryShortcuts.map((item) => {
             const Icon = item.icon;
             return (

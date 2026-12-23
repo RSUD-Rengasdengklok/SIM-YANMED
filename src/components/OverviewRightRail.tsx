@@ -17,7 +17,7 @@ interface OverviewRightRailProps {
   canCrossUnit: boolean;
   canQuickInput: boolean;
   onSelectUnit: (code: UnitCode) => void;
-  onOpenModule: (tab: 'igd' | 'ranap' | 'ipi' | 'bdrs' | 'rm' | 'operasional') => void;
+  onOpenModule: (tab: 'rajal' | 'igd' | 'ranap' | 'ipi' | 'bdrs' | 'rm' | 'operasional') => void;
   onQuickInput: () => void;
   onOpenVerify: (rec: ServiceRecord) => void;
   onEditProfile: () => void;
@@ -85,6 +85,10 @@ export function OverviewRightRail({
   }, [analytics.byUnit, query]);
 
   const handleUnitClick = (unitCode: UnitCode) => {
+    if (unitCode === 'RJ') {
+      onOpenModule('rajal');
+      return;
+    }
     if (unitCode === 'IGD') {
       onOpenModule('igd');
       return;
