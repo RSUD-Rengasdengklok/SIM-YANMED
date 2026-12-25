@@ -1,0 +1,3049 @@
+/**
+ * ============================================================================
+ * SIM-LABORATORIUM | RSUD RENGASDENGKLOK
+ * Sistem Utilitas Harian, 6 Indikator Mutu Resmi & Dual-Database Import NUHA
+ * ============================================================================
+ * Arsitektur Dual-Database Terpisah:
+ *   1. Spreadsheet Utama (Aktif): 8 Sheet Operasional Utilitas & Mutu Lab
+ *   2. Spreadsheet Kedua (Terpisah via PropertiesService 'NUHA_SPREADSHEET_ID'):
+ *      4 Sheet Khusus Import NUHA (File 1 Master 25 Kolom & File 3 Rikjang 28 Kolom)
+ *
+ * Cara Setup Awal:
+ *   1. Buka Google Spreadsheet baru -> beri nama "DB_SIM_LAB_UTILITAS_2026"
+ *   2. Klik Extensions > Apps Script
+ *   3. Tempel seluruh file ini ke Code.gs, dan file Index.html ke Index.html
+ *   4. Pilih fungsi "initDatabaseLaboratorium" lalu klik Run (beri izin akses)
+ *   5. (Opsional Uji Coba) Jalankan fungsi "generateDummyDataLab"
+ *   6. (Opsional Pengingat Shift) Jalankan fungsi "pasangTriggerLabOtomatis"
+ *   7. Klik Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone)
+ * ============================================================================
+ */
+
+var TZ = 'Asia/Jakarta';
+var NUHA_PROP_KEY = 'NUHA_SPREADSHEET_ID';
+var TELEGRAM_BOT_TOKEN = 'ISI_TOKEN_BOT_TELEGRAM_DISINI';
+var TELEGRAM_CHAT_ID = 'ISI_CHAT_ID_GRUP_LAB_DISINI';
+var EMAIL_NOTIF_KOORDINATOR = 'yanmed.rsudrengasdengklok2025@gmail.com';
+
+var SHEET_NAMES = {
+  TRX: 'TRX_UTILITAS_LAB',
+  KRITIS: 'LOG_NILAI_KRITIS_TBAK',
+  SENSUS: 'SENSUS_SHIFT_LAB',
+  PMI: 'LOG_PMI_QC_K3_LAB',
+  SDM_KENDALA: 'LOG_SDM_KENDALA_LAB',
+  MASTER_TEST: 'MASTER_PEMERIKSAAN_TARIF',
+  MASTER_REF: 'MASTER_REFERENSI',
+  USERS: 'USERS_PETUGAS',
+  ROLE_PERMS: 'ROLE_PERMISSIONS'
+};
+
+var FEATURE_KEYS_CATALOG = [
+  { key: 'dashboard', label: 'Dashboard Eksekutif & 6 Mutu Lab' },
+  { key: 'input_harian', label: 'Input Pemeriksaan Harian & Antrean' },
+  { key: 'validasi_cepat', label: 'Validasi Hasil & Hitung TAT Cepat' },
+  { key: 'nilai_kritis', label: 'Input & Log Nilai Kritis TBAK (<=30 Mnt)' },
+  { key: 'history_rekap', label: 'History & 5 Rekapitulasi Otomatis' },
+  { key: 'shift_pmi_sdm', label: 'Tutup 3 Shift, PMI/QC, Suhu & SDM' },
+  { key: 'import_nuha_f1', label: 'Import NUHA File 1 (Master 25 Kolom)' },
+  { key: 'import_nuha_f3', label: 'Import NUHA File 3 (Rikjang & Omzet)' },
+  { key: 'view_nuha_summary', label: 'Lihat Ringkasan & Rekonsiliasi NUHA' },
+  { key: 'rollback_nuha', label: 'Rollback Batch Import NUHA' },
+  { key: 'laporan_pdf_ppt', label: 'Pratinjau & Unduh Laporan PDF / PPT 12 Slide' },
+  { key: 'master_data', label: 'Kelola Master 83+ Test & Referensi Lab' },
+  { key: 'hak_akses', label: 'Kelola Matrix Hak Akses & Daftar User' },
+  { key: 'hapus_data', label: 'Hapus Transaksi & Reset Password User' },
+  { key: 'db_utilities', label: 'Utilitas Database (Init, Dummy & Trigger)' }
+];
+
+var NUHA_SHEETS = {
+  MASTER: 'DB_IMPORT_NUHA_MASTER',
+  RIKJANG: 'DB_IMPORT_NUHA_RIKJANG',
+  REKAP: 'DB_IMPORT_NUHA_REKAP',
+  LOG: 'LOG_IMPORT_NUHA'
+};
+
+var KATEGORI_9 = [
+  'Hematologi',
+  'Kimia Klinik',
+  'Imunoserologi',
+  'Urinalisis',
+  'Feses',
+  'Mikrobiologi',
+  'Napza',
+  'Bank Darah / Produk Darah',
+  'Patologi Anatomi & Rujukan Khusus'
+];
+
+var ALL_ROLES = [
+  'SUPER_ADMIN',
+  'KEPALA_INSTALASI',
+  'KOORDINATOR_LAB',
+  'PJ_SHIFT_LAB',
+  'ANALIS_LAB',
+  'MOD_MPP',
+  'MANAJEMEN'
+];
+
+var INPUT_ROLES = ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_LAB', 'PJ_SHIFT_LAB', 'ANALIS_LAB'];
+var NUHA_IMPORT_ROLES = ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_LAB'];
+var NUHA_VIEW_ROLES = ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_LAB', 'MOD_MPP', 'MANAJEMEN'];
+var DELETE_ROLES = ['SUPER_ADMIN', 'KEPALA_INSTALASI'];
+
+// ============================================================================
+// BAGIAN 1: ENTRYPOINT WEB APP & UTILITAS UMUM
+// ============================================================================
+
+function doGet(e) {
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('SIM-LABORATORIUM | RSUD RENGASDENGKLOK')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1');
+}
+
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('SIM-LAB RSUD')
+      .addItem('1. Inisialisasi Dual-Database (9 Sheet + DB NUHA)', 'initDatabaseLaboratorium')
+      .addItem('2. Generate Data Dummy Lengkap (80 Trx + NUHA)', 'generateDummyDataLab')
+      .addItem('3. Pasang Trigger Pengingat 3 Shift Otomatis', 'pasangTriggerLabOtomatis')
+      .addToUi();
+  } catch (e) {}
+}
+
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+function getMainSS_() {
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
+
+function formatDateWIB_(dateVal, fmt) {
+  if (!dateVal) return '';
+  if (typeof dateVal === 'string') {
+    var trimmed = dateVal.trim();
+    if (!trimmed) return '';
+    if (fmt === 'yyyy-MM-dd' && /^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+    if (fmt === 'HH:mm' && /^\d{1,2}:\d{2}/.test(trimmed)) return trimmed.substring(0, 5);
+  }
+  try {
+    var d = (dateVal instanceof Date) ? dateVal : new Date(dateVal);
+    if (isNaN(d.getTime())) return String(dateVal);
+    return Utilities.formatDate(d, TZ, fmt || 'yyyy-MM-dd HH:mm:ss');
+  } catch (err) {
+    return String(dateVal);
+  }
+}
+
+function nowWIB_(fmt) {
+  return Utilities.formatDate(new Date(), TZ, fmt || 'yyyy-MM-dd HH:mm:ss');
+}
+
+function getPeriodeBulan_(tglStr) {
+  var s = normalizeDateYMD_(tglStr);
+  return s ? s.substring(0, 7) : nowWIB_('yyyy-MM');
+}
+
+function getPeriodeTriwulan_(tglStr) {
+  var pb = getPeriodeBulan_(tglStr);
+  var m = parseInt(pb.split('-')[1], 10) || 1;
+  if (m <= 3) return 'Q1';
+  if (m <= 6) return 'Q2';
+  if (m <= 9) return 'Q3';
+  return 'Q4';
+}
+
+function normalizeDateYMD_(val) {
+  if (!val) return '';
+  if (val instanceof Date) return formatDateWIB_(val, 'yyyy-MM-dd');
+  var s = String(val).trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.substring(0, 10);
+  var m1 = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+  if (m1) {
+    var dd = ('0' + m1[1]).slice(-2);
+    var mm = ('0' + m1[2]).slice(-2);
+    return m1[3] + '-' + mm + '-' + dd;
+  }
+  var parsed = new Date(s);
+  if (!isNaN(parsed.getTime())) return formatDateWIB_(parsed, 'yyyy-MM-dd');
+  return s.substring(0, 10);
+}
+
+function normalizeTimeHM_(val) {
+  if (!val) return '';
+  if (val instanceof Date) return formatDateWIB_(val, 'HH:mm');
+  var s = String(val).trim();
+  var m = s.match(/(\d{1,2}):(\d{2})/);
+  if (!m) return '';
+  return ('0' + parseInt(m[1], 10)).slice(-2) + ':' + m[2];
+}
+
+function hitungDurasiMenitLintasMalam_(jamMulai, jamSelesai) {
+  var t1 = normalizeTimeHM_(jamMulai);
+  var t2 = normalizeTimeHM_(jamSelesai);
+  if (!t1 || !t2) return null;
+  var p1 = t1.split(':');
+  var p2 = t2.split(':');
+  var m1 = parseInt(p1[0], 10) * 60 + parseInt(p1[1], 10);
+  var m2 = parseInt(p2[0], 10) * 60 + parseInt(p2[1], 10);
+  var diff = m2 - m1;
+  if (diff < 0) diff += 1440; // Lintas tengah malam (SIF 3 Malam)
+  return diff;
+}
+
+function hitungUsiaDanKategori_(tglLahirStr, tglDaftarStr) {
+  var lahir = normalizeDateYMD_(tglLahirStr);
+  if (!lahir || !/^\d{4}-\d{2}-\d{2}$/.test(lahir)) {
+    return { usia: 0, kategori: 'Dewasa' };
+  }
+  var ref = normalizeDateYMD_(tglDaftarStr) || nowWIB_('yyyy-MM-dd');
+  var d1 = new Date(lahir + 'T00:00:00');
+  var d2 = new Date(ref + 'T00:00:00');
+  var usia = d2.getFullYear() - d1.getFullYear();
+  var m = d2.getMonth() - d1.getMonth();
+  if (m < 0 || (m === 0 && d2.getDate() < d1.getDate())) usia--;
+  if (usia < 0) usia = 0;
+  var kat = 'Dewasa (18-59 th)';
+  if (usia < 1) kat = 'Bayi / Neonatus (<1 th)';
+  else if (usia <= 5) kat = 'Balita (1-5 th)';
+  else if (usia <= 17) kat = 'Anak & Remaja (6-17 th)';
+  else if (usia >= 60) kat = 'Lansia (>=60 th)';
+  return { usia: usia, kategori: kat };
+}
+
+function deteksiRujukanLuar_(namaTest) {
+  var s = String(namaTest || '');
+  if (/\-\[?H\]?|\-\(H\)/i.test(s)) return { isRujukan: true, lab: 'Lab Rujukan (H)' };
+  if (/\-\(P\)/i.test(s)) return { isRujukan: true, lab: 'Lab Rujukan (P)' };
+  if (/\-\(D\)/i.test(s)) return { isRujukan: true, lab: 'Lab Rujukan (D)' };
+  if (/\-\(W\)/i.test(s)) return { isRujukan: true, lab: 'Lab Rujukan (W)' };
+  if (/\-\s*WAS/i.test(s)) return { isRujukan: true, lab: 'Lab Patologi Anatomi (WAS)' };
+  if (/\-\(K\)/i.test(s)) return { isRujukan: true, lab: 'Lab Rujukan (K)' };
+  return { isRujukan: false, lab: 'Internal RSUD' };
+}
+
+function sheetToObjects_(sheet) {
+  if (!sheet) return [];
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 1) return [];
+  var values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+  var headers = values[0].map(function (h) { return String(h).trim(); });
+  var out = [];
+  for (var i = 1; i < values.length; i++) {
+    var row = values[i];
+    var hasAny = false;
+    var obj = { _rowIndex: i + 1 };
+    for (var j = 0; j < headers.length; j++) {
+      var v = row[j];
+      if (v instanceof Date) {
+        var hLower = headers[j].toLowerCase();
+        if (hLower.indexOf('jam_') === 0 || hLower.indexOf('jam ') === 0) {
+          v = formatDateWIB_(v, 'HH:mm');
+        } else if (hLower.indexOf('timestamp') >= 0) {
+          v = formatDateWIB_(v, 'yyyy-MM-dd HH:mm:ss');
+        } else {
+          v = formatDateWIB_(v, 'yyyy-MM-dd');
+        }
+      }
+      if (v !== '' && v !== null && v !== undefined) hasAny = true;
+      obj[headers[j]] = v;
+    }
+    if (hasAny) out.push(obj);
+  }
+  return out;
+}
+
+function ensureSheetWithHeader_(ss, name, headers, headerBgHex) {
+  var sheet = ss.getSheetByName(name);
+  var created = false;
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+    created = true;
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    var rng = sheet.getRange(1, 1, 1, headers.length);
+    rng.setBackground(headerBgHex || '#059669')
+       .setFontColor('#FFFFFF')
+       .setFontWeight('bold')
+       .setHorizontalAlignment('center')
+       .setVerticalAlignment('middle');
+    sheet.setFrozenRows(1);
+    sheet.setRowHeight(1, 30);
+  }
+  return { sheet: sheet, created: created };
+}
+
+function round2_(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function safeRate_(num, den) {
+  if (!den || den <= 0) return null;
+  return round2_((num / den) * 100);
+}
+
+// ============================================================================
+// BAGIAN 2: INISIALISASI DUAL-DATABASE TERPISAH (initDatabaseLaboratorium)
+// ============================================================================
+
+function getMaster83PemeriksaanRows_() {
+  // 83+ Pemeriksaan Aktual RSUD Rengasdengklok (File 3 NUHA + 9 Kategori Utilitas)
+  return [
+    // 1. HEMATOLOGI (12)
+    ['HEM001', 'Hematologi Rutin (Paket)', 'Hematologi', 60, 30, 'Tidak', 'Internal RSUD', 60000, 'TRUE'],
+    ['HEM002', 'Hematologi Lengkap (Paket)', 'Hematologi', 60, 30, 'Tidak', 'Internal RSUD', 95000, 'TRUE'],
+    ['HEM003', 'Golongan Darah A,B,O,Rh', 'Hematologi', 30, 20, 'Tidak', 'Internal RSUD', 35000, 'TRUE'],
+    ['HEM004', 'Waktu Pembekuan (CT)', 'Hematologi', 45, 30, 'Tidak', 'Internal RSUD', 25000, 'TRUE'],
+    ['HEM005', 'Waktu Pendarahan (BT)', 'Hematologi', 45, 30, 'Tidak', 'Internal RSUD', 25000, 'TRUE'],
+    ['HEM006', 'LED (Laju Endap Darah)', 'Hematologi', 90, 60, 'Tidak', 'Internal RSUD', 25000, 'TRUE'],
+    ['HEM007', 'Morfologi Darah Tepi (MDT)', 'Hematologi', 180, 120, 'Tidak', 'Internal RSUD', 120000, 'TRUE'],
+    ['HEM008', 'Retikulosit', 'Hematologi', 90, 60, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+    ['HEM009', 'Prothrombin Time (PT)-[H]', 'Hematologi', 1440, 240, 'Ya', 'Lab Rujukan (H)', 115000, 'TRUE'],
+    ['HEM010', 'aPTT-[H]', 'Hematologi', 1440, 240, 'Ya', 'Lab Rujukan (H)', 115000, 'TRUE'],
+    ['HEM011', 'INR-(H)', 'Hematologi', 1440, 240, 'Ya', 'Lab Rujukan (H)', 115000, 'TRUE'],
+    ['HEM012', 'D-Dimer-(H)', 'Hematologi', 1440, 240, 'Ya', 'Lab Rujukan (H)', 385000, 'TRUE'],
+
+    // 2. KIMIA KLINIK (33)
+    ['KIM001', 'Glukosa darah Sewaktu', 'Kimia Klinik', 60, 30, 'Tidak', 'Internal RSUD', 35000, 'TRUE'],
+    ['KIM002', 'Glukosa darah sewaktu POCT', 'Kimia Klinik', 30, 15, 'Tidak', 'Internal RSUD', 30000, 'TRUE'],
+    ['KIM003', 'Glukosa Darah Puasa', 'Kimia Klinik', 60, 30, 'Tidak', 'Internal RSUD', 35000, 'TRUE'],
+    ['KIM004', 'Glukosa darah Puasa POCT', 'Kimia Klinik', 30, 15, 'Tidak', 'Internal RSUD', 30000, 'TRUE'],
+    ['KIM005', 'Glukosa darah 2 jam PP', 'Kimia Klinik', 60, 30, 'Tidak', 'Internal RSUD', 35000, 'TRUE'],
+    ['KIM006', 'Ureum', 'Kimia Klinik', 120, 45, 'Tidak', 'Internal RSUD', 40000, 'TRUE'],
+    ['KIM007', 'Creatinin', 'Kimia Klinik', 120, 45, 'Tidak', 'Internal RSUD', 40000, 'TRUE'],
+    ['KIM008', 'SGOT (AST)', 'Kimia Klinik', 120, 45, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+    ['KIM009', 'SGPT (ALT)', 'Kimia Klinik', 120, 45, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+    ['KIM010', 'Asam Urat', 'Kimia Klinik', 120, 45, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+    ['KIM011', 'Cholesterol Total', 'Kimia Klinik', 120, 60, 'Tidak', 'Internal RSUD', 50000, 'TRUE'],
+    ['KIM012', 'Cholesterol HDL', 'Kimia Klinik', 120, 60, 'Tidak', 'Internal RSUD', 55000, 'TRUE'],
+    ['KIM013', 'Cholesterol LDL', 'Kimia Klinik', 120, 60, 'Tidak', 'Internal RSUD', 55000, 'TRUE'],
+    ['KIM014', 'Trigliserida', 'Kimia Klinik', 120, 60, 'Tidak', 'Internal RSUD', 50000, 'TRUE'],
+    ['KIM015', 'ELEKTROLIT (Na, K, Cl)', 'Kimia Klinik', 60, 30, 'Tidak', 'Internal RSUD', 210000, 'TRUE'],
+    ['KIM016', 'Elektrolit + Ca Ion', 'Kimia Klinik', 60, 30, 'Tidak', 'Internal RSUD', 260000, 'TRUE'],
+    ['KIM017', 'Analisa Gas Darah (AGD)', 'Kimia Klinik', 45, 20, 'Tidak', 'Internal RSUD', 275000, 'TRUE'],
+    ['KIM018', 'Hba1c', 'Kimia Klinik', 120, 60, 'Tidak', 'Internal RSUD', 180000, 'TRUE'],
+    ['KIM019', 'Albumin', 'Kimia Klinik', 120, 60, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+    ['KIM020', 'Bilirubin Total', 'Kimia Klinik', 120, 45, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+    ['KIM021', 'Bilirubin Direk', 'Kimia Klinik', 120, 45, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+    ['KIM022', 'Bilirubin Indirek', 'Kimia Klinik', 120, 45, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+    ['KIM023', 'Protein Total', 'Kimia Klinik', 120, 60, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+    ['KIM024', 'Alkali Fosfatase (ALP)', 'Kimia Klinik', 120, 60, 'Tidak', 'Internal RSUD', 50000, 'TRUE'],
+    ['KIM025', 'Gamma GT', 'Kimia Klinik', 120, 60, 'Tidak', 'Internal RSUD', 55000, 'TRUE'],
+    ['KIM026', 'Kalsium Total', 'Kimia Klinik', 120, 60, 'Tidak', 'Internal RSUD', 55000, 'TRUE'],
+    ['KIM027', 'Troponin I-(H)', 'Kimia Klinik', 1440, 120, 'Ya', 'Lab Rujukan (H)', 325000, 'TRUE'],
+    ['KIM028', 'FT3-(P)', 'Kimia Klinik', 1440, 360, 'Ya', 'Lab Rujukan (P)', 285000, 'TRUE'],
+    ['KIM029', 'FT4-(P)', 'Kimia Klinik', 1440, 360, 'Ya', 'Lab Rujukan (P)', 285000, 'TRUE'],
+    ['KIM030', 'TSHs-(P)', 'Kimia Klinik', 1440, 360, 'Ya', 'Lab Rujukan (P)', 265000, 'TRUE'],
+    ['KIM031', 'Magnesium-(W)', 'Kimia Klinik', 1440, 360, 'Ya', 'Lab Rujukan (W)', 110000, 'TRUE'],
+    ['KIM032', 'C Peptide-(P)', 'Kimia Klinik', 1440, 360, 'Ya', 'Lab Rujukan (P)', 420000, 'TRUE'],
+    ['KIM033', 'CKMB-(H)', 'Kimia Klinik', 1440, 180, 'Ya', 'Lab Rujukan (H)', 240000, 'TRUE'],
+
+    // 3. IMUNOSEROLOGI (16)
+    ['IMU001', 'Anti Salmonella IgM (Tubex)', 'Imunoserologi', 180, 60, 'Tidak', 'Internal RSUD', 175000, 'TRUE'],
+    ['IMU002', 'Anti HIV Kualitatif', 'Imunoserologi', 180, 60, 'Tidak', 'Internal RSUD', 90000, 'TRUE'],
+    ['IMU003', 'HbsAg Kualitatif', 'Imunoserologi', 180, 60, 'Tidak', 'Internal RSUD', 75000, 'TRUE'],
+    ['IMU004', 'Triple eliminasi (HIV, HBsAg, Sifilis)', 'Imunoserologi', 180, 90, 'Tidak', 'Internal RSUD', 180000, 'TRUE'],
+    ['IMU005', 'Anti Dengue IgG/IgM', 'Imunoserologi', 180, 60, 'Tidak', 'Internal RSUD', 160000, 'TRUE'],
+    ['IMU006', 'Dengue Ns1 Antigen', 'Imunoserologi', 180, 60, 'Tidak', 'Internal RSUD', 165000, 'TRUE'],
+    ['IMU007', 'Anti Hcv Rapid', 'Imunoserologi', 180, 60, 'Tidak', 'Internal RSUD', 90000, 'TRUE'],
+    ['IMU008', 'Widal', 'Imunoserologi', 120, 60, 'Tidak', 'Internal RSUD', 65000, 'TRUE'],
+    ['IMU009', 'Syphilis / TPPA Rapid', 'Imunoserologi', 180, 60, 'Tidak', 'Internal RSUD', 75000, 'TRUE'],
+    ['IMU010', 'CRP Kualitatif / Kuantitatif', 'Imunoserologi', 120, 60, 'Tidak', 'Internal RSUD', 110000, 'TRUE'],
+    ['IMU011', 'SHK-(D)', 'Imunoserologi', 1440, 720, 'Ya', 'Lab Rujukan (D)', 125000, 'TRUE'],
+    ['IMU012', 'HIV 3 Metode-(D)', 'Imunoserologi', 1440, 360, 'Ya', 'Lab Rujukan (D)', 225000, 'TRUE'],
+    ['IMU013', 'ASTO-(P)', 'Imunoserologi', 1440, 360, 'Ya', 'Lab Rujukan (P)', 135000, 'TRUE'],
+    ['IMU014', 'Rheumatoid Factor / RF-(W)', 'Imunoserologi', 1440, 360, 'Ya', 'Lab Rujukan (W)', 130000, 'TRUE'],
+    ['IMU015', 'Leptospira IgM-(D)', 'Imunoserologi', 1440, 360, 'Ya', 'Lab Rujukan (D)', 245000, 'TRUE'],
+    ['IMU016', 'Anti HBs Kuantitatif-(P)', 'Imunoserologi', 1440, 360, 'Ya', 'Lab Rujukan (P)', 210000, 'TRUE'],
+
+    // 4. URINALISIS (4)
+    ['URI001', 'URINE LENGKAP', 'Urinalisis', 30, 20, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+    ['URI002', 'Urin Rutin', 'Urinalisis', 30, 20, 'Tidak', 'Internal RSUD', 35000, 'TRUE'],
+    ['URI003', 'Tes Kehamilan (Rapid)', 'Urinalisis', 30, 15, 'Tidak', 'Internal RSUD', 35000, 'TRUE'],
+    ['URI004', 'Creatinin Urin', 'Urinalisis', 60, 30, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+
+    // 5. FESES (3)
+    ['FES001', 'Feses Lengkap', 'Feses', 30, 20, 'Tidak', 'Internal RSUD', 50000, 'TRUE'],
+    ['FES002', 'Faeces Rutin', 'Feses', 30, 20, 'Tidak', 'Internal RSUD', 35000, 'TRUE'],
+    ['FES003', 'Darah Samar Feses (FOB)', 'Feses', 45, 30, 'Tidak', 'Internal RSUD', 75000, 'TRUE'],
+
+    // 6. MIKROBIOLOGI (7)
+    ['MIK001', 'TCM TB (GenXpert)', 'Mikrobiologi', 1440, 360, 'Tidak', 'Internal RSUD', 250000, 'TRUE'],
+    ['MIK002', 'TCM MDR/XDR', 'Mikrobiologi', 1440, 480, 'Tidak', 'Internal RSUD', 350000, 'TRUE'],
+    ['MIK003', 'Pewarnaan Gram', 'Mikrobiologi', 120, 60, 'Tidak', 'Internal RSUD', 60000, 'TRUE'],
+    ['MIK004', 'BTA Slide (Sputum)', 'Mikrobiologi', 180, 90, 'Tidak', 'Internal RSUD', 45000, 'TRUE'],
+    ['MIK005', 'Pewarnaan Gram-(W)', 'Mikrobiologi', 1440, 360, 'Ya', 'Lab Rujukan (W)', 95000, 'TRUE'],
+    ['MIK006', 'Kultur & Resistensi Darah-(P)', 'Mikrobiologi', 4320, 2880, 'Ya', 'Lab Rujukan (P)', 550000, 'TRUE'],
+    ['MIK007', 'Kultur & Resistensi Sputum-(K)', 'Mikrobiologi', 4320, 2880, 'Ya', 'Lab Rujukan (K)', 520000, 'TRUE'],
+
+    // 7. NAPZA (2)
+    ['NAP001', 'Narkoba 6 Parameter', 'Napza', 60, 30, 'Tidak', 'Internal RSUD', 250000, 'TRUE'],
+    ['NAP002', 'Narkoba 3 Parameter', 'Napza', 60, 30, 'Tidak', 'Internal RSUD', 150000, 'TRUE'],
+
+    // 8. BANK DARAH / PRODUK DARAH (5)
+    ['BDR001', 'Packed Red Cells (PRC)', 'Bank Darah / Produk Darah', 60, 30, 'Tidak', 'Internal RSUD', 360000, 'TRUE'],
+    ['BDR002', 'Fresh Frozen Plasma (FFP)', 'Bank Darah / Produk Darah', 60, 30, 'Tidak', 'Internal RSUD', 360000, 'TRUE'],
+    ['BDR003', 'Thrombocyte Concentrate (TC)', 'Bank Darah / Produk Darah', 60, 30, 'Tidak', 'Internal RSUD', 360000, 'TRUE'],
+    ['BDR004', 'Whole Blood (WB)', 'Bank Darah / Produk Darah', 60, 30, 'Tidak', 'Internal RSUD', 360000, 'TRUE'],
+    ['BDR005', 'Pemeriksaan Coombs Test', 'Bank Darah / Produk Darah', 90, 45, 'Tidak', 'Internal RSUD', 120000, 'TRUE'],
+
+    // 9. PATOLOGI ANATOMI & RUJUKAN KHUSUS (3)
+    ['PA001', 'Biopsi Jaringan Kecil (1 s.d. 10 cm) - WAS', 'Patologi Anatomi & Rujukan Khusus', 4320, 2880, 'Ya', 'Lab Patologi Anatomi (WAS)', 650000, 'TRUE'],
+    ['PA002', 'Biopsi Jaringan Besar (>10 cm) - WAS', 'Patologi Anatomi & Rujukan Khusus', 4320, 2880, 'Ya', 'Lab Patologi Anatomi (WAS)', 950000, 'TRUE'],
+    ['PA003', 'Sitologi / FNAB - WAS', 'Patologi Anatomi & Rujukan Khusus', 4320, 2880, 'Ya', 'Lab Patologi Anatomi (WAS)', 525000, 'TRUE']
+  ];
+}
+
+function initDatabaseLaboratorium() {
+  var mainSS = getMainSS_();
+  var mainBg = '#059669'; // Emerald Green untuk Spreadsheet Utama
+  var nuhaBg = '#1D4ED8'; // Clinical Blue untuk Spreadsheet Terpisah Import NUHA
+
+  // 1. TRX_UTILITAS_LAB (39 Kolom)
+  ensureSheetWithHeader_(mainSS, SHEET_NAMES.TRX, [
+    'ID_Transaksi', 'Timestamp_Input', 'Nomor_Lab_NUHA', 'Tanggal_Daftar', 'Periode_Bulan',
+    'Periode_Triwulan', 'Tahun', 'SIF', 'Analis_Input', 'Analis_Proses',
+    'Analis_Validasi', 'DPJP_Lab', 'No_RM', 'Nama_Pasien', 'NIK',
+    'Jenis_Kelamin', 'Tanggal_Lahir', 'Usia_Thn', 'Kategori_Usia', 'Kecamatan',
+    'Instalasi_Asal', 'Ruangan_Poli_Asal', 'Dokter_Pengirim', 'Asuransi_Jaminan', 'Diagnosa',
+    'Jenis_Request', 'Kategori_Utama', 'Daftar_Pemeriksaan', 'Jumlah_Parameter_Test', 'Status_Rujukan_Luar',
+    'Lab_Rujukan_Tujuan', 'Estimasi_Tarif_Rikjang', 'Jam_Daftar', 'Jam_Sampling_Terima', 'Jam_Validasi_Hasil',
+    'TAT_Menit', 'Target_TAT_Menit', 'Status_TAT', 'Status_Sampel', 'Ada_Nilai_Kritis',
+    'Status_Penyerahan_Hasil'
+  ], mainBg);
+
+  // 2. LOG_NILAI_KRITIS_TBAK (21 Kolom)
+  ensureSheetWithHeader_(mainSS, SHEET_NAMES.KRITIS, [
+    'ID_Kritis', 'ID_Transaksi', 'Tanggal', 'Periode_Bulan', 'Periode_Triwulan',
+    'Tahun', 'SIF', 'No_RM', 'Nama_Pasien', 'Instalasi_Ruangan',
+    'Parameter_Kritis', 'Nilai_Hasil_Kritis', 'Jam_Hasil_Validasi', 'Jam_Lapor_Unit_DPJP', 'Durasi_Lapor_Menit',
+    'Status_Kepatuhan_30Mnt', 'Metode_TBAK_Lengkap', 'Petugas_Pelapor', 'Nama_Penerima_Laporan', 'Jam_Konfirmasi_DPJP',
+    'Catatan_Tindak_Lanjut'
+  ], mainBg);
+
+  // 3. SENSUS_SHIFT_LAB (16 Kolom)
+  ensureSheetWithHeader_(mainSS, SHEET_NAMES.SENSUS, [
+    'ID_Sensus', 'Tanggal', 'Periode_Bulan', 'Periode_Triwulan', 'Tahun',
+    'SIF', 'Petugas_PJ', 'Total_Pasien_Shift', 'Total_CITO', 'Total_Test_Item',
+    'Jml_Nilai_Kritis', 'Jml_Sampel_Reject', 'Jml_Rujukan_Luar', 'Status_Konfirmasi', 'Catatan_Operan_Alat_Reagen',
+    'Timestamp_Konfirmasi'
+  ], mainBg);
+
+  // 4. LOG_PMI_QC_K3_LAB (27 Kolom)
+  ensureSheetWithHeader_(mainSS, SHEET_NAMES.PMI, [
+    'ID_Log', 'Tanggal', 'Periode_Bulan', 'Periode_Triwulan', 'Tahun',
+    'SIF', 'QC_Hematologi', 'QC_Kimia_Klinik', 'QC_Urinalisa', 'QC_Imunoserologi',
+    'Status_PMI_Harian', 'Suhu_Ruangan_C', 'Suhu_Kulkas_Reagen_C', 'Status_Suhu_Reagen', 'Insiden_Tertusuk_Jarum_NSI',
+    'Detail_Insiden_K3', 'SKP1_Num', 'SKP1_Denum', 'SKP2_Num', 'SKP2_Denum',
+    'SKP3_Num', 'SKP3_Denum', 'SKP5_Num', 'SKP5_Denum', 'SKP6_Num',
+    'SKP6_Denum', 'Petugas_Input'
+  ], mainBg);
+
+  // 5. LOG_SDM_KENDALA_LAB (14 Kolom)
+  ensureSheetWithHeader_(mainSS, SHEET_NAMES.SDM_KENDALA, [
+    'ID_Record', 'Timestamp', 'Tipe_Record', 'Periode_Bulan', 'Tahun',
+    'Pembuat', 'Judul_Atau_Nama', 'Kategori_Atau_Jabatan', 'Nilai_Angka_1', 'Nilai_Angka_2',
+    'Detail_Deskripsi', 'Rencana_Tindak_Lanjut', 'Status_RTL', 'Format_File'
+  ], mainBg);
+
+  // 6. MASTER_PEMERIKSAAN_TARIF (85 Pemeriksaan Aktual RSUD)
+  var mTest = ensureSheetWithHeader_(mainSS, SHEET_NAMES.MASTER_TEST, [
+    'Kode_Test', 'Nama_Pemeriksaan', 'Kategori_Utilitas', 'Standar_TAT_Reguler_Mnt', 'Standar_TAT_CITO_Mnt',
+    'Is_Rujukan_Luar', 'Kode_Lab_Rujukan', 'Tarif_Rikjang_Rp', 'Status_Aktif'
+  ], mainBg);
+  if (mTest.sheet.getLastRow() < 2) {
+    var rows83 = getMaster83PemeriksaanRows_();
+    mTest.sheet.getRange(2, 1, rows83.length, 9).setValues(rows83);
+  }
+
+  // 7. MASTER_REFERENSI
+  var mRef = ensureSheetWithHeader_(mainSS, SHEET_NAMES.MASTER_REF, [
+    'Kategori', 'Kode', 'Nilai', 'Sub_Info'
+  ], mainBg);
+  if (mRef.sheet.getLastRow() < 2) {
+    var refRows = [
+      ['DPJP_LAB', 'DPJP1', 'dr. Nurlisha Ardhilla, Sp.PK', 'Kepala Instalasi Laboratorium'],
+      ['ANALIS_ATLM', 'ATLM1', 'LUTHFIYAH', 'Analis Kesehatan / ATLM'],
+      ['ANALIS_ATLM', 'ATLM2', 'MILLENIA', 'Analis Kesehatan / ATLM'],
+      ['ANALIS_ATLM', 'ATLM3', 'IZMY', 'Analis Kesehatan / ATLM'],
+      ['ANALIS_ATLM', 'ATLM4', 'DINDA', 'Analis Kesehatan / ATLM'],
+      ['ANALIS_ATLM', 'ATLM5', 'ANALIS_5', 'Analis Kesehatan / ATLM'],
+      ['ANALIS_ATLM', 'ATLM6', 'ANALIS_6', 'Analis Kesehatan / ATLM'],
+      ['INSTALASI_ASAL', 'INS1', 'IGD', 'Instalasi Gawat Darurat'],
+      ['INSTALASI_ASAL', 'INS2', 'RAWAT INAP', 'Instalasi Rawat Inap'],
+      ['INSTALASI_ASAL', 'INS3', 'RAWAT JALAN', 'Poliklinik Rawat Jalan'],
+      ['INSTALASI_ASAL', 'INS4', 'ICU / PICU / NICU', 'Perawatan Intensif'],
+      ['INSTALASI_ASAL', 'INS5', 'PONEK / VK', 'Kamar Bersalin & PONEK'],
+      ['INSTALASI_ASAL', 'INS6', 'MCU', 'Medical Check Up'],
+      ['INSTALASI_ASAL', 'INS7', 'RUJUKAN LUAR', 'Pasien Rujukan Eksternal'],
+      ['ASURANSI', 'ASR1', 'BPJS', 'JKN / BPJS Kesehatan'],
+      ['ASURANSI', 'ASR2', 'UMUM', 'Pembayaran Mandiri'],
+      ['ASURANSI', 'ASR3', 'UHC / Karawang Sehat', 'Jaminan Daerah Karawang'],
+      ['ASURANSI', 'ASR4', 'Jasa Raharja', 'Kecelakaan Lalu Lintas'],
+      ['ASURANSI', 'ASR5', 'Asuransi Swasta', 'Penjamin Swasta'],
+      ['ASURANSI', 'ASR6', 'Perusahaan', 'Kerjasama Perusahaan'],
+      ['ASURANSI', 'ASR7', 'Kemenkes RI', 'Program Pemerintah / TB / HIV'],
+      ['NILAI_KRITIS', 'NK01', 'Hemoglobin (<7 atau >20 g/dL)', 'Hematologi'],
+      ['NILAI_KRITIS', 'NK02', 'Trombosit (<50.000 atau >1.000.000 /uL)', 'Hematologi'],
+      ['NILAI_KRITIS', 'NK03', 'Leukosit (<2.000 atau >30.000 /uL)', 'Hematologi'],
+      ['NILAI_KRITIS', 'NK04', 'Glukosa Darah (<50 atau >400 mg/dL)', 'Kimia Klinik'],
+      ['NILAI_KRITIS', 'NK05', 'Kalium (<2.5 atau >6.0 mEq/L)', 'Elektrolit'],
+      ['NILAI_KRITIS', 'NK06', 'Natrium (<120 atau >160 mEq/L)', 'Elektrolit'],
+      ['NILAI_KRITIS', 'NK07', 'Creatinin (>5.0 mg/dL)', 'Fungsi Ginjal'],
+      ['NILAI_KRITIS', 'NK08', 'pH AGD (<7.2 atau >7.6)', 'Analisa Gas Darah'],
+      ['NILAI_KRITIS', 'NK09', 'Bilirubin Total Neonatus (>15 mg/dL)', 'Perinatologi'],
+      ['NILAI_KRITIS', 'NK10', 'Troponin I (Positif / Reaktif)', 'Jantung Akut'],
+      ['TARGET_MUTU', 'Target_NilaiKritis_Menit', '30', 'Menit (INM 1)'],
+      ['TARGET_MUTU', 'Target_NilaiKritis_Persen', '100', 'Persen (INM 1)'],
+      ['TARGET_MUTU', 'Target_ZeroNSI_Persen', '100', 'Persen / 0 Kasus (IMU 2)'],
+      ['TARGET_MUTU', 'Target_TAT_Persen', '80', 'Persen (SPM/IMU 3)'],
+      ['TARGET_MUTU', 'Target_ZeroSalahSerah_Persen', '100', 'Persen (SPM/IMU 4)'],
+      ['TARGET_MUTU', 'Target_RejectSampel_Max', '2', 'Maksimal Persen (IMU 5)'],
+      ['TARGET_MUTU', 'Target_PMI_QC_Persen', '100', 'Persen (IMU 6)'],
+      ['TARGET_MUTU', 'Suhu_Kulkas_Min', '2', 'Derajat Celcius'],
+      ['TARGET_MUTU', 'Suhu_Kulkas_Max', '8', 'Derajat Celcius']
+    ];
+    mRef.sheet.getRange(2, 1, refRows.length, 4).setValues(refRows);
+  }
+
+  // 8. USERS_PETUGAS (7 Role Resmi)
+  var mUser = ensureSheetWithHeader_(mainSS, SHEET_NAMES.USERS, [
+    'Username', 'PIN', 'Nama_Lengkap', 'Jabatan', 'Role', 'Status_Aktif'
+  ], mainBg);
+  if (mUser.sheet.getLastRow() < 2) {
+    var userRows = [
+      ['superadmin', '999999', 'Super Admin SIM-Lab', 'Administrator Sistem', 'SUPER_ADMIN', 'TRUE'],
+      ['ka_inst_lab', '112233', 'dr. Nurlisha Ardhilla, Sp.PK', 'Kepala Instalasi Laboratorium', 'KEPALA_INSTALASI', 'TRUE'],
+      ['koord_lab', '123456', 'Koordinator / IPCLN Laboratorium', 'Koordinator Unit Lab Patklin', 'KOORDINATOR_LAB', 'TRUE'],
+      ['pj_shift_lab', '111111', 'PJ Shift ATLM Laboratorium', 'Penanggung Jawab Shift Lab', 'PJ_SHIFT_LAB', 'TRUE'],
+      ['analis_lab', '000000', 'LUTHFIYAH (ATLM)', 'Analis Kesehatan / ATLM', 'ANALIS_LAB', 'TRUE'],
+      ['mod_mpp', '222222', 'MOD / MPP RSUD Rengasdengklok', 'MOD / MPP', 'MOD_MPP', 'TRUE'],
+      ['manajemen', '333333', 'Manajemen / Yanmed / PMKP RSUD', 'Manajemen RSUD', 'MANAJEMEN', 'TRUE']
+    ];
+    mUser.sheet.getRange(2, 1, userRows.length, 6).setValues(userRows);
+  }
+
+  // 9. ROLE_PERMISSIONS (Matrix Hak Akses 15 Fitur x 7 Role Resmi)
+  var mPerms = ensureSheetWithHeader_(mainSS, SHEET_NAMES.ROLE_PERMS, [
+    'Feature_Key', 'Label_Fitur', 'SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_LAB',
+    'PJ_SHIFT_LAB', 'ANALIS_LAB', 'MOD_MPP', 'MANAJEMEN'
+  ], mainBg);
+  if (mPerms.sheet.getLastRow() < 2) {
+    var permRows = getDefaultRolePermissionRows_();
+    mPerms.sheet.getRange(2, 1, permRows.length, 9).setValues(permRows);
+  }
+
+  // B. SPREADSHEET KEDUA TERPISAH KHUSUS IMPORT NUHA (4 SHEET)
+  var props = PropertiesService.getScriptProperties();
+  var nuhaId = props.getProperty(NUHA_PROP_KEY);
+  var nuhaSS = null;
+  if (nuhaId) {
+    try {
+      nuhaSS = SpreadsheetApp.openById(nuhaId);
+    } catch (err) {
+      nuhaSS = null;
+    }
+  }
+  if (!nuhaSS) {
+    nuhaSS = SpreadsheetApp.create('DB_SIM_LAB_IMPORT_NUHA_2026 - RSUD Rengasdengklok');
+    nuhaId = nuhaSS.getId();
+    props.setProperty(NUHA_PROP_KEY, nuhaId);
+  }
+
+  // N1. DB_IMPORT_NUHA_MASTER (30 Kolom: 25 Kolom Asli File 1 + 5 Metadata)
+  ensureSheetWithHeader_(nuhaSS, NUHA_SHEETS.MASTER, [
+    'ID Kunjungan', 'Tanggal Daftar', 'Jam Daftar', 'Nama Pasien', 'Tgl Lahir',
+    'Alamat', 'Jenis Kelamin', 'Kecamatan', 'No RM', 'DPJP',
+    'Dokter Pengirim', 'Instalasi', 'Asuransi', 'Ruangan', 'Laboratorium',
+    'Diagnosa', 'Nama Test', 'Jenis Request', 'Status', 'Inserted User',
+    'Inserted Date', 'User Proses', 'Tanggal Proses', 'Dokter Validasi', 'Tanggal Validasi',
+    'Batch_Import_ID', 'Unique_Key', 'Periode_Bulan', 'TAT_Menit_NUHA', 'Jumlah_Item_Test'
+  ], nuhaBg);
+
+  // N2. DB_IMPORT_NUHA_RIKJANG (35 Kolom: 28 Kolom Asli File 3 + 7 Metadata)
+  ensureSheetWithHeader_(nuhaSS, NUHA_SHEETS.RIKJANG, [
+    'Nomor Kunjungan', 'Nomor Laboratorium', 'Tanggal Daftar', 'Jam Daftar', 'Nomor RM',
+    'Nama Pasien', 'Tanggal Lahir', 'Umur', 'Jenis Kelamin', 'DPJP Pasien',
+    'DPJP Lab', 'Dokter Pengirim', 'Nama Instalasi', 'Nama Asuransi', 'Ruang',
+    'Laboratorium', 'Diagnosa', 'Nama Test', 'Jenis Request', 'Status',
+    'Inserted User', 'Inserted Date', 'User Proses', 'Tanggal Proses', 'User Validasi',
+    'Tanggal Validasi', 'Harga Total Rikjang', 'Selisih Waktu',
+    'Batch_Import_ID', 'Unique_Key', 'Periode_Bulan', 'Nama_Test_Bersih', 'Jumlah_Item_Test',
+    'Harga_Numerik_Rp', 'TAT_Menit_NUHA'
+  ], nuhaBg);
+
+  // N3. DB_IMPORT_NUHA_REKAP (9 Kolom)
+  ensureSheetWithHeader_(nuhaSS, NUHA_SHEETS.REKAP, [
+    'Batch_Import_ID', 'Periode_Bulan', 'Tahun', 'Nama_Pemeriksaan', 'Kategori_Auto',
+    'Rawat_Jalan', 'Rawat_Darurat', 'Rawat_Inap', 'Jumlah'
+  ], nuhaBg);
+
+  // N4. LOG_IMPORT_NUHA (11 Kolom)
+  ensureSheetWithHeader_(nuhaSS, NUHA_SHEETS.LOG, [
+    'Batch_Import_ID', 'Timestamp_Import', 'Tipe_Import', 'Nama_File_Asli', 'Periode_Label',
+    'Petugas_Import', 'Total_Baris_File', 'Baris_Berhasil', 'Baris_Duplikat_Dilewati', 'Total_Nilai_Rikjang_Rp',
+    'Status_Batch'
+  ], nuhaBg);
+
+  // Hapus sheet default "Sheet1" di DB NUHA jika kosong
+  var defaultSheet = nuhaSS.getSheetByName('Sheet1');
+  if (defaultSheet && nuhaSS.getSheets().length > 1 && defaultSheet.getLastRow() === 0) {
+    nuhaSS.deleteSheet(defaultSheet);
+  }
+
+  return {
+    success: true,
+    message: 'Dual-Database SIM-LABORATORIUM berhasil diinisialisasi!',
+    mainSpreadsheetUrl: mainSS.getUrl(),
+    nuhaSpreadsheetId: nuhaId,
+    nuhaSpreadsheetUrl: nuhaSS.getUrl()
+  };
+}
+
+// ============================================================================
+// BAGIAN 3: AUTENTIKASI, SERVER-SIDE RBAC GUARD & INITIAL DATA
+// ============================================================================
+
+function getDefaultRolePermissionRows_() {
+  // Kolom: [Feature_Key, Label, SUPER_ADMIN, KEPALA_INSTALASI, KOORDINATOR_LAB, PJ_SHIFT_LAB, ANALIS_LAB, MOD_MPP, MANAJEMEN]
+  return [
+    ['dashboard', 'Dashboard Eksekutif & 6 Mutu Lab', true, true, true, true, true, true, true],
+    ['input_harian', 'Input Pemeriksaan Harian & Antrean', true, true, true, true, true, false, false],
+    ['validasi_cepat', 'Validasi Hasil & Hitung TAT Cepat', true, true, true, true, true, false, false],
+    ['nilai_kritis', 'Input & Log Nilai Kritis TBAK (<=30 Mnt)', true, true, true, true, true, false, false],
+    ['history_rekap', 'History & 5 Rekapitulasi Otomatis', true, true, true, true, true, true, true],
+    ['shift_pmi_sdm', 'Tutup 3 Shift, PMI/QC, Suhu & SDM', true, true, true, true, true, true, false],
+    ['import_nuha_f1', 'Import NUHA File 1 (Master 25 Kolom)', true, true, true, false, false, false, false],
+    ['import_nuha_f3', 'Import NUHA File 3 (Rikjang & Omzet)', true, true, true, false, false, false, false],
+    ['view_nuha_summary', 'Lihat Ringkasan & Rekonsiliasi NUHA', true, true, true, false, false, true, true],
+    ['rollback_nuha', 'Rollback Batch Import NUHA', true, true, true, false, false, false, false],
+    ['laporan_pdf_ppt', 'Pratinjau & Unduh Laporan PDF / PPT 12 Slide', true, true, true, true, true, true, true],
+    ['master_data', 'Kelola Master 83+ Test & Referensi Lab', true, true, true, false, false, false, false],
+    ['hak_akses', 'Kelola Matrix Hak Akses & Daftar User', true, true, false, false, false, false, false],
+    ['hapus_data', 'Hapus Transaksi & Reset Password User', true, true, false, false, false, false, false],
+    ['db_utilities', 'Utilitas Database (Init, Dummy & Trigger)', true, false, false, false, false, false, false]
+  ];
+}
+
+function getPermissionsForRole_(role) {
+  var r = String(role || '').toUpperCase();
+  var features = {};
+  var defaults = getDefaultRolePermissionRows_();
+  var roleIdx = ALL_ROLES.indexOf(r);
+
+  defaults.forEach(function (row) {
+    features[row[0]] = (r === 'SUPER_ADMIN') ? true : (roleIdx >= 0 ? Boolean(row[roleIdx + 2]) : false);
+  });
+
+  try {
+    var ss = getMainSS_();
+    var pSheet = ss.getSheetByName(SHEET_NAMES.ROLE_PERMS);
+    if (pSheet && pSheet.getLastRow() > 1) {
+      var rows = sheetToObjects_(pSheet);
+      rows.forEach(function (row) {
+        var fk = String(row.Feature_Key || '').trim();
+        if (!fk) return;
+        if (r === 'SUPER_ADMIN') {
+          features[fk] = true;
+        } else if (row[r] !== undefined) {
+          features[fk] = (row[r] === true || String(row[r]).toUpperCase() === 'TRUE');
+        }
+      });
+    }
+  } catch (e) {}
+
+  return {
+    features: features,
+    canInputLab: !!features.input_harian,
+    canInputNilaiKritis: !!features.nilai_kritis,
+    canInputSensus: !!features.shift_pmi_sdm,
+    canInputPMI: !!features.shift_pmi_sdm,
+    canImportNuha: !!(features.import_nuha_f1 || features.import_nuha_f3),
+    canViewNuhaSummary: !!(features.view_nuha_summary || features.import_nuha_f1 || features.import_nuha_f3),
+    canManageSDMKendala: !!features.shift_pmi_sdm,
+    canDeleteData: !!features.hapus_data,
+    canManageMaster: !!features.master_data,
+    canManageAccess: !!features.hak_akses,
+    canDbUtilities: !!features.db_utilities,
+    isReadOnly: (!features.input_harian && !features.nilai_kritis)
+  };
+}
+
+function loginUser(username, pin) {
+  var ss = getMainSS_();
+  var sheet = ss.getSheetByName(SHEET_NAMES.USERS);
+  if (!sheet) throw new Error('Database belum diinisialisasi. Jalankan initDatabaseLaboratorium() terlebih dahulu.');
+  var users = sheetToObjects_(sheet);
+  var uname = String(username || '').trim().toLowerCase();
+  var pinStr = String(pin || '').trim();
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    if (String(u.Username).trim().toLowerCase() === uname && String(u.PIN).trim() === pinStr) {
+      if (String(u.Status_Aktif).toUpperCase() !== 'TRUE') {
+        throw new Error('Akun Anda dinonaktifkan. Hubungi Super Admin.');
+      }
+      var role = String(u.Role).trim().toUpperCase();
+      return {
+        success: true,
+        user: {
+          username: String(u.Username).trim(),
+          nama: String(u.Nama_Lengkap).trim(),
+          jabatan: String(u.Jabatan).trim(),
+          role: role,
+          permissions: getPermissionsForRole_(role)
+        }
+      };
+    }
+  }
+  throw new Error('Username atau PIN salah. Periksa kembali kredensial Anda.');
+}
+
+function verifyRole(username, allowedRoles) {
+  var ss = getMainSS_();
+  var sheet = ss.getSheetByName(SHEET_NAMES.USERS);
+  if (!sheet) throw new Error('Sheet USERS_PETUGAS tidak ditemukan.');
+  var users = sheetToObjects_(sheet);
+  var uname = String(username || '').trim().toLowerCase();
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    if (String(u.Username).trim().toLowerCase() === uname && String(u.Status_Aktif).toUpperCase() === 'TRUE') {
+      var role = String(u.Role).trim().toUpperCase();
+      if (!allowedRoles || allowedRoles.indexOf(role) >= 0) {
+        return { username: String(u.Username).trim(), nama: String(u.Nama_Lengkap).trim(), role: role };
+      }
+      throw new Error('Akses ditolak! Role ' + role + ' tidak memiliki izin untuk aksi ini.');
+    }
+  }
+  throw new Error('Sesi pengguna tidak valid. Silakan login ulang.');
+}
+
+function getInitialAppData(userContext) {
+  var ss = getMainSS_();
+  var tests = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.MASTER_TEST)).filter(function (t) {
+    return String(t.Status_Aktif).toUpperCase() !== 'FALSE';
+  }).map(function (t) {
+    return {
+      kode: String(t.Kode_Test || ''),
+      nama: String(t.Nama_Pemeriksaan || ''),
+      kategori: String(t.Kategori_Utilitas || 'Hematologi'),
+      tatReguler: Number(t.Standar_TAT_Reguler_Mnt) || 60,
+      tatCito: Number(t.Standar_TAT_CITO_Mnt) || 30,
+      isRujukan: String(t.Is_Rujukan_Luar).toLowerCase() === 'ya',
+      labRujukan: String(t.Kode_Lab_Rujukan || 'Internal RSUD'),
+      tarif: Number(t.Tarif_Rikjang_Rp) || 0
+    };
+  });
+
+  var refs = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.MASTER_REF));
+  var dpjpList = [];
+  var analisList = [];
+  var instalasiList = [];
+  var asuransiList = [];
+  var nilaiKritisList = [];
+  var targets = {};
+
+  refs.forEach(function (r) {
+    var kat = String(r.Kategori || '').trim();
+    if (kat === 'DPJP_LAB') dpjpList.push(String(r.Nilai));
+    else if (kat === 'ANALIS_ATLM') analisList.push(String(r.Nilai));
+    else if (kat === 'INSTALASI_ASAL') instalasiList.push(String(r.Nilai));
+    else if (kat === 'ASURANSI') asuransiList.push(String(r.Nilai));
+    else if (kat === 'NILAI_KRITIS') nilaiKritisList.push({ nama: String(r.Nilai), grup: String(r.Sub_Info || '') });
+    else if (kat === 'TARGET_MUTU') targets[String(r.Kode)] = Number(r.Nilai) || 0;
+  });
+
+  var nuhaId = PropertiesService.getScriptProperties().getProperty(NUHA_PROP_KEY) || '';
+  var nuhaUrl = '';
+  var hasNuhaDb = false;
+  if (nuhaId) {
+    try {
+      var nss = SpreadsheetApp.openById(nuhaId);
+      nuhaUrl = nss.getUrl();
+      hasNuhaDb = true;
+    } catch (e) {
+      hasNuhaDb = false;
+    }
+  }
+
+  var allTestsRaw = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.MASTER_TEST)).map(function (t) {
+    return {
+      kode: String(t.Kode_Test || ''),
+      nama: String(t.Nama_Pemeriksaan || ''),
+      kategori: String(t.Kategori_Utilitas || 'Hematologi'),
+      tatReguler: Number(t.Standar_TAT_Reguler_Mnt) || 60,
+      tatCito: Number(t.Standar_TAT_CITO_Mnt) || 30,
+      isRujukan: String(t.Is_Rujukan_Luar).toLowerCase() === 'ya',
+      labRujukan: String(t.Kode_Lab_Rujukan || 'Internal RSUD'),
+      tarif: Number(t.Tarif_Rikjang_Rp) || 0,
+      aktif: String(t.Status_Aktif).toUpperCase() !== 'FALSE'
+    };
+  });
+
+  return {
+    today: nowWIB_('yyyy-MM-dd'),
+    currentMonth: nowWIB_('yyyy-MM'),
+    currentYear: parseInt(nowWIB_('yyyy'), 10),
+    kategori9: KATEGORI_9,
+    masterTests: tests,
+    allMasterTests: allTestsRaw,
+    masterRefs: refs.map(function (r) {
+      return { kategori: String(r.Kategori || ''), kode: String(r.Kode || ''), nilai: String(r.Nilai || ''), subInfo: String(r.Sub_Info || '') };
+    }),
+    dpjpList: dpjpList.length ? dpjpList : ['dr. Nurlisha Ardhilla, Sp.PK'],
+    analisList: analisList,
+    instalasiList: instalasiList,
+    asuransiList: asuransiList,
+    nilaiKritisList: nilaiKritisList,
+    targets: targets,
+    hasNuhaDb: hasNuhaDb,
+    nuhaSpreadsheetId: nuhaId,
+    nuhaSpreadsheetUrl: nuhaUrl
+  };
+}
+
+// ============================================================================
+// BAGIAN 4: LIVE LAB QUEUE & TRANSAKSI PEMERIKSAAN HARIAN
+// ============================================================================
+
+function getLiveLabDashboard(tanggal) {
+  var tgl = normalizeDateYMD_(tanggal) || nowWIB_('yyyy-MM-dd');
+  var ss = getMainSS_();
+  var allTrx = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.TRX));
+  var todayTrx = allTrx.filter(function (r) {
+    return normalizeDateYMD_(r.Tanggal_Daftar) === tgl;
+  });
+
+  var totalPasien = todayTrx.length;
+  var totalParameter = 0;
+  var totalCito = 0;
+  var totalPending = 0;
+  var totalKritis = 0;
+  var totalReject = 0;
+  var totalTarif = 0;
+  var queuePending = [];
+
+  todayTrx.forEach(function (r) {
+    totalParameter += Number(r.Jumlah_Parameter_Test) || 0;
+    totalTarif += Number(r.Estimasi_Tarif_Rikjang) || 0;
+    if (String(r.Jenis_Request).toUpperCase() === 'CITO') totalCito++;
+    if (String(r.Ada_Nilai_Kritis).toLowerCase() === 'ya') totalKritis++;
+    if (String(r.Status_Sampel).toLowerCase().indexOf('reject') >= 0) totalReject++;
+    if (String(r.Status_TAT) === 'Menunggu Validasi' || !String(r.Jam_Validasi_Hasil || '').trim()) {
+      totalPending++;
+      queuePending.push(r);
+    }
+  });
+
+  todayTrx.sort(function (a, b) {
+    return String(b.Timestamp_Input || '').localeCompare(String(a.Timestamp_Input || ''));
+  });
+
+  return {
+    tanggal: tgl,
+    counters: {
+      totalPasien: totalPasien,
+      totalParameter: totalParameter,
+      totalCito: totalCito,
+      totalPending: totalPending,
+      totalKritis: totalKritis,
+      totalReject: totalReject,
+      totalTarif: totalTarif
+    },
+    queuePending: queuePending,
+    todayLogs: todayTrx
+  };
+}
+
+function simpanPemeriksaanLab(payload) {
+  var actor = verifyRole(payload.username, INPUT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var ss = getMainSS_();
+    var sheet = ss.getSheetByName(SHEET_NAMES.TRX);
+    var masterMap = {};
+    sheetToObjects_(ss.getSheetByName(SHEET_NAMES.MASTER_TEST)).forEach(function (t) {
+      masterMap[String(t.Nama_Pemeriksaan).trim()] = t;
+    });
+
+    var tglDaftar = normalizeDateYMD_(payload.Tanggal_Daftar) || nowWIB_('yyyy-MM-dd');
+    var periodeBulan = getPeriodeBulan_(tglDaftar);
+    var triwulan = getPeriodeTriwulan_(tglDaftar);
+    var tahun = parseInt(periodeBulan.split('-')[0], 10);
+    var seq = String(sheet.getLastRow()).padStart ? String(sheet.getLastRow()).padStart(5, '0') : ('00000' + sheet.getLastRow()).slice(-5);
+    var idTrx = 'LAB-' + tahun + '-' + seq + '-' + Math.floor(10 + Math.random() * 89);
+
+    var selectedTests = Array.isArray(payload.Daftar_Pemeriksaan)
+      ? payload.Daftar_Pemeriksaan
+      : String(payload.Daftar_Pemeriksaan || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+
+    var isCito = String(payload.Jenis_Request || 'Reguler').toUpperCase() === 'CITO';
+    var estimasiTarif = 0;
+    var hasRujukan = false;
+    var labRujukanSet = {};
+    var targetTat = 99999;
+    var katCount = {};
+
+    selectedTests.forEach(function (testName) {
+      var m = masterMap[testName];
+      if (m) {
+        estimasiTarif += Number(m.Tarif_Rikjang_Rp) || 0;
+        var tatItem = isCito ? (Number(m.Standar_TAT_CITO_Mnt) || 30) : (Number(m.Standar_TAT_Reguler_Mnt) || 60);
+        if (tatItem < targetTat) targetTat = tatItem;
+        var kat = String(m.Kategori_Utilitas || 'Hematologi');
+        katCount[kat] = (katCount[kat] || 0) + 1;
+        if (String(m.Is_Rujukan_Luar).toLowerCase() === 'ya') {
+          hasRujukan = true;
+          labRujukanSet[String(m.Kode_Lab_Rujukan || 'Lab Rujukan Eksternal')] = true;
+        }
+      } else {
+        var ruj = deteksiRujukanLuar_(testName);
+        if (ruj.isRujukan) {
+          hasRujukan = true;
+          labRujukanSet[ruj.lab] = true;
+        }
+      }
+    });
+
+    if (targetTat === 99999) targetTat = isCito ? 30 : 60;
+    var kategoriUtama = payload.Kategori_Utama || '';
+    if (!kategoriUtama) {
+      var bestKat = 'Hematologi';
+      var bestVal = -1;
+      Object.keys(katCount).forEach(function (k) {
+        if (katCount[k] > bestVal) { bestVal = katCount[k]; bestKat = k; }
+      });
+      kategoriUtama = bestKat;
+    }
+
+    var usiaInfo = hitungUsiaDanKategori_(payload.Tanggal_Lahir, tglDaftar);
+    var jamDaftar = normalizeTimeHM_(payload.Jam_Daftar) || nowWIB_('HH:mm');
+    var jamSampling = normalizeTimeHM_(payload.Jam_Sampling_Terima) || jamDaftar;
+    var jamValidasi = normalizeTimeHM_(payload.Jam_Validasi_Hasil);
+    var tatMenit = '';
+    var statusTat = 'Menunggu Validasi';
+
+    if (jamValidasi) {
+      tatMenit = hitungDurasiMenitLintasMalam_(jamDaftar, jamValidasi);
+      statusTat = (tatMenit <= targetTat) ? 'Sesuai Standar' : 'Melebihi Standar';
+    }
+
+    var rowData = [
+      idTrx,
+      nowWIB_('yyyy-MM-dd HH:mm:ss'),
+      String(payload.Nomor_Lab_NUHA || '').trim(),
+      tglDaftar,
+      periodeBulan,
+      triwulan,
+      tahun,
+      String(payload.SIF || 'SIF 1 Pagi'),
+      String(payload.Analis_Input || actor.nama),
+      String(payload.Analis_Proses || payload.Analis_Input || actor.nama),
+      jamValidasi ? String(payload.Analis_Validasi || actor.nama) : '',
+      String(payload.DPJP_Lab || 'dr. Nurlisha Ardhilla, Sp.PK'),
+      String(payload.No_RM || '').trim(),
+      String(payload.Nama_Pasien || '').trim(),
+      String(payload.NIK || '').trim(),
+      String(payload.Jenis_Kelamin || 'L'),
+      normalizeDateYMD_(payload.Tanggal_Lahir),
+      usiaInfo.usia,
+      usiaInfo.kategori,
+      String(payload.Kecamatan || '').trim(),
+      String(payload.Instalasi_Asal || 'IGD'),
+      String(payload.Ruangan_Poli_Asal || '').trim(),
+      String(payload.Dokter_Pengirim || '').trim(),
+      String(payload.Asuransi_Jaminan || 'BPJS'),
+      String(payload.Diagnosa || '').trim(),
+      isCito ? 'CITO' : 'Reguler',
+      kategoriUtama,
+      selectedTests.join(', '),
+      selectedTests.length,
+      hasRujukan ? 'Rujukan Lab Luar' : 'Internal RSUD',
+      hasRujukan ? Object.keys(labRujukanSet).join(', ') : 'Internal RSUD',
+      estimasiTarif,
+      jamDaftar,
+      jamSampling,
+      jamValidasi,
+      tatMenit,
+      targetTat,
+      statusTat,
+      String(payload.Status_Sampel || 'Layak'),
+      payload.Ada_Nilai_Kritis === 'Ya' ? 'Ya' : 'Tidak',
+      String(payload.Status_Penyerahan_Hasil || 'Tepat Pasien & Hasil')
+    ];
+
+    sheet.appendRow(rowData);
+
+    return {
+      success: true,
+      idTransaksi: idTrx,
+      tatMenit: tatMenit,
+      targetTat: targetTat,
+      statusTat: statusTat,
+      estimasiTarif: estimasiTarif,
+      adaNilaiKritis: rowData[39],
+      pasienSummary: {
+        ID_Transaksi: idTrx,
+        Tanggal: tglDaftar,
+        SIF: rowData[7],
+        No_RM: rowData[12],
+        Nama_Pasien: rowData[13],
+        Instalasi_Ruangan: rowData[20] + (rowData[21] ? ' - ' + rowData[21] : ''),
+        Jam_Hasil_Validasi: jamValidasi || nowWIB_('HH:mm')
+      }
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function validasiHasilCepat(username, idTransaksi, jamValidasi, adaNilaiKritis) {
+  var actor = verifyRole(username, INPUT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var ss = getMainSS_();
+    var sheet = ss.getSheetByName(SHEET_NAMES.TRX);
+    var rows = sheetToObjects_(sheet);
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].ID_Transaksi) === String(idTransaksi)) {
+        var rIdx = rows[i]._rowIndex;
+        var jamV = normalizeTimeHM_(jamValidasi) || nowWIB_('HH:mm');
+        var jamD = normalizeTimeHM_(rows[i].Jam_Daftar);
+        var target = Number(rows[i].Target_TAT_Menit) || 60;
+        var tat = hitungDurasiMenitLintasMalam_(jamD, jamV);
+        var stTat = (tat !== null && tat <= target) ? 'Sesuai Standar' : 'Melebihi Standar';
+        var kritis = adaNilaiKritis === 'Ya' ? 'Ya' : 'Tidak';
+
+        // Kolom 11: Analis_Validasi, 35: Jam_Validasi_Hasil, 36: TAT_Menit, 38: Status_TAT, 40: Ada_Nilai_Kritis
+        sheet.getRange(rIdx, 11).setValue(actor.nama);
+        sheet.getRange(rIdx, 35).setValue(jamV);
+        sheet.getRange(rIdx, 36).setValue(tat);
+        sheet.getRange(rIdx, 38).setValue(stTat);
+        sheet.getRange(rIdx, 40).setValue(kritis);
+
+        return {
+          success: true,
+          idTransaksi: idTransaksi,
+          tatMenit: tat,
+          statusTat: stTat,
+          adaNilaiKritis: kritis,
+          pasienSummary: {
+            ID_Transaksi: idTransaksi,
+            Tanggal: rows[i].Tanggal_Daftar,
+            SIF: rows[i].SIF,
+            No_RM: rows[i].No_RM,
+            Nama_Pasien: rows[i].Nama_Pasien,
+            Instalasi_Ruangan: rows[i].Instalasi_Asal + (rows[i].Ruangan_Poli_Asal ? ' - ' + rows[i].Ruangan_Poli_Asal : ''),
+            Jam_Hasil_Validasi: jamV
+          }
+        };
+      }
+    }
+    throw new Error('Transaksi ' + idTransaksi + ' tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deletePemeriksaanLab(username, idTransaksi) {
+  verifyRole(username, DELETE_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.TRX);
+    var rows = sheetToObjects_(sheet);
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].ID_Transaksi) === String(idTransaksi)) {
+        sheet.deleteRow(rows[i]._rowIndex);
+        return { success: true, message: 'Transaksi ' + idTransaksi + ' berhasil dihapus.' };
+      }
+    }
+    throw new Error('Transaksi tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// BAGIAN 5: MODUL INM NILAI KRITIS TBAK (<= 30 MENIT)
+// ============================================================================
+
+function simpanNilaiKritisTBAK(payload) {
+  var actor = verifyRole(payload.username, INPUT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.KRITIS);
+    var tgl = normalizeDateYMD_(payload.Tanggal) || nowWIB_('yyyy-MM-dd');
+    var pb = getPeriodeBulan_(tgl);
+    var tw = getPeriodeTriwulan_(tgl);
+    var thn = parseInt(pb.split('-')[0], 10);
+    var idKritis = 'NK-' + thn + '-' + ('0000' + sheet.getLastRow()).slice(-4) + '-' + Math.floor(10 + Math.random() * 89);
+
+    var jamValid = normalizeTimeHM_(payload.Jam_Hasil_Validasi) || nowWIB_('HH:mm');
+    var jamLapor = normalizeTimeHM_(payload.Jam_Lapor_Unit_DPJP) || nowWIB_('HH:mm');
+    var durasi = hitungDurasiMenitLintasMalam_(jamValid, jamLapor);
+    var tbakLengkap = String(payload.Metode_TBAK_Lengkap || 'Ya') === 'Ya' ? 'Ya' : 'Tidak';
+    var statusPatuh = (durasi !== null && durasi <= 30 && tbakLengkap === 'Ya') ? 'Patuh' : 'Tidak Patuh';
+
+    var row = [
+      idKritis,
+      String(payload.ID_Transaksi || ''),
+      tgl,
+      pb,
+      tw,
+      thn,
+      String(payload.SIF || 'SIF 1 Pagi'),
+      String(payload.No_RM || '').trim(),
+      String(payload.Nama_Pasien || '').trim(),
+      String(payload.Instalasi_Ruangan || '').trim(),
+      String(payload.Parameter_Kritis || '').trim(),
+      String(payload.Nilai_Hasil_Kritis || '').trim(),
+      jamValid,
+      jamLapor,
+      durasi,
+      statusPatuh,
+      tbakLengkap,
+      String(payload.Petugas_Pelapor || actor.nama),
+      String(payload.Nama_Penerima_Laporan || '').trim(),
+      normalizeTimeHM_(payload.Jam_Konfirmasi_DPJP) || jamLapor,
+      String(payload.Catatan_Tindak_Lanjut || '').trim()
+    ];
+
+    sheet.appendRow(row);
+    return {
+      success: true,
+      idKritis: idKritis,
+      durasiMenit: durasi,
+      statusKepatuhan: statusPatuh
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getLogNilaiKritis(filters) {
+  filters = filters || {};
+  var rows = sheetToObjects_(getMainSS_().getSheetByName(SHEET_NAMES.KRITIS));
+  var filtered = rows.filter(function (r) {
+    if (filters.periodeBulan && filters.periodeBulan !== 'ALL' && String(r.Periode_Bulan) !== String(filters.periodeBulan)) return false;
+    if (filters.tahun && Number(r.Tahun) !== Number(filters.tahun)) return false;
+    if (filters.status && filters.status !== 'ALL' && String(r.Status_Kepatuhan_30Mnt) !== String(filters.status)) return false;
+    if (filters.keyword) {
+      var kw = String(filters.keyword).toLowerCase();
+      var hay = (r.No_RM + ' ' + r.Nama_Pasien + ' ' + r.Parameter_Kritis + ' ' + r.Instalasi_Ruangan).toLowerCase();
+      if (hay.indexOf(kw) < 0) return false;
+    }
+    return true;
+  });
+
+  filtered.sort(function (a, b) {
+    return (String(b.Tanggal) + ' ' + String(b.Jam_Hasil_Validasi)).localeCompare(String(a.Tanggal) + ' ' + String(a.Jam_Hasil_Validasi));
+  });
+
+  var total = filtered.length;
+  var patuh = 0;
+  var sumDurasi = 0;
+  filtered.forEach(function (r) {
+    if (String(r.Status_Kepatuhan_30Mnt) === 'Patuh') patuh++;
+    sumDurasi += Number(r.Durasi_Lapor_Menit) || 0;
+  });
+
+  return {
+    rows: filtered,
+    kpi: {
+      totalKasus: total,
+      patuh30Mnt: patuh,
+      capaianPersen: safeRate_(patuh, total), // null -> TDD
+      rataDurasiMenit: total > 0 ? round2_(sumDurasi / total) : 0
+    }
+  };
+}
+
+// ============================================================================
+// BAGIAN 6: HISTORY PEMERIKSAAN & 5 FORMAT MULTI-REKAP
+// ============================================================================
+
+function searchLabHistory(filters) {
+  filters = filters || {};
+  var ss = getMainSS_();
+  var allRows = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.TRX));
+  var masterMap = {};
+  sheetToObjects_(ss.getSheetByName(SHEET_NAMES.MASTER_TEST)).forEach(function (m) {
+    masterMap[String(m.Nama_Pemeriksaan).trim()] = m;
+  });
+
+  var tglMulai = normalizeDateYMD_(filters.tglMulai);
+  var tglAkhir = normalizeDateYMD_(filters.tglAkhir);
+  var kw = String(filters.keyword || '').trim().toLowerCase();
+
+  var rows = allRows.filter(function (r) {
+    var td = normalizeDateYMD_(r.Tanggal_Daftar);
+    if (tglMulai && td < tglMulai) return false;
+    if (tglAkhir && td > tglAkhir) return false;
+    if (filters.instalasi && filters.instalasi !== 'ALL' && String(r.Instalasi_Asal) !== filters.instalasi) return false;
+    if (filters.asuransi && filters.asuransi !== 'ALL' && String(r.Asuransi_Jaminan) !== filters.asuransi) return false;
+    if (filters.kategori && filters.kategori !== 'ALL' && String(r.Kategori_Utama) !== filters.kategori) return false;
+    if (filters.namaTest && filters.namaTest !== 'ALL' && String(r.Daftar_Pemeriksaan || '').toLowerCase().indexOf(String(filters.namaTest).toLowerCase()) < 0) return false;
+    if (filters.jenisRequest && filters.jenisRequest !== 'ALL' && String(r.Jenis_Request) !== filters.jenisRequest) return false;
+    if (filters.analis && filters.analis !== 'ALL' && String(r.Analis_Input) !== filters.analis && String(r.Analis_Proses) !== filters.analis) return false;
+    if (filters.statusRujukan && filters.statusRujukan !== 'ALL' && String(r.Status_Rujukan_Luar) !== filters.statusRujukan) return false;
+    if (filters.adaNilaiKritis && filters.adaNilaiKritis !== 'ALL' && String(r.Ada_Nilai_Kritis) !== filters.adaNilaiKritis) return false;
+    if (filters.statusTAT && filters.statusTAT !== 'ALL' && String(r.Status_TAT) !== filters.statusTAT) return false;
+    if (kw) {
+      var blob = (r.No_RM + ' ' + r.Nama_Pasien + ' ' + r.Nomor_Lab_NUHA + ' ' + r.Diagnosa + ' ' + r.Daftar_Pemeriksaan + ' ' + r.Dokter_Pengirim).toLowerCase();
+      if (blob.indexOf(kw) < 0) return false;
+    }
+    return true;
+  });
+
+  rows.sort(function (a, b) {
+    return (String(b.Tanggal_Daftar) + ' ' + String(b.Jam_Daftar)).localeCompare(String(a.Tanggal_Daftar) + ' ' + String(a.Jam_Daftar));
+  });
+
+  // Ringkasan + 5 Multi-Rekap
+  var sumParam = 0, sumCito = 0, sumTat = 0, cntTat = 0, sumTarif = 0;
+  var katMap = {};
+  KATEGORI_9.forEach(function (k) { katMap[k] = { kategori: k, kunjungan: 0, itemTest: 0, tarif: 0, bulan: {} }; });
+
+  var nuha83Map = {};
+  var analisMap = {};
+  var dokterMap = {};
+  var rujukanRows = [];
+  var bdrsRows = [];
+
+  rows.forEach(function (r) {
+    var jmlItem = Number(r.Jumlah_Parameter_Test) || 0;
+    var tarif = Number(r.Estimasi_Tarif_Rikjang) || 0;
+    sumParam += jmlItem;
+    sumTarif += tarif;
+    if (String(r.Jenis_Request) === 'CITO') sumCito++;
+    if (r.TAT_Menit !== '' && r.TAT_Menit !== null && !isNaN(Number(r.TAT_Menit))) {
+      sumTat += Number(r.TAT_Menit);
+      cntTat++;
+    }
+
+    var katU = String(r.Kategori_Utama || 'Hematologi');
+    if (!katMap[katU]) katMap[katU] = { kategori: katU, kunjungan: 0, itemTest: 0, tarif: 0, bulan: {} };
+    katMap[katU].kunjungan++;
+    katMap[katU].itemTest += jmlItem;
+    katMap[katU].tarif += tarif;
+    var pb = String(r.Periode_Bulan || '');
+    if (pb) katMap[katU].bulan[pb] = (katMap[katU].bulan[pb] || 0) + jmlItem;
+
+    var inst = String(r.Instalasi_Asal || '').toUpperCase();
+    var tests = String(r.Daftar_Pemeriksaan || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    tests.forEach(function (tName) {
+      var m = masterMap[tName];
+      var tKat = m ? String(m.Kategori_Utilitas) : katU;
+      var tTarif = m ? (Number(m.Tarif_Rikjang_Rp) || 0) : 0;
+      if (!nuha83Map[tName]) {
+        nuha83Map[tName] = { nama: tName, kategori: tKat, rajal: 0, igd: 0, ranap: 0, lainnya: 0, jumlah: 0, tarif: 0 };
+      }
+      if (inst.indexOf('JALAN') >= 0) nuha83Map[tName].rajal++;
+      else if (inst.indexOf('IGD') >= 0 || inst.indexOf('DARURAT') >= 0) nuha83Map[tName].igd++;
+      else if (inst.indexOf('INAP') >= 0 || inst.indexOf('ICU') >= 0 || inst.indexOf('PONEK') >= 0) nuha83Map[tName].ranap++;
+      else nuha83Map[tName].lainnya++;
+      nuha83Map[tName].jumlah++;
+      nuha83Map[tName].tarif += tTarif;
+
+      if (tKat === 'Bank Darah / Produk Darah') {
+        bdrsRows.push({
+          tanggal: r.Tanggal_Daftar, noRM: r.No_RM, namaPasien: r.Nama_Pasien,
+          instalasi: r.Instalasi_Asal, item: tName, asuransi: r.Asuransi_Jaminan, tarif: tTarif
+        });
+      }
+      var rujCheck = deteksiRujukanLuar_(tName);
+      if (rujCheck.isRujukan || (m && String(m.Is_Rujukan_Luar).toLowerCase() === 'ya')) {
+        rujukanRows.push({
+          tanggal: r.Tanggal_Daftar, noRM: r.No_RM, namaPasien: r.Nama_Pasien,
+          instalasi: r.Instalasi_Asal, item: tName, labTujuan: (m && m.Kode_Lab_Rujukan) || rujCheck.lab, tarif: tTarif
+        });
+      }
+    });
+
+    var an = String(r.Analis_Input || 'Tidak Tercatat');
+    if (!analisMap[an]) analisMap[an] = { nama: an, pasien: 0, itemTest: 0, cito: 0, validasi: 0 };
+    analisMap[an].pasien++;
+    analisMap[an].itemTest += jmlItem;
+    if (String(r.Jenis_Request) === 'CITO') analisMap[an].cito++;
+    if (String(r.Analis_Validasi || '').trim()) analisMap[an].validasi++;
+
+    var dok = String(r.Dokter_Pengirim || 'Tidak Tercatat');
+    if (!dokterMap[dok]) dokterMap[dok] = { dokter: dok, instalasi: r.Instalasi_Asal, pasien: 0, itemTest: 0, tarif: 0 };
+    dokterMap[dok].pasien++;
+    dokterMap[dok].itemTest += jmlItem;
+    dokterMap[dok].tarif += tarif;
+  });
+
+  var rekap9Kategori = Object.keys(katMap).map(function (k) {
+    var x = katMap[k];
+    x.persen = sumParam > 0 ? round2_((x.itemTest / sumParam) * 100) : 0;
+    return x;
+  });
+
+  var rekapFormatNuha83 = Object.keys(nuha83Map).map(function (k) { return nuha83Map[k]; })
+    .sort(function (a, b) { return b.jumlah - a.jumlah; });
+
+  var rekapAnalis = Object.keys(analisMap).map(function (k) { return analisMap[k]; })
+    .sort(function (a, b) { return b.pasien - a.pasien; });
+
+  var rekapDokter = Object.keys(dokterMap).map(function (k) { return dokterMap[k]; })
+    .sort(function (a, b) { return b.pasien - a.pasien; });
+
+  return {
+    summary: {
+      totalPasien: rows.length,
+      totalItemTest: sumParam,
+      totalCito: sumCito,
+      rataTAT: cntTat > 0 ? round2_(sumTat / cntTat) : 0,
+      totalTarif: sumTarif
+    },
+    rows: rows,
+    rekap9Kategori: rekap9Kategori,
+    rekapFormatNuha83: rekapFormatNuha83,
+    rekapAnalisDanPengirim: { analis: rekapAnalis, dokter: rekapDokter },
+    rekapRujukanDanBDRS: { rujukan: rujukanRows, bdrs: bdrsRows }
+  };
+}
+
+// ============================================================================
+// BAGIAN 7: SENSUS 3 SHIFT, MATRIKS KEPATUHAN, PMI/QC/K3 & SDM/KENDALA
+// ============================================================================
+
+function getAutoSensusLabPreview(tanggal, sif) {
+  var tgl = normalizeDateYMD_(tanggal) || nowWIB_('yyyy-MM-dd');
+  var rows = sheetToObjects_(getMainSS_().getSheetByName(SHEET_NAMES.TRX)).filter(function (r) {
+    return normalizeDateYMD_(r.Tanggal_Daftar) === tgl && String(r.SIF) === String(sif);
+  });
+  var totalPasien = rows.length, totalCito = 0, totalTest = 0, jmlKritis = 0, jmlReject = 0, jmlRujukan = 0;
+  rows.forEach(function (r) {
+    totalTest += Number(r.Jumlah_Parameter_Test) || 0;
+    if (String(r.Jenis_Request) === 'CITO') totalCito++;
+    if (String(r.Ada_Nilai_Kritis) === 'Ya') jmlKritis++;
+    if (String(r.Status_Sampel).toLowerCase().indexOf('reject') >= 0) jmlReject++;
+    if (String(r.Status_Rujukan_Luar) === 'Rujukan Lab Luar') jmlRujukan++;
+  });
+  return {
+    tanggal: tgl,
+    sif: sif,
+    Total_Pasien_Shift: totalPasien,
+    Total_CITO: totalCito,
+    Total_Test_Item: totalTest,
+    Jml_Nilai_Kritis: jmlKritis,
+    Jml_Sampel_Reject: jmlReject,
+    Jml_Rujukan_Luar: jmlRujukan,
+    Status_Konfirmasi: totalPasien > 0 ? 'Ada Pemeriksaan' : 'Nihil Pemeriksaan'
+  };
+}
+
+function simpanSensusShiftLab(payload) {
+  var actor = verifyRole(payload.username, INPUT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.SENSUS);
+    var tgl = normalizeDateYMD_(payload.Tanggal) || nowWIB_('yyyy-MM-dd');
+    var pb = getPeriodeBulan_(tgl);
+    var tw = getPeriodeTriwulan_(tgl);
+    var thn = parseInt(pb.split('-')[0], 10);
+    var sif = String(payload.SIF || 'SIF 1 Pagi');
+
+    // Update jika tanggal + SIF sudah ada agar tidak dobel
+    var existing = sheetToObjects_(sheet);
+    var rowData = [
+      'SNS-' + tgl.replace(/-/g, '') + '-' + sif.replace(/\s+/g, ''),
+      tgl, pb, tw, thn, sif,
+      String(payload.Petugas_PJ || actor.nama),
+      Number(payload.Total_Pasien_Shift) || 0,
+      Number(payload.Total_CITO) || 0,
+      Number(payload.Total_Test_Item) || 0,
+      Number(payload.Jml_Nilai_Kritis) || 0,
+      Number(payload.Jml_Sampel_Reject) || 0,
+      Number(payload.Jml_Rujukan_Luar) || 0,
+      String(payload.Status_Konfirmasi || 'Ada Pemeriksaan'),
+      String(payload.Catatan_Operan_Alat_Reagen || ''),
+      nowWIB_('yyyy-MM-dd HH:mm:ss')
+    ];
+
+    for (var i = 0; i < existing.length; i++) {
+      if (normalizeDateYMD_(existing[i].Tanggal) === tgl && String(existing[i].SIF) === sif) {
+        sheet.getRange(existing[i]._rowIndex, 1, 1, rowData.length).setValues([rowData]);
+        return { success: true, updated: true, message: 'Konfirmasi Tutup Shift ' + sif + ' (' + tgl + ') diperbarui.' };
+      }
+    }
+    sheet.appendRow(rowData);
+    return { success: true, updated: false, message: 'Konfirmasi Tutup Shift ' + sif + ' (' + tgl + ') tersimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getMatriksKepatuhanShiftLab(tahun, bulan) {
+  var yr = parseInt(tahun, 10) || parseInt(nowWIB_('yyyy'), 10);
+  var mo = parseInt(bulan, 10) || parseInt(nowWIB_('MM'), 10);
+  var pb = yr + '-' + ('0' + mo).slice(-2);
+  var daysInMonth = new Date(yr, mo, 0).getDate();
+  var todayStr = nowWIB_('yyyy-MM-dd');
+
+  var rows = sheetToObjects_(getMainSS_().getSheetByName(SHEET_NAMES.SENSUS)).filter(function (r) {
+    return String(r.Periode_Bulan) === pb;
+  });
+
+  var map = {};
+  rows.forEach(function (r) {
+    var key = normalizeDateYMD_(r.Tanggal) + '|' + String(r.SIF);
+    map[key] = r;
+  });
+
+  var shifts = ['SIF 1 Pagi', 'SIF 2 Sore', 'SIF 3 Malam'];
+  var matrix = [];
+  var totalTerisi = 0;
+  var totalWajib = 0;
+
+  for (var d = 1; d <= daysInMonth; d++) {
+    var tgl = pb + '-' + ('0' + d).slice(-2);
+    var isPastOrToday = tgl <= todayStr;
+    var rowItem = { tanggal: tgl, hari: d, shifts: {} };
+    shifts.forEach(function (s) {
+      var rec = map[tgl + '|' + s];
+      if (isPastOrToday) totalWajib++;
+      if (rec) {
+        totalTerisi++;
+        rowItem.shifts[s] = {
+          status: String(rec.Status_Konfirmasi),
+          pasien: Number(rec.Total_Pasien_Shift) || 0,
+          petugas: String(rec.Petugas_PJ || ''),
+          catatan: String(rec.Catatan_Operan_Alat_Reagen || '')
+        };
+      } else {
+        rowItem.shifts[s] = {
+          status: isPastOrToday ? 'Belum Lapor' : 'Mendatang',
+          pasien: 0,
+          petugas: '',
+          catatan: ''
+        };
+      }
+    });
+    matrix.push(rowItem);
+  }
+
+  return {
+    periodeBulan: pb,
+    daysInMonth: daysInMonth,
+    totalTerisi: totalTerisi,
+    totalWajib: totalWajib,
+    kepatuhanPersen: safeRate_(totalTerisi, totalWajib),
+    matrix: matrix
+  };
+}
+
+function simpanPMIQCK3Lab(payload) {
+  var actor = verifyRole(payload.username, INPUT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.PMI);
+    var tgl = normalizeDateYMD_(payload.Tanggal) || nowWIB_('yyyy-MM-dd');
+    var pb = getPeriodeBulan_(tgl);
+    var tw = getPeriodeTriwulan_(tgl);
+    var thn = parseInt(pb.split('-')[0], 10);
+
+    var qcH = String(payload.QC_Hematologi || 'Masuk Rentang');
+    var qcK = String(payload.QC_Kimia_Klinik || 'Masuk Rentang');
+    var qcU = String(payload.QC_Urinalisa || 'Masuk Rentang');
+    var qcI = String(payload.QC_Imunoserologi || 'Masuk Rentang');
+    var pmiOk = (qcH === 'Masuk Rentang' && qcK === 'Masuk Rentang' && qcU === 'Masuk Rentang' && qcI === 'Masuk Rentang');
+
+    var suhuRuang = Number(payload.Suhu_Ruangan_C) || 22;
+    var suhuKulkas = Number(payload.Suhu_Kulkas_Reagen_C) || 4;
+    var suhuOk = (suhuKulkas >= 2 && suhuKulkas <= 8);
+
+    var row = [
+      'PMI-' + tgl.replace(/-/g, '') + '-' + Math.floor(10 + Math.random() * 89),
+      tgl, pb, tw, thn,
+      String(payload.SIF || 'SIF 1 Pagi'),
+      qcH, qcK, qcU, qcI,
+      pmiOk ? 'Sesuai' : 'Out of Control',
+      suhuRuang, suhuKulkas,
+      suhuOk ? 'Sesuai (2-8 C)' : 'Diluar Rentang',
+      String(payload.Insiden_Tertusuk_Jarum_NSI || 'Tidak Ada'),
+      String(payload.Detail_Insiden_K3 || ''),
+      Number(payload.SKP1_Num) || 0, Number(payload.SKP1_Denum) || 0,
+      Number(payload.SKP2_Num) || 0, Number(payload.SKP2_Denum) || 0,
+      Number(payload.SKP3_Num) || 0, Number(payload.SKP3_Denum) || 0,
+      Number(payload.SKP5_Num) || 0, Number(payload.SKP5_Denum) || 0,
+      Number(payload.SKP6_Num) || 0, Number(payload.SKP6_Denum) || 0,
+      String(payload.Petugas_Input || actor.nama)
+    ];
+
+    sheet.appendRow(row);
+    return { success: true, statusPMI: row[10], statusSuhu: row[13] };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getPMIQCK3Lab(periodeBulan, tahun) {
+  var rows = sheetToObjects_(getMainSS_().getSheetByName(SHEET_NAMES.PMI)).filter(function (r) {
+    if (periodeBulan && periodeBulan !== 'ALL' && String(r.Periode_Bulan) !== String(periodeBulan)) return false;
+    if (tahun && Number(r.Tahun) !== Number(tahun)) return false;
+    return true;
+  });
+  rows.sort(function (a, b) { return String(b.Tanggal).localeCompare(String(a.Tanggal)); });
+  return { rows: rows };
+}
+
+function simpanSDMAtauKendalaLab(payload) {
+  var allowed = ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_LAB', 'PJ_SHIFT_LAB', 'MOD_MPP'];
+  if (String(payload.Tipe_Record) === 'LOG_LAPORAN') allowed = ALL_ROLES;
+  var actor = verifyRole(payload.username, allowed);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.SDM_KENDALA);
+    var pb = String(payload.Periode_Bulan || nowWIB_('yyyy-MM'));
+    var thn = Number(payload.Tahun) || parseInt(pb.split('-')[0], 10);
+    var idRec = 'REC-' + thn + '-' + Math.floor(1000 + Math.random() * 8999);
+    sheet.appendRow([
+      idRec,
+      nowWIB_('yyyy-MM-dd HH:mm:ss'),
+      String(payload.Tipe_Record || 'KENDALA_REAGEN_ALAT'),
+      pb,
+      thn,
+      String(payload.Pembuat || actor.nama),
+      String(payload.Judul_Atau_Nama || ''),
+      String(payload.Kategori_Atau_Jabatan || ''),
+      Number(payload.Nilai_Angka_1) || 0,
+      Number(payload.Nilai_Angka_2) || 0,
+      String(payload.Detail_Deskripsi || ''),
+      String(payload.Rencana_Tindak_Lanjut || ''),
+      String(payload.Status_RTL || 'Proses'),
+      String(payload.Format_File || '')
+    ]);
+    return { success: true, idRecord: idRec };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getSDMDanKendalaLab(periodeBulan, tahun) {
+  var rows = sheetToObjects_(getMainSS_().getSheetByName(SHEET_NAMES.SDM_KENDALA)).filter(function (r) {
+    if (periodeBulan && periodeBulan !== 'ALL' && String(r.Periode_Bulan) !== String(periodeBulan)) return false;
+    if (tahun && Number(r.Tahun) !== Number(tahun)) return false;
+    return true;
+  });
+  rows.sort(function (a, b) { return String(b.Timestamp).localeCompare(String(a.Timestamp)); });
+  return {
+    sdm: rows.filter(function (r) { return r.Tipe_Record === 'SDM_BULANAN'; }),
+    kendala: rows.filter(function (r) { return r.Tipe_Record === 'KENDALA_REAGEN_ALAT'; }),
+    logLaporan: rows.filter(function (r) { return r.Tipe_Record === 'LOG_LAPORAN'; })
+  };
+}
+
+// ============================================================================
+// BAGIAN 8: ENGINE KHUSUS 2 MENU IMPORT NUHA (SPREADSHEET TERPISAH)
+// ============================================================================
+
+function getNuhaSpreadsheet() {
+  var id = PropertiesService.getScriptProperties().getProperty(NUHA_PROP_KEY);
+  if (!id) {
+    throw new Error('Spreadsheet khusus Import NUHA belum dikonfigurasi. Jalankan initDatabaseLaboratorium() terlebih dahulu.');
+  }
+  return SpreadsheetApp.openById(id);
+}
+
+function setNuhaSpreadsheetId(username, spreadsheetId) {
+  verifyRole(username, ['SUPER_ADMIN']);
+  var ss = SpreadsheetApp.openById(String(spreadsheetId).trim());
+  PropertiesService.getScriptProperties().setProperty(NUHA_PROP_KEY, ss.getId());
+  return { success: true, url: ss.getUrl(), name: ss.getName() };
+}
+
+function parseNuhaTestNames(rawText) {
+  var txt = String(rawText || '').trim();
+  if (!txt) return [];
+  var unique = {};
+  var out = [];
+  if (txt.indexOf('#') >= 0 || txt.indexOf('|') >= 0) {
+    txt.split('#').forEach(function (part) {
+      var head = part.split('|')[0].trim();
+      if (head && !unique[head.toLowerCase()]) {
+        unique[head.toLowerCase()] = true;
+        out.push(head);
+      }
+    });
+  } else {
+    txt.split(',').forEach(function (part) {
+      var head = part.trim();
+      if (head && !unique[head.toLowerCase()]) {
+        unique[head.toLowerCase()] = true;
+        out.push(head);
+      }
+    });
+  }
+  return out;
+}
+
+function parseRupiahToNumber(rawPrice) {
+  if (typeof rawPrice === 'number') return rawPrice;
+  var s = String(rawPrice || '').replace(/Rp/gi, '').replace(/\s+/g, '');
+  if (!s) return 0;
+  // Format Indonesia: "140.000" atau "140.000,00"
+  if (s.indexOf(',') >= 0) s = s.split(',')[0];
+  var clean = s.replace(/[^\d\-]/g, '');
+  return parseInt(clean, 10) || 0;
+}
+
+function parseSelisihWaktuToMinutes(rawStr) {
+  if (typeof rawStr === 'number') return round2_(rawStr);
+  var s = String(rawStr || '').toLowerCase();
+  if (!s) return 0;
+  var hari = (s.match(/(\d+)\s*hari/) || [0, 0])[1];
+  var jam = (s.match(/(\d+)\s*jam/) || [0, 0])[1];
+  var menit = (s.match(/(\d+)\s*menit/) || [0, 0])[1];
+  var detik = (s.match(/(\d+)\s*detik/) || [0, 0])[1];
+  var total = (parseInt(hari, 10) * 1440) + (parseInt(jam, 10) * 60) + parseInt(menit, 10) + (parseInt(detik, 10) / 60);
+  return round2_(total);
+}
+
+function startNuhaImportBatch(username, tipeImport, fileName, periodeLabel, totalRows) {
+  var actor = verifyRole(username, NUHA_IMPORT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var nuhaSS = getNuhaSpreadsheet();
+    var logSheet = nuhaSS.getSheetByName(NUHA_SHEETS.LOG);
+    var prefix = tipeImport === 'FILE1_MASTER' ? 'IMP-F1-' : (tipeImport === 'FILE3_REKAP' ? 'IMP-F3R-' : 'IMP-F3-');
+    var batchId = prefix + nowWIB_('yyyyMMdd-HHmmss');
+    logSheet.appendRow([
+      batchId,
+      nowWIB_('yyyy-MM-dd HH:mm:ss'),
+      String(tipeImport),
+      String(fileName || 'upload.xlsx'),
+      String(periodeLabel || nowWIB_('yyyy-MM')),
+      actor.nama,
+      Number(totalRows) || 0,
+      0,
+      0,
+      0,
+      'PROSES'
+    ]);
+    return { success: true, batchId: batchId };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function importNuhaMasterChunk(username, batchId, rowsChunk, modeDuplikat) {
+  verifyRole(username, NUHA_IMPORT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var nuhaSS = getNuhaSpreadsheet();
+    var sheet = nuhaSS.getSheetByName(NUHA_SHEETS.MASTER);
+    var existingKeys = {};
+    if (modeDuplikat === 'SKIP' && sheet.getLastRow() > 1) {
+      var keyVals = sheet.getRange(2, 27, sheet.getLastRow() - 1, 1).getValues();
+      for (var k = 0; k < keyVals.length; k++) {
+        if (keyVals[k][0]) existingKeys[String(keyVals[k][0])] = true;
+      }
+    }
+
+    var toInsert = [];
+    var skipped = 0;
+
+    (rowsChunk || []).forEach(function (r) {
+      var idKunj = String(r['ID Kunjungan'] || r[0] || '').trim();
+      var tglDaf = normalizeDateYMD_(r['Tanggal Daftar'] || r[1] || '');
+      var jamDaf = normalizeTimeHM_(r['Jam Daftar'] || r[2] || '');
+      var noRm = String(r['No RM'] || r[8] || '').trim();
+      var uKey = idKunj + '|' + noRm + '|' + tglDaf + '|' + jamDaf;
+
+      if (modeDuplikat === 'SKIP' && existingKeys[uKey]) {
+        skipped++;
+        return;
+      }
+      existingKeys[uKey] = true;
+
+      var namaTest = String(r['Nama Test'] || r[16] || '');
+      var items = parseNuhaTestNames(namaTest);
+      var tglProses = String(r['Tanggal Proses'] || r[22] || '');
+      var tglValid = String(r['Tanggal Validasi'] || r[24] || '');
+      var tatNuha = 0;
+      if (tglValid && (tglProses || jamDaf)) {
+        var j1 = normalizeTimeHM_(tglProses) || jamDaf;
+        var j2 = normalizeTimeHM_(tglValid);
+        var diff = hitungDurasiMenitLintasMalam_(j1, j2);
+        if (diff !== null) tatNuha = diff;
+      }
+
+      toInsert.push([
+        idKunj, tglDaf, jamDaf,
+        String(r['Nama Pasien'] || r[3] || ''),
+        normalizeDateYMD_(r['Tgl Lahir'] || r[4] || ''),
+        String(r['Alamat'] || r[5] || ''),
+        String(r['Jenis Kelamin'] || r[6] || ''),
+        String(r['Kecamatan'] || r[7] || ''),
+        noRm,
+        String(r['DPJP'] || r[9] || ''),
+        String(r['Dokter Pengirim'] || r[10] || ''),
+        String(r['Instalasi'] || r[11] || ''),
+        String(r['Asuransi'] || r[12] || ''),
+        String(r['Ruangan'] || r[13] || ''),
+        String(r['Laboratorium'] || r[14] || 'Laboratorium Patologi Klinik'),
+        String(r['Diagnosa'] || r[15] || ''),
+        namaTest,
+        String(r['Jenis Request'] || r[17] || 'Reguler'),
+        String(r['Status'] || r[18] || 'Selesai'),
+        String(r['Inserted User'] || r[19] || ''),
+        String(r['Inserted Date'] || r[20] || ''),
+        String(r['User Proses'] || r[21] || ''),
+        tglProses,
+        String(r['Dokter Validasi'] || r[23] || ''),
+        tglValid,
+        String(batchId),
+        uKey,
+        getPeriodeBulan_(tglDaf),
+        tatNuha,
+        items.length
+      ]);
+    });
+
+    if (toInsert.length > 0) {
+      sheet.getRange(sheet.getLastRow() + 1, 1, toInsert.length, 30).setValues(toInsert);
+    }
+    return { success: true, inserted: toInsert.length, skipped: skipped };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function importNuhaRikjangChunk(username, batchId, rowsChunk, modeDuplikat) {
+  verifyRole(username, NUHA_IMPORT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var nuhaSS = getNuhaSpreadsheet();
+    var sheet = nuhaSS.getSheetByName(NUHA_SHEETS.RIKJANG);
+    var existingKeys = {};
+    if (modeDuplikat === 'SKIP' && sheet.getLastRow() > 1) {
+      var keyVals = sheet.getRange(2, 30, sheet.getLastRow() - 1, 1).getValues();
+      for (var k = 0; k < keyVals.length; k++) {
+        if (keyVals[k][0]) existingKeys[String(keyVals[k][0])] = true;
+      }
+    }
+
+    var toInsert = [];
+    var skipped = 0;
+    var totalRp = 0;
+
+    (rowsChunk || []).forEach(function (r) {
+      var noKunj = String(r['Nomor Kunjungan'] || r[0] || '').trim();
+      var noLab = String(r['Nomor Laboratorium'] || r[1] || '').trim();
+      var tglDaf = normalizeDateYMD_(r['Tanggal Daftar'] || r[2] || '');
+      var jamDaf = normalizeTimeHM_(r['Jam Daftar'] || r[3] || '');
+      var noRm = String(r['Nomor RM'] || r[4] || '').trim();
+      var uKey = noKunj + '|' + noLab + '|' + noRm;
+
+      if (modeDuplikat === 'SKIP' && existingKeys[uKey]) {
+        skipped++;
+        return;
+      }
+      existingKeys[uKey] = true;
+
+      var rawTest = String(r['Nama Test'] || r[17] || '');
+      var cleanTests = parseNuhaTestNames(rawTest);
+      var rawHarga = r['Harga Total Rikjang'] !== undefined ? r['Harga Total Rikjang'] : (r[26] || 0);
+      var hargaNum = parseRupiahToNumber(rawHarga);
+      var rawSelisih = r['Selisih Waktu'] !== undefined ? r['Selisih Waktu'] : (r[27] || '');
+      var tatMin = parseSelisihWaktuToMinutes(rawSelisih);
+
+      totalRp += hargaNum;
+
+      toInsert.push([
+        noKunj, noLab, tglDaf, jamDaf, noRm,
+        String(r['Nama Pasien'] || r[5] || ''),
+        normalizeDateYMD_(r['Tanggal Lahir'] || r[6] || ''),
+        String(r['Umur'] || r[7] || ''),
+        String(r['Jenis Kelamin'] || r[8] || ''),
+        String(r['DPJP Pasien'] || r[9] || ''),
+        String(r['DPJP Lab'] || r[10] || 'dr. Nurlisha Ardhilla, Sp.PK'),
+        String(r['Dokter Pengirim'] || r[11] || ''),
+        String(r['Nama Instalasi'] || r[12] || ''),
+        String(r['Nama Asuransi'] || r[13] || ''),
+        String(r['Ruang'] || r[14] || ''),
+        String(r['Laboratorium'] || r[15] || 'Laboratorium Patologi Klinik'),
+        String(r['Diagnosa'] || r[16] || ''),
+        rawTest,
+        String(r['Jenis Request'] || r[18] || 'Reguler'),
+        String(r['Status'] || r[19] || 'Selesai'),
+        String(r['Inserted User'] || r[20] || ''),
+        String(r['Inserted Date'] || r[21] || ''),
+        String(r['User Proses'] || r[22] || ''),
+        String(r['Tanggal Proses'] || r[23] || ''),
+        String(r['User Validasi'] || r[24] || ''),
+        String(r['Tanggal Validasi'] || r[25] || ''),
+        String(rawHarga),
+        String(rawSelisih),
+        String(batchId),
+        uKey,
+        getPeriodeBulan_(tglDaf),
+        cleanTests.join(', '),
+        cleanTests.length,
+        hargaNum,
+        tatMin
+      ]);
+    });
+
+    if (toInsert.length > 0) {
+      sheet.getRange(sheet.getLastRow() + 1, 1, toInsert.length, 35).setValues(toInsert);
+    }
+    return { success: true, inserted: toInsert.length, skipped: skipped, totalRikjangChunkRp: totalRp };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function importNuhaRekap5Kolom(username, batchId, periodeBulan, tahun, rows) {
+  verifyRole(username, NUHA_IMPORT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var nuhaSS = getNuhaSpreadsheet();
+    var sheet = nuhaSS.getSheetByName(NUHA_SHEETS.REKAP);
+    var catLookup = {};
+    sheetToObjects_(getMainSS_().getSheetByName(SHEET_NAMES.MASTER_TEST)).forEach(function (m) {
+      catLookup[String(m.Nama_Pemeriksaan).trim().toLowerCase()] = String(m.Kategori_Utilitas);
+    });
+
+    var toInsert = [];
+    (rows || []).forEach(function (r) {
+      var nama = String(r['Nama Pemeriksaan'] || r[0] || '').trim();
+      if (!nama || nama.toLowerCase() === 'total' || nama.toLowerCase() === 'jumlah') return;
+      var rajal = Number(r['Rawat Jalan'] || r[1]) || 0;
+      var igd = Number(r['Rawat Darurat'] || r[2]) || 0;
+      var ranap = Number(r['Rawat Inap'] || r[3]) || 0;
+      var jml = Number(r['Jumlah'] || r[4]) || (rajal + igd + ranap);
+      var kat = catLookup[nama.toLowerCase()] || guessKategoriByName_(nama);
+      toInsert.push([String(batchId), String(periodeBulan), Number(tahun), nama, kat, rajal, igd, ranap, jml]);
+    });
+
+    if (toInsert.length > 0) {
+      sheet.getRange(sheet.getLastRow() + 1, 1, toInsert.length, 9).setValues(toInsert);
+    }
+    return { success: true, inserted: toInsert.length };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function guessKategoriByName_(nama) {
+  var s = String(nama || '').toLowerCase();
+  if (/hemato|darah rutin|golongan|led|pt|aptt|inr|morfologi|retikulo/.test(s)) return 'Hematologi';
+  if (/urin|kehamilan/.test(s)) return 'Urinalisis';
+  if (/feses|faeces|fob/.test(s)) return 'Feses';
+  if (/tcm|gram|kultur|bta/.test(s)) return 'Mikrobiologi';
+  if (/narkoba|napza/.test(s)) return 'Napza';
+  if (/prc|ffp|wb|coombs|packed|thrombocyte/.test(s)) return 'Bank Darah / Produk Darah';
+  if (/biopsi|sitologi|was/.test(s)) return 'Patologi Anatomi & Rujukan Khusus';
+  if (/hiv|hbsag|dengue|widal|tubex|hcv|triple|syphilis|asto|shk|lepto|crp/.test(s)) return 'Imunoserologi';
+  return 'Kimia Klinik';
+}
+
+function finishNuhaImportBatch(username, batchId, summaryStats) {
+  verifyRole(username, NUHA_IMPORT_ROLES);
+  var nuhaSS = getNuhaSpreadsheet();
+  var logSheet = nuhaSS.getSheetByName(NUHA_SHEETS.LOG);
+  var rows = sheetToObjects_(logSheet);
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].Batch_Import_ID) === String(batchId)) {
+      var rIdx = rows[i]._rowIndex;
+      logSheet.getRange(rIdx, 8).setValue(Number(summaryStats.inserted) || 0);
+      logSheet.getRange(rIdx, 9).setValue(Number(summaryStats.skipped) || 0);
+      logSheet.getRange(rIdx, 10).setValue(Number(summaryStats.totalRikjangRp) || 0);
+      logSheet.getRange(rIdx, 11).setValue('SELESAI');
+      return { success: true };
+    }
+  }
+  return { success: false };
+}
+
+function getNuhaMasterData(filters) {
+  filters = filters || {};
+  var nuhaSS = getNuhaSpreadsheet();
+  var all = sheetToObjects_(nuhaSS.getSheetByName(NUHA_SHEETS.MASTER));
+  var kw = String(filters.keyword || '').toLowerCase().trim();
+
+  var filtered = all.filter(function (r) {
+    if (filters.periodeBulan && filters.periodeBulan !== 'ALL' && String(r.Periode_Bulan) !== filters.periodeBulan) return false;
+    if (filters.instalasi && filters.instalasi !== 'ALL' && String(r.Instalasi).toUpperCase().indexOf(String(filters.instalasi).toUpperCase()) < 0) return false;
+    if (filters.asuransi && filters.asuransi !== 'ALL' && String(r.Asuransi).toUpperCase().indexOf(String(filters.asuransi).toUpperCase()) < 0) return false;
+    if (filters.kecamatan && filters.kecamatan !== 'ALL' && String(r.Kecamatan) !== filters.kecamatan) return false;
+    if (filters.analis && filters.analis !== 'ALL' && String(r['User Proses']) !== filters.analis) return false;
+    if (kw) {
+      var blob = (r['No RM'] + ' ' + r['Nama Pasien'] + ' ' + r['Nama Test'] + ' ' + r['Dokter Pengirim']).toLowerCase();
+      if (blob.indexOf(kw) < 0) return false;
+    }
+    return true;
+  });
+
+  var totalItem = 0, sumTat = 0, cntTat = 0;
+  var instMap = {}, asrMap = {}, testMap = {};
+  filtered.forEach(function (r) {
+    totalItem += Number(r.Jumlah_Item_Test) || 0;
+    if (Number(r.TAT_Menit_NUHA) > 0) { sumTat += Number(r.TAT_Menit_NUHA); cntTat++; }
+    var ins = String(r.Instalasi || 'Lainnya');
+    instMap[ins] = (instMap[ins] || 0) + 1;
+    var asr = String(r.Asuransi || 'Lainnya');
+    asrMap[asr] = (asrMap[asr] || 0) + 1;
+    parseNuhaTestNames(r['Nama Test']).forEach(function (t) {
+      testMap[t] = (testMap[t] || 0) + 1;
+    });
+  });
+
+  var top10Test = Object.keys(testMap).map(function (k) { return { nama: k, jumlah: testMap[k] }; })
+    .sort(function (a, b) { return b.jumlah - a.jumlah; }).slice(0, 10);
+
+  var page = Math.max(1, Number(filters.page) || 1);
+  var pageSize = Math.min(200, Number(filters.pageSize) || 50);
+  var pagedRows = filtered.slice((page - 1) * pageSize, page * pageSize);
+
+  return {
+    totalRows: filtered.length,
+    page: page,
+    pageSize: pageSize,
+    rows: pagedRows,
+    kpi: {
+      totalKunjungan: filtered.length,
+      totalItemTest: totalItem,
+      rataTAT: cntTat > 0 ? round2_(sumTat / cntTat) : 0,
+      topInstalasi: Object.keys(instMap).sort(function (a, b) { return instMap[b] - instMap[a]; })[0] || '-'
+    },
+    instalasiBreakdown: instMap,
+    asuransiBreakdown: asrMap,
+    top10Test: top10Test
+  };
+}
+
+function getNuhaRikjangAnalytics(filters) {
+  filters = filters || {};
+  var nuhaSS = getNuhaSpreadsheet();
+  var all = sheetToObjects_(nuhaSS.getSheetByName(NUHA_SHEETS.RIKJANG));
+
+  var filtered = all.filter(function (r) {
+    var pb = String(r.Periode_Bulan || '');
+    var yr = pb ? parseInt(pb.split('-')[0], 10) : 0;
+    var mo = pb ? parseInt(pb.split('-')[1], 10) : 0;
+    if (filters.tahun && yr !== Number(filters.tahun)) return false;
+    if (filters.tipePeriode === 'BULANAN' && filters.bulan && mo !== Number(filters.bulan)) return false;
+    if (filters.tipePeriode === 'TRIWULAN' && filters.triwulan) {
+      var q = mo <= 3 ? 'Q1' : (mo <= 6 ? 'Q2' : (mo <= 9 ? 'Q3' : 'Q4'));
+      if (q !== filters.triwulan) return false;
+    }
+    return true;
+  });
+
+  var totalRp = 0, totalItem = 0, sumTat = 0, cntTat = 0;
+  var instMap = {}, asrMap = {}, analisMap = {}, bulanMap = {}, testMap = {};
+  var rujukanList = [], bdrsList = [];
+
+  filtered.forEach(function (r) {
+    var rp = Number(r.Harga_Numerik_Rp) || 0;
+    var jml = Number(r.Jumlah_Item_Test) || 0;
+    var tat = Number(r.TAT_Menit_NUHA) || 0;
+    totalRp += rp;
+    totalItem += jml;
+    if (tat > 0) { sumTat += tat; cntTat++; }
+
+    var ins = String(r['Nama Instalasi'] || 'Lainnya');
+    if (!instMap[ins]) instMap[ins] = { label: ins, kunjungan: 0, nilaiRp: 0 };
+    instMap[ins].kunjungan++;
+    instMap[ins].nilaiRp += rp;
+
+    var asr = String(r['Nama Asuransi'] || 'Lainnya');
+    if (!asrMap[asr]) asrMap[asr] = { label: asr, kunjungan: 0, nilaiRp: 0 };
+    asrMap[asr].kunjungan++;
+    asrMap[asr].nilaiRp += rp;
+
+    var an = String(r['User Proses'] || r['Inserted User'] || 'ATLM');
+    if (!analisMap[an]) analisMap[an] = { label: an, kunjungan: 0, nilaiRp: 0 };
+    analisMap[an].kunjungan++;
+    analisMap[an].nilaiRp += rp;
+
+    var pb = String(r.Periode_Bulan || '');
+    if (pb) {
+      if (!bulanMap[pb]) bulanMap[pb] = { periode: pb, kunjungan: 0, nilaiRp: 0 };
+      bulanMap[pb].kunjungan++;
+      bulanMap[pb].nilaiRp += rp;
+    }
+
+    var cleanArr = String(r.Nama_Test_Bersih || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    var shareRp = cleanArr.length > 0 ? Math.round(rp / cleanArr.length) : 0;
+    var insUpper = ins.toUpperCase();
+    cleanArr.forEach(function (tName) {
+      var kat = guessKategoriByName_(tName);
+      if (!testMap[tName]) testMap[tName] = { nama: tName, kategori: kat, rajal: 0, igd: 0, ranap: 0, jumlah: 0, kontribusiRp: 0 };
+      if (insUpper.indexOf('JALAN') >= 0) testMap[tName].rajal++;
+      else if (insUpper.indexOf('IGD') >= 0 || insUpper.indexOf('DARURAT') >= 0) testMap[tName].igd++;
+      else testMap[tName].ranap++;
+      testMap[tName].jumlah++;
+      testMap[tName].kontribusiRp += shareRp;
+
+      if (deteksiRujukanLuar_(tName).isRujukan) {
+        rujukanList.push({ tanggal: r['Tanggal Daftar'], noLab: r['Nomor Laboratorium'], pasien: r['Nama Pasien'], test: tName, rp: shareRp });
+      }
+      if (kat === 'Bank Darah / Produk Darah') {
+        bdrsList.push({ tanggal: r['Tanggal Daftar'], noLab: r['Nomor Laboratorium'], pasien: r['Nama Pasien'], test: tName, rp: shareRp });
+      }
+    });
+  });
+
+  return {
+    kpi: {
+      totalNilaiRikjangRp: totalRp,
+      totalKunjungan: filtered.length,
+      totalItemUnik: totalItem,
+      rataTarifPerPasienRp: filtered.length > 0 ? Math.round(totalRp / filtered.length) : 0,
+      rataTATMenit: cntTat > 0 ? round2_(sumTat / cntTat) : 0
+    },
+    byInstalasi: Object.keys(instMap).map(function (k) { return instMap[k]; }).sort(function (a, b) { return b.nilaiRp - a.nilaiRp; }),
+    byAsuransi: Object.keys(asrMap).map(function (k) { return asrMap[k]; }).sort(function (a, b) { return b.nilaiRp - a.nilaiRp; }),
+    byAnalis: Object.keys(analisMap).map(function (k) { return analisMap[k]; }).sort(function (a, b) { return b.kunjungan - a.kunjungan; }),
+    byBulan: Object.keys(bulanMap).sort().map(function (k) { return bulanMap[k]; }),
+    rekap83: Object.keys(testMap).map(function (k) { return testMap[k]; }).sort(function (a, b) { return b.jumlah - a.jumlah; }),
+    rujukanList: rujukanList,
+    bdrsList: bdrsList
+  };
+}
+
+function getNuhaImportHistory(tipeFilter) {
+  var nuhaSS = getNuhaSpreadsheet();
+  var rows = sheetToObjects_(nuhaSS.getSheetByName(NUHA_SHEETS.LOG));
+  if (tipeFilter && tipeFilter !== 'ALL') {
+    rows = rows.filter(function (r) { return String(r.Tipe_Import).indexOf(tipeFilter) === 0; });
+  }
+  rows.sort(function (a, b) { return String(b.Timestamp_Import).localeCompare(String(a.Timestamp_Import)); });
+  return { rows: rows };
+}
+
+function rollbackNuhaBatch(username, batchId, tipeImport) {
+  verifyRole(username, NUHA_IMPORT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var nuhaSS = getNuhaSpreadsheet();
+    var targetSheetName = tipeImport === 'FILE1_MASTER' ? NUHA_SHEETS.MASTER
+      : (tipeImport === 'FILE3_REKAP' ? NUHA_SHEETS.REKAP : NUHA_SHEETS.RIKJANG);
+    var batchColIdx = tipeImport === 'FILE1_MASTER' ? 25 : (tipeImport === 'FILE3_REKAP' ? 0 : 28);
+
+    var sheet = nuhaSS.getSheetByName(targetSheetName);
+    var deletedCount = 0;
+    if (sheet && sheet.getLastRow() > 1) {
+      var data = sheet.getDataRange().getValues();
+      var kept = [data[0]];
+      for (var i = 1; i < data.length; i++) {
+        if (String(data[i][batchColIdx]) === String(batchId)) {
+          deletedCount++;
+        } else {
+          kept.push(data[i]);
+        }
+      }
+      sheet.clearContents();
+      sheet.getRange(1, 1, kept.length, kept[0].length).setValues(kept);
+    }
+
+    var logSheet = nuhaSS.getSheetByName(NUHA_SHEETS.LOG);
+    var logs = sheetToObjects_(logSheet);
+    for (var j = 0; j < logs.length; j++) {
+      if (String(logs[j].Batch_Import_ID) === String(batchId)) {
+        logSheet.getRange(logs[j]._rowIndex, 11).setValue('DIBATALKAN / ROLLBACK');
+        break;
+      }
+    }
+
+    return { success: true, deletedRows: deletedCount, message: 'Rollback berhasil. ' + deletedCount + ' baris dihapus dari ' + targetSheetName };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getRekonsiliasiUtilitasVsNuha(tahun, bulan) {
+  var yr = parseInt(tahun, 10) || parseInt(nowWIB_('yyyy'), 10);
+  var trxRows = sheetToObjects_(getMainSS_().getSheetByName(SHEET_NAMES.TRX));
+  var nuhaMasterRows = [];
+  var nuhaRikjangRows = [];
+  try {
+    var nss = getNuhaSpreadsheet();
+    nuhaMasterRows = sheetToObjects_(nss.getSheetByName(NUHA_SHEETS.MASTER));
+    nuhaRikjangRows = sheetToObjects_(nss.getSheetByName(NUHA_SHEETS.RIKJANG));
+  } catch (e) {}
+
+  var months = {};
+  for (var m = 1; m <= 12; m++) {
+    if (bulan && bulan !== 'ALL' && Number(bulan) !== m) continue;
+    var pb = yr + '-' + ('0' + m).slice(-2);
+    months[pb] = { periode: pb, utilitasAnalis: 0, nuhaMaster: 0, nuhaRikjang: 0, nilaiRikjangRp: 0 };
+  }
+
+  trxRows.forEach(function (r) {
+    if (months[r.Periode_Bulan]) months[r.Periode_Bulan].utilitasAnalis++;
+  });
+  nuhaMasterRows.forEach(function (r) {
+    if (months[r.Periode_Bulan]) months[r.Periode_Bulan].nuhaMaster++;
+  });
+  nuhaRikjangRows.forEach(function (r) {
+    if (months[r.Periode_Bulan]) {
+      months[r.Periode_Bulan].nuhaRikjang++;
+      months[r.Periode_Bulan].nilaiRikjangRp += Number(r.Harga_Numerik_Rp) || 0;
+    }
+  });
+
+  return Object.keys(months).sort().map(function (pb) {
+    var row = months[pb];
+    var refNuha = Math.max(row.nuhaMaster, row.nuhaRikjang);
+    row.selisih = row.utilitasAnalis - refNuha;
+    row.kepatuhanInputPersen = refNuha > 0 ? round2_(Math.min(100, (row.utilitasAnalis / refNuha) * 100)) : (row.utilitasAnalis > 0 ? 100 : null);
+    return row;
+  });
+}
+
+// ============================================================================
+// BAGIAN 9: ENGINE ANALITIK & 6 INDIKATOR MUTU RESMI LAB (ANTI-BUG TDD)
+// ============================================================================
+
+function matchPeriode_(periodeBulan, tipePeriode, tahun, bulan, triwulan) {
+  if (!periodeBulan) return false;
+  var parts = String(periodeBulan).split('-');
+  var yr = parseInt(parts[0], 10);
+  var mo = parseInt(parts[1], 10);
+  if (yr !== Number(tahun)) return false;
+  if (tipePeriode === 'BULANAN') return mo === Number(bulan);
+  if (tipePeriode === 'TRIWULAN') {
+    var q = mo <= 3 ? 'Q1' : (mo <= 6 ? 'Q2' : (mo <= 9 ? 'Q3' : 'Q4'));
+    return q === String(triwulan);
+  }
+  return true; // TAHUNAN
+}
+
+function getAnalyticsAndReportDataLab(params) {
+  params = params || {};
+  var sumberData = params.sumberData || 'UTILITAS_TERBARU';
+  var tipePeriode = params.tipePeriode || 'BULANAN';
+  var tahun = Number(params.tahun) || parseInt(nowWIB_('yyyy'), 10);
+  var bulan = Number(params.bulan) || parseInt(nowWIB_('MM'), 10);
+  var triwulan = params.triwulan || getPeriodeTriwulan_(nowWIB_('yyyy-MM-dd'));
+  var instalasiFilter = params.instalasiFilter || 'ALL';
+
+  var ss = getMainSS_();
+  var allTrx = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.TRX));
+  var allKritis = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.KRITIS));
+  var allPmi = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.PMI));
+  var allSensus = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.SENSUS));
+  var allSdmKendala = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.SDM_KENDALA));
+
+  var trxPeriod = allTrx.filter(function (r) {
+    if (!matchPeriode_(r.Periode_Bulan, tipePeriode, tahun, bulan, triwulan)) return false;
+    if (instalasiFilter !== 'ALL' && String(r.Instalasi_Asal) !== instalasiFilter) return false;
+    return true;
+  });
+
+  var kritisPeriod = allKritis.filter(function (r) {
+    return matchPeriode_(r.Periode_Bulan, tipePeriode, tahun, bulan, triwulan);
+  });
+
+  var pmiPeriod = allPmi.filter(function (r) {
+    return matchPeriode_(r.Periode_Bulan, tipePeriode, tahun, bulan, triwulan);
+  });
+
+  var sensusPeriod = allSensus.filter(function (r) {
+    return matchPeriode_(r.Periode_Bulan, tipePeriode, tahun, bulan, triwulan);
+  });
+
+  var sdmPeriod = allSdmKendala.filter(function (r) {
+    return r.Tipe_Record === 'SDM_BULANAN' && matchPeriode_(r.Periode_Bulan, tipePeriode, tahun, bulan, triwulan);
+  });
+
+  var kendalaPeriod = allSdmKendala.filter(function (r) {
+    return r.Tipe_Record === 'KENDALA_REAGEN_ALAT' && matchPeriode_(r.Periode_Bulan, tipePeriode, tahun, bulan, triwulan);
+  });
+
+  // --- HITUNG 6 INDIKATOR MUTU RESMI (DENGAN ANTI-BUG TDD) ---
+  // 1. INM 1: Pelaporan Hasil Kritis <= 30 Menit TBAK (Target 100%)
+  var nkDenum = kritisPeriod.length;
+  var nkNum = kritisPeriod.filter(function (r) { return String(r.Status_Kepatuhan_30Mnt) === 'Patuh'; }).length;
+  var nkRate = safeRate_(nkNum, nkDenum);
+
+  // 2. IMU 2: Zero Insiden Tertusuk Jarum / NSI (Target 100% / 0 Kasus)
+  var nsiDenum = pmiPeriod.length;
+  var nsiCases = pmiPeriod.filter(function (r) { return String(r.Insiden_Tertusuk_Jarum_NSI).toLowerCase().indexOf('ada') === 0; }).length;
+  var nsiRate = nsiDenum > 0 ? round2_(100 - ((nsiCases / nsiDenum) * 100)) : null;
+
+  // 3. SPM / IMU 3: Ketepatan Waktu Tunggu / TAT Lab (Target >= 80%)
+  var tatValidated = trxPeriod.filter(function (r) { return String(r.Status_TAT) !== 'Menunggu Validasi' && r.TAT_Menit !== ''; });
+  var tatNum = tatValidated.filter(function (r) { return String(r.Status_TAT) === 'Sesuai Standar'; }).length;
+  var tatRate = safeRate_(tatNum, tatValidated.length);
+  var citoRows = tatValidated.filter(function (r) { return String(r.Jenis_Request) === 'CITO'; });
+  var regRows = tatValidated.filter(function (r) { return String(r.Jenis_Request) !== 'CITO'; });
+  var avgTatCito = citoRows.length ? round2_(citoRows.reduce(function (a, b) { return a + Number(b.TAT_Menit || 0); }, 0) / citoRows.length) : 0;
+  var avgTatReg = regRows.length ? round2_(regRows.reduce(function (a, b) { return a + Number(b.TAT_Menit || 0); }, 0) / regRows.length) : 0;
+
+  // 4. SPM / IMU 4: Zero Kesalahan Penyerahan / Identitas Hasil Lab (Target 100%)
+  var serahDenum = trxPeriod.length;
+  var serahNum = trxPeriod.filter(function (r) { return String(r.Status_Penyerahan_Hasil).toLowerCase().indexOf('salah') < 0; }).length;
+  var serahRate = safeRate_(serahNum, serahDenum);
+
+  // 5. IMU 5: Angka Penolakan / Pengulangan Sampel (Target <= 2%)
+  var rejDenum = trxPeriod.length;
+  var rejNum = trxPeriod.filter(function (r) { return String(r.Status_Sampel).toLowerCase().indexOf('reject') >= 0; }).length;
+  var rejRate = safeRate_(rejNum, rejDenum);
+
+  // 6. IMU 6: Kepatuhan PMI/QC Harian Alat & Suhu Kulkas Reagen 2-8 C (Target 100%)
+  var pmiDenum = pmiPeriod.length;
+  var pmiNum = pmiPeriod.filter(function (r) {
+    return String(r.Status_PMI_Harian) === 'Sesuai' && String(r.Status_Suhu_Reagen).indexOf('Sesuai') === 0;
+  }).length;
+  var pmiRate = safeRate_(pmiNum, pmiDenum);
+
+  var indikator6 = [
+    {
+      kode: 'INM 1', nama: 'Pelaporan Hasil Kritis <= 30 Menit (TBAK)', target: 100, operator: '>=',
+      num: nkNum, denum: nkDenum, capaian: nkRate,
+      status: nkRate === null ? 'TDD' : (nkRate >= 100 ? 'TERCAPAI' : 'EVALUASI'),
+      catatan: nkDenum === 0 ? 'Tidak ada kasus nilai kritis pada periode ini (TDD)' : (nkNum + ' dari ' + nkDenum + ' kasus patuh <= 30 mnt TBAK')
+    },
+    {
+      kode: 'IMU 2', nama: 'Zero Insiden Tertusuk Jarum (NSI)', target: 100, operator: '>=',
+      num: nsiDenum - nsiCases, denum: nsiDenum, capaian: nsiRate, kasusNSI: nsiCases,
+      status: nsiRate === null ? 'TDD' : (nsiCases === 0 ? 'TERCAPAI' : 'EVALUASI'),
+      catatan: nsiDenum === 0 ? 'Belum ada catatan log K3 harian (TDD)' : (nsiCases + ' insiden NSI tercatat')
+    },
+    {
+      kode: 'SPM/IMU 3', nama: 'Ketepatan Waktu Tunggu / TAT Lab', target: 80, operator: '>=',
+      num: tatNum, denum: tatValidated.length, capaian: tatRate, avgTatCito: avgTatCito, avgTatReg: avgTatReg,
+      status: tatRate === null ? 'TDD' : (tatRate >= 80 ? 'TERCAPAI' : 'EVALUASI'),
+      catatan: 'Rata-rata CITO: ' + avgTatCito + ' mnt | Reguler: ' + avgTatReg + ' mnt'
+    },
+    {
+      kode: 'SPM/IMU 4', nama: 'Zero Kesalahan Penyerahan Hasil Lab', target: 100, operator: '>=',
+      num: serahNum, denum: serahDenum, capaian: serahRate,
+      status: serahRate === null ? 'TDD' : (serahRate >= 100 ? 'TERCAPAI' : 'EVALUASI'),
+      catatan: (serahDenum - serahNum) + ' insiden salah serah hasil'
+    },
+    {
+      kode: 'IMU 5', nama: 'Angka Penolakan / Pengulangan Sampel', target: 2, operator: '<=',
+      num: rejNum, denum: rejDenum, capaian: rejRate,
+      status: rejRate === null ? 'TDD' : (rejRate <= 2 ? 'TERCAPAI' : 'EVALUASI'),
+      catatan: rejNum + ' sampel ditolak dari ' + rejDenum + ' spesimen'
+    },
+    {
+      kode: 'IMU 6', nama: 'Kepatuhan PMI/QC Alat & Suhu Kulkas 2-8 C', target: 100, operator: '>=',
+      num: pmiNum, denum: pmiDenum, capaian: pmiRate,
+      status: pmiRate === null ? 'TDD' : (pmiRate >= 100 ? 'TERCAPAI' : 'EVALUASI'),
+      catatan: pmiNum + ' dari ' + pmiDenum + ' hari QC & suhu 2-8 C sesuai'
+    }
+  ];
+
+  // --- VOLUME, 9 KATEGORI, TOP 15, INSTALASI, ASURANSI, KECAMATAN, DEMOGRAFI ---
+  var totalPasien = 0, totalItemTest = 0, totalNilaiRikjang = 0;
+  var katCounts = {};
+  KATEGORI_9.forEach(function (k) { katCounts[k] = 0; });
+  var instCounts = {}, asrCounts = {}, kecCounts = {}, usiaCounts = {}, jkCounts = { L: 0, P: 0 }, testCounts = {};
+  var rujukanTotal = 0, bdrsTotal = 0;
+  var trendBulan = {};
+  for (var m = 1; m <= 12; m++) {
+    var kBul = tahun + '-' + ('0' + m).slice(-2);
+    trendBulan[kBul] = { periode: kBul, pasien: 0, itemTest: 0, nilaiRp: 0 };
+  }
+
+  if (sumberData === 'NUHA_RIKJANG') {
+    var nuhaRows = [];
+    try {
+      nuhaRows = sheetToObjects_(getNuhaSpreadsheet().getSheetByName(NUHA_SHEETS.RIKJANG));
+    } catch (e) {}
+
+    nuhaRows.forEach(function (r) {
+      if (trendBulan[r.Periode_Bulan]) {
+        trendBulan[r.Periode_Bulan].pasien++;
+        trendBulan[r.Periode_Bulan].itemTest += Number(r.Jumlah_Item_Test) || 0;
+        trendBulan[r.Periode_Bulan].nilaiRp += Number(r.Harga_Numerik_Rp) || 0;
+      }
+      if (!matchPeriode_(r.Periode_Bulan, tipePeriode, tahun, bulan, triwulan)) return;
+      if (instalasiFilter !== 'ALL' && String(r['Nama Instalasi']).toUpperCase().indexOf(instalasiFilter.toUpperCase()) < 0) return;
+
+      totalPasien++;
+      totalItemTest += Number(r.Jumlah_Item_Test) || 0;
+      totalNilaiRikjang += Number(r.Harga_Numerik_Rp) || 0;
+
+      var ins = String(r['Nama Instalasi'] || 'Lainnya');
+      instCounts[ins] = (instCounts[ins] || 0) + 1;
+      var asr = String(r['Nama Asuransi'] || 'Lainnya');
+      asrCounts[asr] = (asrCounts[asr] || 0) + 1;
+      var jk = String(r['Jenis Kelamin'] || 'L').toUpperCase().charAt(0);
+      jkCounts[jk === 'P' ? 'P' : 'L']++;
+
+      String(r.Nama_Test_Bersih || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (t) {
+        testCounts[t] = (testCounts[t] || 0) + 1;
+        var kat = guessKategoriByName_(t);
+        katCounts[kat] = (katCounts[kat] || 0) + 1;
+        if (deteksiRujukanLuar_(t).isRujukan) rujukanTotal++;
+        if (kat === 'Bank Darah / Produk Darah') bdrsTotal++;
+      });
+    });
+  } else {
+    allTrx.forEach(function (r) {
+      if (trendBulan[r.Periode_Bulan]) {
+        trendBulan[r.Periode_Bulan].pasien++;
+        trendBulan[r.Periode_Bulan].itemTest += Number(r.Jumlah_Parameter_Test) || 0;
+        trendBulan[r.Periode_Bulan].nilaiRp += Number(r.Estimasi_Tarif_Rikjang) || 0;
+      }
+    });
+
+    trxPeriod.forEach(function (r) {
+      totalPasien++;
+      totalItemTest += Number(r.Jumlah_Parameter_Test) || 0;
+      totalNilaiRikjang += Number(r.Estimasi_Tarif_Rikjang) || 0;
+
+      var kat = String(r.Kategori_Utama || 'Hematologi');
+      katCounts[kat] = (katCounts[kat] || 0) + (Number(r.Jumlah_Parameter_Test) || 1);
+      var ins = String(r.Instalasi_Asal || 'Lainnya');
+      instCounts[ins] = (instCounts[ins] || 0) + 1;
+      var asr = String(r.Asuransi_Jaminan || 'Lainnya');
+      asrCounts[asr] = (asrCounts[asr] || 0) + 1;
+      var kec = String(r.Kecamatan || 'Rengasdengklok');
+      kecCounts[kec] = (kecCounts[kec] || 0) + 1;
+      var kUsia = String(r.Kategori_Usia || 'Dewasa (18-59 th)');
+      usiaCounts[kUsia] = (usiaCounts[kUsia] || 0) + 1;
+      var jk = String(r.Jenis_Kelamin || 'L').toUpperCase().charAt(0);
+      jkCounts[jk === 'P' ? 'P' : 'L']++;
+      if (String(r.Status_Rujukan_Luar) === 'Rujukan Lab Luar') rujukanTotal++;
+
+      String(r.Daftar_Pemeriksaan || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (t) {
+        testCounts[t] = (testCounts[t] || 0) + 1;
+        if (guessKategoriByName_(t) === 'Bank Darah / Produk Darah') bdrsTotal++;
+      });
+    });
+  }
+
+  // 6 SKP agregat
+  var skp = [1, 2, 3, 5, 6].map(function (n) {
+    var sNum = 0, sDen = 0;
+    pmiPeriod.forEach(function (r) {
+      sNum += Number(r['SKP' + n + '_Num']) || 0;
+      sDen += Number(r['SKP' + n + '_Denum']) || 0;
+    });
+    return { kode: 'SKP ' + n, num: sNum, denum: sDen, capaian: safeRate_(sNum, sDen) };
+  });
+
+  // Kepatuhan 3 Shift pada periode
+  var targetShiftBulan = tipePeriode === 'BULANAN' ? 90 : (tipePeriode === 'TRIWULAN' ? 270 : 1095);
+  var shiftTerisi = sensusPeriod.length;
+  var shiftRate = safeRate_(Math.min(shiftTerisi, targetShiftBulan), targetShiftBulan);
+
+  var top15Tests = Object.keys(testCounts).map(function (k) { return { nama: k, jumlah: testCounts[k] }; })
+    .sort(function (a, b) { return b.jumlah - a.jumlah; }).slice(0, 15);
+
+  var rekonsiliasi = getRekonsiliasiUtilitasVsNuha(tahun, tipePeriode === 'BULANAN' ? bulan : 'ALL');
+
+  // --- MATRIKS 12 BULAN RESMI UNTUK 6 INDIKATOR MUTU (JAN - DES + TAHUNAN + ANTI-BUG TDD) ---
+  var mutu12Bulan = ['INM 1', 'IMU 2', 'SPM/IMU 3', 'SPM/IMU 4', 'IMU 5', 'IMU 6'].map(function (kode, idx) {
+    var metaInd = indikator6[idx];
+    var monthsArr = [];
+    var totNum = 0;
+    var totDen = 0;
+    for (var mm = 1; mm <= 12; mm++) {
+      var pbM = tahun + '-' + ('0' + mm).slice(-2);
+      var mTrx = allTrx.filter(function (r) { return r.Periode_Bulan === pbM && (instalasiFilter === 'ALL' || String(r.Instalasi_Asal) === instalasiFilter); });
+      var mNk = allKritis.filter(function (r) { return r.Periode_Bulan === pbM; });
+      var mPmi = allPmi.filter(function (r) { return r.Periode_Bulan === pbM; });
+
+      var numM = 0, denM = 0;
+      if (idx === 0) {
+        denM = mNk.length;
+        numM = mNk.filter(function (r) { return String(r.Status_Kepatuhan_30Mnt) === 'Patuh'; }).length;
+      } else if (idx === 1) {
+        denM = mPmi.length;
+        var casesM = mPmi.filter(function (r) { return String(r.Insiden_Tertusuk_Jarum_NSI).toLowerCase().indexOf('ada') === 0; }).length;
+        numM = Math.max(0, denM - casesM);
+      } else if (idx === 2) {
+        var tvM = mTrx.filter(function (r) { return String(r.Status_TAT) !== 'Menunggu Validasi' && r.TAT_Menit !== ''; });
+        denM = tvM.length;
+        numM = tvM.filter(function (r) { return String(r.Status_TAT) === 'Sesuai Standar'; }).length;
+      } else if (idx === 3) {
+        denM = mTrx.length;
+        numM = mTrx.filter(function (r) { return String(r.Status_Penyerahan_Hasil).toLowerCase().indexOf('salah') < 0; }).length;
+      } else if (idx === 4) {
+        denM = mTrx.length;
+        numM = mTrx.filter(function (r) { return String(r.Status_Sampel).toLowerCase().indexOf('reject') >= 0; }).length;
+      } else {
+        denM = mPmi.length;
+        numM = mPmi.filter(function (r) { return String(r.Status_PMI_Harian) === 'Sesuai' && String(r.Status_Suhu_Reagen).indexOf('Sesuai') === 0; }).length;
+      }
+      totNum += numM;
+      totDen += denM;
+      var capM = safeRate_(numM, denM);
+      var stM = capM === null ? 'TDD' : (metaInd.operator === '<=' ? (capM <= metaInd.target ? 'TERCAPAI' : 'EVALUASI') : (capM >= metaInd.target ? 'TERCAPAI' : 'EVALUASI'));
+      monthsArr.push({ bulan: mm, periode: pbM, num: numM, denum: denM, capaian: capM, status: stM });
+    }
+    var annCap = safeRate_(totNum, totDen);
+    var annSt = annCap === null ? 'TDD' : (metaInd.operator === '<=' ? (annCap <= metaInd.target ? 'TERCAPAI' : 'EVALUASI') : (annCap >= metaInd.target ? 'TERCAPAI' : 'EVALUASI'));
+    return {
+      kode: metaInd.kode,
+      nama: metaInd.nama,
+      target: metaInd.target,
+      operator: metaInd.operator,
+      months: monthsArr,
+      tahunan: { num: totNum, denum: totDen, capaian: annCap, status: annSt }
+    };
+  });
+
+  // --- NARASI EVALUASI & RTL PDSA OTOMATIS ---
+  var evalNames = indikator6.filter(function (x) { return x.status === 'EVALUASI'; }).map(function (x) { return x.kode + ' (' + x.capaian + '%)'; });
+  var pdsaNarrative =
+    '1. PLAN: Mempertahankan capaian 100% pada INM Pelaporan Nilai Kritis TBAK <= 30 menit, Zero Insiden NSI, Zero Salah Serah Hasil, serta kepatuhan PMI/QC harian & suhu kulkas reagen 2-8 C.\n' +
+    '2. DO: Melaksanakan validasi berlapis oleh ATLM & DPJP Sp.PK, monitoring antrean CITO lintas shift (Pagi/Sore/Malam), serta sinkronisasi berkala data Utilitas Harian vs Import NUHA.\n' +
+    '3. STUDY: Total ' + totalPasien + ' kunjungan (' + totalItemTest + ' item pemeriksaan) tercatat pada periode ini. ' +
+    (evalNames.length ? ('Indikator yang perlu perhatian khusus (EVALUASI): ' + evalNames.join(', ') + '.') : 'Seluruh indikator mutu aktif mencapai target standar RSUD (tidak ada status EVALUASI).') + '\n' +
+    '4. ACT: Lakukan audit pra-analitik untuk menekan sampel reject <= 2%, pastikan buffer stok reagen kritikal bersama Farmasi/PPK, dan tingkatkan disiplin konfirmasi tutup shift 3x24 jam.';
+
+  return {
+    meta: {
+      sumberData: sumberData,
+      tipePeriode: tipePeriode,
+      tahun: tahun,
+      bulan: bulan,
+      triwulan: triwulan,
+      instalasiFilter: instalasiFilter,
+      generatedAt: nowWIB_('yyyy-MM-dd HH:mm:ss')
+    },
+    ringkasan: {
+      totalPasien: totalPasien,
+      totalItemTest: totalItemTest,
+      totalNilaiRikjangRp: totalNilaiRikjang,
+      rujukanTotal: rujukanTotal,
+      bdrsTotal: bdrsTotal,
+      kepatuhanShiftPersen: shiftRate,
+      shiftTerisi: shiftTerisi
+    },
+    indikator6: indikator6,
+    mutu12Bulan: mutu12Bulan,
+    pdsaNarrative: pdsaNarrative,
+    trendBulanan: Object.keys(trendBulan).sort().map(function (k) { return trendBulan[k]; }),
+    kategori9: KATEGORI_9.map(function (k) { return { kategori: k, jumlah: katCounts[k] || 0 }; }),
+    top15Tests: top15Tests,
+    instalasi: instCounts,
+    asuransi: asrCounts,
+    kecamatan: kecCounts,
+    demografi: { jenisKelamin: jkCounts, kategoriUsia: usiaCounts },
+    skp: skp,
+    kritisRows: kritisPeriod,
+    sdm: sdmPeriod,
+    kendala: kendalaPeriod,
+    rekonsiliasi: rekonsiliasi
+  };
+}
+
+// ============================================================================
+// BAGIAN 10: OTOMATISASI TRIGGER 3 SHIFT & GENERATOR DATA DUMMY LENGKAP
+// ============================================================================
+
+function cekKepatuhanDanKirimPengingatLab() {
+  var jam = parseInt(nowWIB_('HH'), 10);
+  var today = nowWIB_('yyyy-MM-dd');
+  var sifCek = 'SIF 1 Pagi';
+  if (jam >= 20 && jam <= 23) sifCek = 'SIF 2 Sore';
+  else if (jam >= 5 && jam <= 9) {
+    sifCek = 'SIF 3 Malam';
+    var yesterday = new Date(new Date().getTime() - 86400000);
+    today = formatDateWIB_(yesterday, 'yyyy-MM-dd');
+  }
+
+  var ss = getMainSS_();
+  var sensus = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.SENSUS));
+  var adaSensus = sensus.some(function (r) {
+    return normalizeDateYMD_(r.Tanggal) === today && String(r.SIF) === sifCek;
+  });
+
+  var pmi = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.PMI));
+  var adaPmi = pmi.some(function (r) { return normalizeDateYMD_(r.Tanggal) === today; });
+
+  var alertLines = [];
+  if (!adaSensus) alertLines.push('- Belum dilakukan Konfirmasi Tutup Shift (' + sifCek + ' - ' + today + ').');
+  if (!adaPmi) alertLines.push('- Log PMI/QC Harian Alat & Suhu Kulkas Reagen (2-8 C) tanggal ' + today + ' belum diisi.');
+
+  if (alertLines.length === 0) return 'Semua kepatuhan shift ' + sifCek + ' telah lengkap.';
+
+  var pesan = '[PENGINGAT SIM-LABORATORIUM RSUD RENGASDENGKLOK]\n' +
+    'Tanggal: ' + today + ' | Shift: ' + sifCek + '\n\n' +
+    alertLines.join('\n') +
+    '\n\nMohon segera dilengkapi melalui aplikasi SIM-LABORATORIUM.';
+
+  // 1. Kirim Email Koordinator
+  try {
+    if (EMAIL_NOTIF_KOORDINATOR && EMAIL_NOTIF_KOORDINATOR.indexOf('@') > 0) {
+      MailApp.sendEmail(EMAIL_NOTIF_KOORDINATOR, 'Pengingat Kepatuhan Shift Lab - ' + sifCek + ' (' + today + ')', pesan);
+    }
+  } catch (e) {}
+
+  // 2. Kirim Telegram Grup Lab (jika token diisi)
+  try {
+    if (TELEGRAM_BOT_TOKEN && TELEGRAM_BOT_TOKEN.indexOf('ISI_TOKEN') < 0 && TELEGRAM_CHAT_ID) {
+      UrlFetchApp.fetch('https://api.telegram.org/bot' + TELEGRAM_BOT_TOKEN + '/sendMessage', {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: pesan })
+      });
+    }
+  } catch (e) {}
+
+  return pesan;
+}
+
+function pasangTriggerLabOtomatis() {
+  var triggers = ScriptApp.getProjectTriggers();
+  triggers.forEach(function (t) {
+    if (t.getHandlerFunction() === 'cekKepatuhanDanKirimPengingatLab') {
+      ScriptApp.deleteTrigger(t);
+    }
+  });
+  // 14:15 WIB (SIF 1), 21:15 WIB (SIF 2), 07:15 WIB (SIF 3)
+  [14, 21, 7].forEach(function (hr) {
+    ScriptApp.newTrigger('cekKepatuhanDanKirimPengingatLab')
+      .timeBased()
+      .everyDays(1)
+      .atHour(hr)
+      .nearMinute(15)
+      .create();
+  });
+  return { success: true, message: '3 Trigger Pengingat Shift Lab (07:15, 14:15, 21:15 WIB) berhasil dipasang.' };
+}
+
+function generateDummyDataLab() {
+  initDatabaseLaboratorium();
+  var ss = getMainSS_();
+  var trxSheet = ss.getSheetByName(SHEET_NAMES.TRX);
+  var nkSheet = ss.getSheetByName(SHEET_NAMES.KRITIS);
+  var sensusSheet = ss.getSheetByName(SHEET_NAMES.SENSUS);
+  var pmiSheet = ss.getSheetByName(SHEET_NAMES.PMI);
+  var sdmSheet = ss.getSheetByName(SHEET_NAMES.SDM_KENDALA);
+
+  var now = new Date();
+  var todayStr = formatDateWIB_(now, 'yyyy-MM-dd');
+  var analises = ['LUTHFIYAH', 'MILLENIA', 'IZMY', 'DINDA'];
+  var instalasis = ['IGD', 'RAWAT INAP', 'RAWAT JALAN', 'ICU / PICU / NICU', 'PONEK / VK'];
+  var ruangans = {
+    'IGD': ['IGD Umum', 'IGD PONEK'],
+    'RAWAT INAP': ['Ruang Melati', 'Ruang Mawar', 'Ruang Dahlia'],
+    'RAWAT JALAN': ['Poli Penyakit Dalam', 'Poli Anak', 'Poli Obsgyn', 'Poli Bedah'],
+    'ICU / PICU / NICU': ['ICU Dewasa', 'NICU'],
+    'PONEK / VK': ['VK Bersalin']
+  };
+  var asuransis = ['BPJS', 'BPJS', 'BPJS', 'UMUM', 'UHC / Karawang Sehat', 'Jasa Raharja'];
+  var kecamatans = ['Rengasdengklok', 'Kutawaluya', 'Jayakerta', 'Batujaya', 'Pedes', 'Tirtajaya'];
+  var dokters = ['dr. Ahmad Fauzi, Sp.PD', 'dr. Siti Rahma, Sp.A', 'dr. Budi Santoso, Sp.OG', 'dr. Hendra Wijaya', 'dr. Rina Kartika, Sp.B'];
+  var diagnosas = ['Obs Febris H3', 'DM Tipe 2', 'Suspek DBD', 'CKD Stage 4', 'Anemia Gravis', 'ISK', 'Hipertensi Urgensi', 'Pneumonia', 'TB Paru'];
+  var samplePakets = [
+    { kat: 'Hematologi', tests: ['Hematologi Rutin (Paket)', 'Golongan Darah A,B,O,Rh'], tarif: 95000, ruj: false },
+    { kat: 'Kimia Klinik', tests: ['Glukosa darah Sewaktu', 'Ureum', 'Creatinin', 'SGOT (AST)', 'SGPT (ALT)'], tarif: 205000, ruj: false },
+    { kat: 'Kimia Klinik', tests: ['ELEKTROLIT (Na, K, Cl)', 'Analisa Gas Darah (AGD)'], tarif: 485000, ruj: false },
+    { kat: 'Imunoserologi', tests: ['Dengue Ns1 Antigen', 'Hematologi Lengkap (Paket)'], tarif: 260000, ruj: false },
+    { kat: 'Imunoserologi', tests: ['Triple eliminasi (HIV, HBsAg, Sifilis)'], tarif: 180000, ruj: false },
+    { kat: 'Urinalisis', tests: ['URINE LENGKAP', 'Tes Kehamilan (Rapid)'], tarif: 80000, ruj: false },
+    { kat: 'Feses', tests: ['Feses Lengkap'], tarif: 50000, ruj: false },
+    { kat: 'Mikrobiologi', tests: ['TCM TB (GenXpert)'], tarif: 250000, ruj: false },
+    { kat: 'Napza', tests: ['Narkoba 6 Parameter'], tarif: 250000, ruj: false },
+    { kat: 'Bank Darah / Produk Darah', tests: ['Packed Red Cells (PRC)', 'Pemeriksaan Coombs Test'], tarif: 480000, ruj: false },
+    { kat: 'Kimia Klinik', tests: ['Troponin I-(H)', 'Hematologi Lengkap (Paket)'], tarif: 420000, ruj: true },
+    { kat: 'Patologi Anatomi & Rujukan Khusus', tests: ['Biopsi Jaringan Kecil (1 s.d. 10 cm) - WAS'], tarif: 650000, ruj: true }
+  ];
+
+  var trxRows = [];
+  for (var i = 1; i <= 80; i++) {
+    var daysBack = i <= 6 ? 0 : Math.floor((i - 6) * 0.72);
+    var dObj = new Date(now.getTime() - daysBack * 86400000);
+    var tgl = formatDateWIB_(dObj, 'yyyy-MM-dd');
+    var pb = getPeriodeBulan_(tgl);
+    var tw = getPeriodeTriwulan_(tgl);
+    var thn = parseInt(pb.split('-')[0], 10);
+    var sif = i % 3 === 0 ? 'SIF 3 Malam' : (i % 2 === 0 ? 'SIF 2 Sore' : 'SIF 1 Pagi');
+    var inst = instalasis[i % instalasis.length];
+    var ruang = ruangans[inst][i % ruangans[inst].length];
+    var pkt = samplePakets[i % samplePakets.length];
+    var isCito = (inst === 'IGD' || inst === 'ICU / PICU / NICU' || i % 5 === 0);
+    var isPendingToday = (i <= 3); // 3 pasien Menunggu Validasi hari ini
+    var isMidnight = (sif === 'SIF 3 Malam' && i % 6 === 0);
+    var jamD = isMidnight ? '23:46' : (sif === 'SIF 1 Pagi' ? '08:15' : (sif === 'SIF 2 Sore' ? '15:20' : '22:10'));
+    var jamS = isMidnight ? '23:50' : jamD;
+    var jamV = isPendingToday ? '' : (isMidnight ? '00:08' : (isCito ? (sif === 'SIF 1 Pagi' ? '08:40' : '15:44') : (sif === 'SIF 1 Pagi' ? '09:05' : '16:10')));
+    var targetTat = isCito ? 30 : 60;
+    var tat = jamV ? hitungDurasiMenitLintasMalam_(jamD, jamV) : '';
+    var statusTat = !jamV ? 'Menunggu Validasi' : (tat <= targetTat ? 'Sesuai Standar' : 'Melebihi Standar');
+    var statusSampel = (i === 18) ? 'Reject - Hemolisis' : ((i === 42) ? 'Reject - Volume Kurang' : 'Layak');
+    var adaKritis = (i === 7 || i === 15 || i === 29 || i === 48 || i === 61) ? 'Ya' : 'Tidak';
+    var analis = analises[i % analises.length];
+
+    trxRows.push([
+      'LAB-' + thn + '-' + ('00000' + i).slice(-5),
+      tgl + ' ' + jamD + ':00',
+      'NUHA-' + thn + '-' + ('0000' + i).slice(-4),
+      tgl, pb, tw, thn, sif, analis, analis, jamV ? analis : '',
+      'dr. Nurlisha Ardhilla, Sp.PK',
+      '00' + (142000 + i),
+      'Pasien Simulasi ' + i,
+      '321506' + ('0000000000' + (100000 + i)).slice(-10),
+      i % 2 === 0 ? 'P' : 'L',
+      (1960 + (i % 55)) + '-05-14',
+      thn - (1960 + (i % 55)),
+      (thn - (1960 + (i % 55))) >= 60 ? 'Lansia (>=60 th)' : 'Dewasa (18-59 th)',
+      kecamatans[i % kecamatans.length],
+      inst, ruang, dokters[i % dokters.length],
+      asuransis[i % asuransis.length],
+      diagnosas[i % diagnosas.length],
+      isCito ? 'CITO' : 'Reguler',
+      pkt.kat, pkt.tests.join(', '), pkt.tests.length,
+      pkt.ruj ? 'Rujukan Lab Luar' : 'Internal RSUD',
+      pkt.ruj ? 'Lab Mitra Rujukan' : 'Internal RSUD',
+      pkt.tarif, jamD, jamS, jamV, tat, targetTat, statusTat, statusSampel, adaKritis, 'Tepat Pasien & Hasil'
+    ]);
+  }
+  trxSheet.getRange(trxSheet.getLastRow() + 1, 1, trxRows.length, trxRows[0].length).setValues(trxRows);
+
+  // 5 Kasus Nilai Kritis TBAK
+  var nkDummy = [
+    ['NK-2026-0001', 'LAB-2026-00007', todayStr, getPeriodeBulan_(todayStr), getPeriodeTriwulan_(todayStr), parseInt(todayStr.slice(0, 4), 10), 'SIF 1 Pagi', '00142007', 'Pasien Simulasi 7', 'IGD - IGD Umum', 'Hemoglobin (<7 atau >20 g/dL)', 'Hb 5.4 g/dL', '08:40', '08:52', 12, 'Patuh', 'Ya', 'LUTHFIYAH', 'dr. Hendra Wijaya', '08:54', 'Instruksi transfusi PRC 2 kolf'],
+    ['NK-2026-0002', 'LAB-2026-00015', formatDateWIB_(new Date(now.getTime() - 4 * 86400000), 'yyyy-MM-dd'), getPeriodeBulan_(todayStr), getPeriodeTriwulan_(todayStr), parseInt(todayStr.slice(0, 4), 10), 'SIF 2 Sore', '00142015', 'Pasien Simulasi 15', 'ICU / PICU / NICU - ICU Dewasa', 'Kalium (<2.5 atau >6.0 mEq/L)', 'Kalium 6.7 mEq/L', '15:44', '15:59', 15, 'Patuh', 'Ya', 'MILLENIA', 'Ns. Dewi (ICU)', '16:02', 'Koreksi Ca Glukonas + Insulin D40'],
+    ['NK-2026-0003', 'LAB-2026-00029', formatDateWIB_(new Date(now.getTime() - 9 * 86400000), 'yyyy-MM-dd'), getPeriodeBulan_(todayStr), getPeriodeTriwulan_(todayStr), parseInt(todayStr.slice(0, 4), 10), 'SIF 3 Malam', '00142029', 'Pasien Simulasi 29', 'IGD - IGD Umum', 'Glukosa Darah (<50 atau >400 mg/dL)', 'GDS 42 mg/dL', '23:55', '00:09', 14, 'Patuh', 'Ya', 'IZMY', 'dr. Jaga IGD', '00:11', 'Bolus D40% 2 flacon IV'],
+    ['NK-2026-0004', 'LAB-2026-00048', formatDateWIB_(new Date(now.getTime() - 18 * 86400000), 'yyyy-MM-dd'), getPeriodeBulan_(formatDateWIB_(new Date(now.getTime() - 18 * 86400000), 'yyyy-MM-dd')), getPeriodeTriwulan_(todayStr), parseInt(todayStr.slice(0, 4), 10), 'SIF 1 Pagi', '00142048', 'Pasien Simulasi 48', 'RAWAT INAP - Ruang Melati', 'Trombosit (<50.000 atau >1.000.000 /uL)', 'Trombosit 28.000 /uL', '09:10', '09:26', 16, 'Patuh', 'Ya', 'DINDA', 'dr. Ahmad Fauzi, Sp.PD', '09:28', 'Observasi tanda perdarahan ketat'],
+    ['NK-2026-0005', 'LAB-2026-00061', formatDateWIB_(new Date(now.getTime() - 33 * 86400000), 'yyyy-MM-dd'), getPeriodeBulan_(formatDateWIB_(new Date(now.getTime() - 33 * 86400000), 'yyyy-MM-dd')), getPeriodeTriwulan_(formatDateWIB_(new Date(now.getTime() - 33 * 86400000), 'yyyy-MM-dd')), parseInt(todayStr.slice(0, 4), 10), 'SIF 2 Sore', '00142061', 'Pasien Simulasi 61', 'IGD - IGD Umum', 'Creatinin (>5.0 mg/dL)', 'Creatinin 7.8 mg/dL', '16:00', '16:18', 18, 'Patuh', 'Ya', 'LUTHFIYAH', 'dr. Hendra Wijaya', '16:20', 'Konsul Sp.PD rencana HD cito']
+  ];
+  nkSheet.getRange(nkSheet.getLastRow() + 1, 1, nkDummy.length, nkDummy[0].length).setValues(nkDummy);
+
+  // Sensus Shift & PMI/QC 14 Hari Terakhir
+  var sensusDummy = [];
+  var pmiDummy = [];
+  for (var d = 0; d < 14; d++) {
+    var dd = formatDateWIB_(new Date(now.getTime() - d * 86400000), 'yyyy-MM-dd');
+    var pbD = getPeriodeBulan_(dd);
+    var twD = getPeriodeTriwulan_(dd);
+    var thnD = parseInt(pbD.split('-')[0], 10);
+    ['SIF 1 Pagi', 'SIF 2 Sore', 'SIF 3 Malam'].forEach(function (sf, idx) {
+      if (d === 0 && idx > 0) return;
+      sensusDummy.push([
+        'SNS-' + dd.replace(/-/g, '') + '-' + (idx + 1), dd, pbD, twD, thnD, sf, analises[idx % analises.length],
+        6 + idx, 2, 18 + idx * 3, idx === 0 ? 1 : 0, 0, idx === 1 ? 1 : 0, 'Ada Pemeriksaan', 'Alat & reagen aman, suhu kulkas terkontrol', dd + ' 14:20:00'
+      ]);
+    });
+    pmiDummy.push([
+      'PMI-' + dd.replace(/-/g, ''), dd, pbD, twD, thnD, 'SIF 1 Pagi',
+      'Masuk Rentang', 'Masuk Rentang', 'Masuk Rentang', 'Masuk Rentang', 'Sesuai',
+      22.5, 4.2, 'Sesuai (2-8 C)', 'Tidak Ada', '', 20, 20, 10, 10, 8, 8, 15, 15, 12, 12, 'LUTHFIYAH'
+    ]);
+  }
+  sensusSheet.getRange(sensusSheet.getLastRow() + 1, 1, sensusDummy.length, sensusDummy[0].length).setValues(sensusDummy);
+  pmiSheet.getRange(pmiSheet.getLastRow() + 1, 1, pmiDummy.length, pmiDummy[0].length).setValues(pmiDummy);
+
+  // SDM & Kendala
+  var curPB = getPeriodeBulan_(todayStr);
+  var curYr = parseInt(curPB.split('-')[0], 10);
+  sdmSheet.getRange(sdmSheet.getLastRow() + 1, 1, 4, 14).setValues([
+    ['REC-SDM-01', nowWIB_(), 'SDM_BULANAN', curPB, curYr, 'ka_inst_lab', 'Dokter Sp.PK (DPJP Lab)', 'Dokter Spesialis Patologi Klinik', 1, 1, 'dr. Nurlisha Ardhilla, Sp.PK aktif penuh', 'Pertahankan supervisi validasi hasil kritis', 'Selesai', ''],
+    ['REC-SDM-02', nowWIB_(), 'SDM_BULANAN', curPB, curYr, 'ka_inst_lab', 'Analis Kesehatan (ATLM)', 'D-III / D-IV Teknologi Lab Medik', 6, 8, 'Pola 3 shift (Pagi, Sore, Malam) berjalan 24 jam', 'Usulkan penambahan 2 ATLM untuk beban IGD & Ranap', 'Proses', ''],
+    ['REC-KND-01', nowWIB_(), 'KENDALA_REAGEN_ALAT', curPB, curYr, 'koord_lab', 'Buffer Stok Reagen Elektrolit & AGD', 'Reagen Habis Pakai', 15, 30, 'Lonjakan permintaan IGD & ICU meningkatkan konsumsi cartridge AGD', 'Koordinasi Farmasi & PPK untuk buffer stock 2 bulan', 'Proses', ''],
+    ['REC-KND-02', nowWIB_(), 'KENDALA_REAGEN_ALAT', curPB, curYr, 'koord_lab', 'Kalibrasi Berkala Chemistry Analyzer', 'Alat Laboratorium', 1, 1, 'Jadwal kalibrasi preventif semesteran alat kimia klinik', 'Dijadwalkan teknisi vendor minggu ke-3 bulan berjalan', 'Terjadwal', '']
+  ]);
+
+  // 25 Baris Contoh pada Spreadsheet Terpisah NUHA (File 1 Master & File 3 Rikjang)
+  var nuhaSS = getNuhaSpreadsheet();
+  var nuhaMasterSheet = nuhaSS.getSheetByName(NUHA_SHEETS.MASTER);
+  var nuhaRikjangSheet = nuhaSS.getSheetByName(NUHA_SHEETS.RIKJANG);
+  var nuhaLogSheet = nuhaSS.getSheetByName(NUHA_SHEETS.LOG);
+
+  var nmRows = [];
+  var nrRows = [];
+  var totalRikjangDummy = 0;
+
+  for (var n = 1; n <= 25; n++) {
+    var dN = formatDateWIB_(new Date(now.getTime() - (n % 20) * 86400000), 'yyyy-MM-dd');
+    var pbN = getPeriodeBulan_(dN);
+    var insN = instalasis[n % 3];
+    var asrN = n % 4 === 0 ? 'UMUM' : 'BPJS';
+    var pktN = samplePakets[n % samplePakets.length];
+    totalRikjangDummy += pktN.tarif;
+
+    nmRows.push([
+      'KUNJ-2026-' + (5000 + n), dN, '09:10', 'Pasien NUHA ' + n, '1985-04-12', 'Karawang',
+      n % 2 === 0 ? 'P' : 'L', kecamatans[n % kecamatans.length], '002010' + ('00' + n).slice(-2),
+      dokters[n % dokters.length], dokters[n % dokters.length], insN, asrN, ruangans[insN][0],
+      'Laboratorium Patologi Klinik', diagnosas[n % diagnosas.length], pktN.tests.join(', '),
+      n % 4 === 0 ? 'CITO' : 'Reguler', 'Selesai', analises[n % analises.length], dN + ' 09:10',
+      analises[n % analises.length], dN + ' 09:15', 'dr. Nurlisha Ardhilla, Sp.PK', dN + ' 09:42',
+      'IMP-F1-DUMMY', 'KUNJ-2026-' + (5000 + n) + '|002010' + ('00' + n).slice(-2) + '|' + dN + '|09:10',
+      pbN, 27, pktN.tests.length
+    ]);
+
+    var rawNuhaV2 = pktN.tests.map(function (t) { return t + ' | Parameter Utama# ' + t + ' | Subhasil#'; }).join(' ');
+    nrRows.push([
+      'KUNJ-2026-' + (5000 + n), 'LAB-NUHA-' + (9000 + n), dN, '09:10', '002010' + ('00' + n).slice(-2),
+      'Pasien NUHA ' + n, '1985-04-12', '41 Th', n % 2 === 0 ? 'P' : 'L', dokters[n % dokters.length],
+      'dr. Nurlisha Ardhilla, Sp.PK', dokters[n % dokters.length], insN, asrN, ruangans[insN][0],
+      'Laboratorium Patologi Klinik', diagnosas[n % diagnosas.length], rawNuhaV2,
+      n % 4 === 0 ? 'CITO' : 'Reguler', 'Selesai', analises[n % analises.length], dN + ' 09:10',
+      analises[n % analises.length], dN + ' 09:15', analises[n % analises.length], dN + ' 09:38',
+      'Rp' + pktN.tarif.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'), '0 hari 0 jam 28 menit 15 detik',
+      'IMP-F3-DUMMY', 'KUNJ-2026-' + (5000 + n) + '|LAB-NUHA-' + (9000 + n) + '|002010' + ('00' + n).slice(-2),
+      pbN, pktN.tests.join(', '), pktN.tests.length, pktN.tarif, 28.25
+    ]);
+  }
+  nuhaMasterSheet.getRange(nuhaMasterSheet.getLastRow() + 1, 1, nmRows.length, 30).setValues(nmRows);
+  nuhaRikjangSheet.getRange(nuhaRikjangSheet.getLastRow() + 1, 1, nrRows.length, 35).setValues(nrRows);
+  nuhaLogSheet.getRange(nuhaLogSheet.getLastRow() + 1, 1, 2, 11).setValues([
+    ['IMP-F1-DUMMY', nowWIB_(), 'FILE1_MASTER', 'DATA_MASTER_NUHA_SIMULASI.xlsx', curPB, 'Super Admin SIM-Lab', 25, 25, 0, 0, 'SELESAI'],
+    ['IMP-F3-DUMMY', nowWIB_(), 'FILE3_RIKJANG', 'LAPORAN_RIKJANG_NUHA_SIMULASI.xlsx', curPB, 'Super Admin SIM-Lab', 25, 25, 0, totalRikjangDummy, 'SELESAI']
+  ]);
+
+  return {
+    success: true,
+    message: 'Data dummy lengkap berhasil dibuat (80 Transaksi Lab, 5 Nilai Kritis, 14 hari Sensus & PMI/QC, 25 NUHA Master & 25 NUHA Rikjang).'
+  };
+}
+
+// ============================================================================
+// BAGIAN 11: RSUD SUITE APIs (TV MONITOR ZERO-PII, RBAC MATRIX, USER & MASTER)
+// ============================================================================
+
+function getPublicTvLabSummary() {
+  var tgl = nowWIB_('yyyy-MM-dd');
+  var ss = getMainSS_();
+  var allTrx = sheetToObjects_(ss.getSheetByName(SHEET_NAMES.TRX));
+  var todayTrx = allTrx.filter(function (r) { return normalizeDateYMD_(r.Tanggal_Daftar) === tgl; });
+
+  var totalHariIni = todayTrx.length;
+  var sedangProses = 0;
+  var selesaiValidasi = 0;
+  var totalCito = 0;
+  var antreanPublik = [];
+
+  todayTrx.forEach(function (r) {
+    var isPending = (String(r.Status_TAT) === 'Menunggu Validasi' || !String(r.Jam_Validasi_Hasil || '').trim());
+    if (isPending) sedangProses++;
+    else selesaiValidasi++;
+    if (String(r.Jenis_Request).toUpperCase() === 'CITO') totalCito++;
+
+    // ZERO-PII: Tidak pernah mengirim Nama_Pasien, No_RM, atau NIK ke layar publik TV
+    antreanPublik.push({
+      kodeAntrean: String(r.ID_Transaksi || ''),
+      instalasi: String(r.Instalasi_Asal || '-'),
+      request: String(r.Jenis_Request || 'Reguler'),
+      kategori: String(r.Kategori_Utama || 'Hematologi'),
+      jmlItem: Number(r.Jumlah_Parameter_Test) || 1,
+      jamDaftar: String(r.Jam_Daftar || '-'),
+      status: isPending ? 'DALAM PROSES ANALISIS' : 'HASIL SIAP / TERVALIDASI',
+      isPending: isPending
+    });
+  });
+
+  // Urutkan yang masih proses & CITO di bagian atas
+  antreanPublik.sort(function (a, b) {
+    if (a.isPending !== b.isPending) return a.isPending ? -1 : 1;
+    if ((a.request === 'CITO') !== (b.request === 'CITO')) return a.request === 'CITO' ? -1 : 1;
+    return String(b.jamDaftar).localeCompare(String(a.jamDaftar));
+  });
+
+  return {
+    tanggal: tgl,
+    updatedAt: nowWIB_('HH:mm:ss'),
+    kpi: {
+      totalHariIni: totalHariIni,
+      sedangProses: sedangProses,
+      selesaiValidasi: selesaiValidasi,
+      totalCito: totalCito
+    },
+    antrean: antreanPublik.slice(0, 25)
+  };
+}
+
+function changeOwnPassword(username, oldPin, newPin) {
+  var uname = String(username || '').trim().toLowerCase();
+  var oldStr = String(oldPin || '').trim();
+  var newStr = String(newPin || '').trim();
+  if (!uname || !oldStr || newStr.length < 4) {
+    throw new Error('Username, PIN lama, dan PIN baru (min. 4 karakter) wajib diisi.');
+  }
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.USERS);
+    var rows = sheetToObjects_(sheet);
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Username).trim().toLowerCase() === uname) {
+        if (String(rows[i].PIN).trim() !== oldStr) {
+          throw new Error('PIN/Password lama tidak cocok.');
+        }
+        sheet.getRange(rows[i]._rowIndex, 2).setValue(newStr);
+        return { success: true, message: 'Password/PIN akun ' + rows[i].Username + ' berhasil diperbarui.' };
+      }
+    }
+    throw new Error('Akun pengguna tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function adminResetPassword(adminUsername, targetUsername, newPin) {
+  verifyRole(adminUsername, DELETE_ROLES);
+  var newStr = String(newPin || '').trim();
+  if (newStr.length < 4) throw new Error('PIN/Password baru minimal 4 karakter.');
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.USERS);
+    var rows = sheetToObjects_(sheet);
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Username).trim().toLowerCase() === String(targetUsername || '').trim().toLowerCase()) {
+        sheet.getRange(rows[i]._rowIndex, 2).setValue(newStr);
+        return { success: true, message: 'Password akun ' + rows[i].Username + ' berhasil direset.' };
+      }
+    }
+    throw new Error('Akun target tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getRolePermissionsMatrix(username) {
+  verifyRole(username, ALL_ROLES);
+  var ss = getMainSS_();
+  var pSheet = ss.getSheetByName(SHEET_NAMES.ROLE_PERMS);
+  if (!pSheet || pSheet.getLastRow() < 2) {
+    var defs = getDefaultRolePermissionRows_();
+    return {
+      roles: ALL_ROLES,
+      matrix: defs.map(function (r) {
+        var obj = { Feature_Key: r[0], Label_Fitur: r[1] };
+        ALL_ROLES.forEach(function (rl, idx) { obj[rl] = Boolean(r[idx + 2]); });
+        return obj;
+      })
+    };
+  }
+  var rows = sheetToObjects_(pSheet).map(function (r) {
+    var obj = { Feature_Key: String(r.Feature_Key), Label_Fitur: String(r.Label_Fitur) };
+    ALL_ROLES.forEach(function (rl) {
+      obj[rl] = (rl === 'SUPER_ADMIN') ? true : (r[rl] === true || String(r[rl]).toUpperCase() === 'TRUE');
+    });
+    return obj;
+  });
+  return { roles: ALL_ROLES, matrix: rows };
+}
+
+function saveRolePermissionsMatrix(username, matrixRows) {
+  verifyRole(username, DELETE_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var ss = getMainSS_();
+    var pRes = ensureSheetWithHeader_(ss, SHEET_NAMES.ROLE_PERMS, [
+      'Feature_Key', 'Label_Fitur', 'SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_LAB',
+      'PJ_SHIFT_LAB', 'ANALIS_LAB', 'MOD_MPP', 'MANAJEMEN'
+    ], '#059669');
+    var sheet = pRes.sheet;
+    var values = (matrixRows || []).map(function (row) {
+      return [
+        String(row.Feature_Key || ''),
+        String(row.Label_Fitur || ''),
+        true, // SUPER_ADMIN selalu terkunci penuh
+        Boolean(row.KEPALA_INSTALASI),
+        Boolean(row.KOORDINATOR_LAB),
+        Boolean(row.PJ_SHIFT_LAB),
+        Boolean(row.ANALIS_LAB),
+        Boolean(row.MOD_MPP),
+        Boolean(row.MANAJEMEN)
+      ];
+    });
+    if (sheet.getLastRow() > 1) {
+      sheet.getRange(2, 1, sheet.getLastRow() - 1, 9).clearContent();
+    }
+    if (values.length > 0) {
+      sheet.getRange(2, 1, values.length, 9).setValues(values);
+    }
+    return { success: true, message: 'Matrix Hak Akses 7 Role berhasil disimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getUsersList(username) {
+  verifyRole(username, ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_LAB']);
+  var rows = sheetToObjects_(getMainSS_().getSheetByName(SHEET_NAMES.USERS));
+  return {
+    rows: rows.map(function (u) {
+      return {
+        username: String(u.Username || ''),
+        nama: String(u.Nama_Lengkap || ''),
+        jabatan: String(u.Jabatan || ''),
+        role: String(u.Role || 'ANALIS_LAB'),
+        aktif: String(u.Status_Aktif).toUpperCase() === 'TRUE'
+      };
+    })
+  };
+}
+
+function saveOrUpdateUser(adminUsername, userObj) {
+  verifyRole(adminUsername, DELETE_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.USERS);
+    var rows = sheetToObjects_(sheet);
+    var uname = String(userObj.username || '').trim().toLowerCase();
+    if (!uname) throw new Error('Username wajib diisi.');
+    var role = String(userObj.role || 'ANALIS_LAB').toUpperCase();
+    if (ALL_ROLES.indexOf(role) < 0) throw new Error('Role tidak valid.');
+
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Username).trim().toLowerCase() === uname) {
+        var rIdx = rows[i]._rowIndex;
+        if (userObj.pin && String(userObj.pin).trim().length >= 4) {
+          sheet.getRange(rIdx, 2).setValue(String(userObj.pin).trim());
+        }
+        sheet.getRange(rIdx, 3).setValue(String(userObj.nama || rows[i].Nama_Lengkap));
+        sheet.getRange(rIdx, 4).setValue(String(userObj.jabatan || rows[i].Jabatan));
+        sheet.getRange(rIdx, 5).setValue(role);
+        sheet.getRange(rIdx, 6).setValue(userObj.aktif === false ? 'FALSE' : 'TRUE');
+        return { success: true, message: 'Akun ' + uname + ' berhasil diperbarui.' };
+      }
+    }
+
+    var pinNew = String(userObj.pin || '123456').trim();
+    sheet.appendRow([uname, pinNew, String(userObj.nama || uname), String(userObj.jabatan || 'Petugas Lab'), role, userObj.aktif === false ? 'FALSE' : 'TRUE']);
+    return { success: true, message: 'Akun baru ' + uname + ' berhasil ditambahkan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteUser(adminUsername, targetUsername) {
+  verifyRole(adminUsername, DELETE_ROLES);
+  if (String(targetUsername).toLowerCase() === 'superadmin') {
+    throw new Error('Akun superadmin bawaan tidak dapat dihapus.');
+  }
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.USERS);
+    var rows = sheetToObjects_(sheet);
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Username).trim().toLowerCase() === String(targetUsername).trim().toLowerCase()) {
+        sheet.deleteRow(rows[i]._rowIndex);
+        return { success: true, message: 'Akun ' + targetUsername + ' berhasil dihapus.' };
+      }
+    }
+    throw new Error('Akun tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function saveMasterPemeriksaan(username, payload) {
+  verifyRole(username, NUHA_IMPORT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.MASTER_TEST);
+    var rows = sheetToObjects_(sheet);
+    var kode = String(payload.kode || '').trim().toUpperCase();
+    var nama = String(payload.nama || '').trim();
+    if (!kode || !nama) throw new Error('Kode dan Nama Pemeriksaan wajib diisi.');
+
+    var rowVals = [
+      kode, nama, String(payload.kategori || 'Hematologi'),
+      Number(payload.tatReguler) || 60, Number(payload.tatCito) || 30,
+      payload.isRujukan ? 'Ya' : 'Tidak',
+      payload.isRujukan ? String(payload.labRujukan || 'Lab Mitra Rujukan') : 'Internal RSUD',
+      Number(payload.tarif) || 0,
+      payload.aktif === false ? 'FALSE' : 'TRUE'
+    ];
+
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Kode_Test).trim().toUpperCase() === kode) {
+        sheet.getRange(rows[i]._rowIndex, 1, 1, 9).setValues([rowVals]);
+        return { success: true, message: 'Master pemeriksaan ' + kode + ' diperbarui.' };
+      }
+    }
+    sheet.appendRow(rowVals);
+    return { success: true, message: 'Master pemeriksaan baru ' + kode + ' ditambahkan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteMasterPemeriksaan(username, kode) {
+  verifyRole(username, DELETE_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.MASTER_TEST);
+    var rows = sheetToObjects_(sheet);
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Kode_Test).trim().toUpperCase() === String(kode).trim().toUpperCase()) {
+        sheet.deleteRow(rows[i]._rowIndex);
+        return { success: true, message: 'Pemeriksaan ' + kode + ' dihapus dari master.' };
+      }
+    }
+    throw new Error('Kode pemeriksaan tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function saveMasterReferensi(username, payload) {
+  verifyRole(username, NUHA_IMPORT_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.MASTER_REF);
+    var rows = sheetToObjects_(sheet);
+    var kat = String(payload.kategori || '').trim().toUpperCase();
+    var kode = String(payload.kode || '').trim();
+    var nilai = String(payload.nilai || '').trim();
+    var subInfo = String(payload.subInfo || '').trim();
+    if (!kat || !kode || !nilai) throw new Error('Kategori, Kode, dan Nilai referensi wajib diisi.');
+
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Kategori).trim().toUpperCase() === kat && String(rows[i].Kode).trim() === kode) {
+        sheet.getRange(rows[i]._rowIndex, 1, 1, 4).setValues([[kat, kode, nilai, subInfo]]);
+        return { success: true, message: 'Referensi ' + kode + ' berhasil diperbarui.' };
+      }
+    }
+    sheet.appendRow([kat, kode, nilai, subInfo]);
+    return { success: true, message: 'Referensi baru ' + nilai + ' berhasil ditambahkan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteMasterReferensi(username, kategori, kode) {
+  verifyRole(username, DELETE_ROLES);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheet = getMainSS_().getSheetByName(SHEET_NAMES.MASTER_REF);
+    var rows = sheetToObjects_(sheet);
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i].Kategori).trim().toUpperCase() === String(kategori).trim().toUpperCase() &&
+          String(rows[i].Kode).trim() === String(kode).trim()) {
+        sheet.deleteRow(rows[i]._rowIndex);
+        return { success: true, message: 'Referensi ' + kode + ' berhasil dihapus.' };
+      }
+    }
+    throw new Error('Referensi tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+

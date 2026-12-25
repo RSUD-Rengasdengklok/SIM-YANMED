@@ -18,6 +18,7 @@ import {
   Droplets,
   FileBarChart2,
   FileCheck2,
+  FlaskConical,
   HeartPulse,
   KeyRound,
   LayoutGrid,
@@ -61,6 +62,7 @@ import { canAccessIpiModule } from './shared/ipi';
 import { canAccessRajalModule } from './shared/rajal';
 import { canAccessRadiologiModule } from './shared/radiologi';
 import { canAccessIbsModule } from './shared/ibs';
+import { canAccessLabModule } from './shared/lab';
 import { canAccessRmModule } from './shared/rmCasemix';
 import { detectActiveShift, formatDmy, formatPct } from './shared/dateUtils';
 import { apiFetch, buildFilterQuery, getAuthToken, setAuthToken } from './lib/api';
@@ -90,6 +92,7 @@ import { PmkpView } from './components/PmkpView';
 import { RajalView } from './components/RajalView';
 import { RadiologiView } from './components/RadiologiView';
 import { IbsView } from './components/IbsView';
+import { LabView } from './components/LabView';
 import { TvSlideTab, UnifiedTvDisplay } from './components/UnifiedTvDisplay';
 import rsudLogo from './assets/images/logo-rsud-rengasdengklok.png';
 
@@ -103,6 +106,7 @@ type NavTab =
   | 'bdrs'
   | 'radiologi'
   | 'ibs'
+  | 'laboratorium'
   | 'rm'
   | 'pmkp'
   | 'integrasi'
@@ -161,6 +165,7 @@ export default function App() {
   const [ipiRefreshTick, setIpiRefreshTick] = useState(0);
   const [rajalRefreshTick, setRajalRefreshTick] = useState(0);
   const [ibsRefreshTick, setIbsRefreshTick] = useState(0);
+  const [labRefreshTick, setLabRefreshTick] = useState(0);
   const [rmRefreshTick, setRmRefreshTick] = useState(0);
   const [pmkpRefreshTick, setPmkpRefreshTick] = useState(0);
   const [tvState, setTvState] = useState<{ open: boolean; defaultTab: TvSlideTab }>({
@@ -449,6 +454,8 @@ export default function App() {
             setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'ibs:updated') {
             setIbsRefreshTick((n) => n + 1);
+          } else if (msg.event === 'lab:updated') {
+            setLabRefreshTick((n) => n + 1);
             setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'rm:updated') {
             setRmRefreshTick((n) => n + 1);
@@ -675,6 +682,7 @@ export default function App() {
   const canBdrs = user.unitCode === 'ALL' || user.unitCode === 'BDR';
   const canRadiologi = canAccessRadiologiModule(user);
   const canIbs = canAccessIbsModule(user);
+  const canLab = canAccessLabModule(user);
   const canRm = canAccessRmModule(user);
 
   const navItems: Array<{ key: NavTab; label: string; shortLabel: string; icon: typeof LayoutGrid; show: boolean }> = [
@@ -687,6 +695,7 @@ export default function App() {
     { key: 'bdrs', label: 'BDRS', shortLabel: 'BDRS', icon: Droplets, show: canBdrs },
     { key: 'radiologi', label: 'Radiologi', shortLabel: 'Radiologi', icon: ScanLine, show: canRadiologi },
     { key: 'ibs', label: 'Kamar Operasi (IBS)', shortLabel: 'IBS / OK', icon: Scissors, show: canIbs },
+    { key: 'laboratorium', label: 'Laboratorium', shortLabel: 'Lab', icon: FlaskConical, show: canLab },
     { key: 'rm', label: 'Rekam Medis', shortLabel: 'Rekam Medis', icon: FileCheck2, show: canRm },
     { key: 'pmkp', label: 'Mutu PMKP', shortLabel: 'Mutu PMKP', icon: ClipboardCheck, show: can('dashboard') },
     { key: 'integrasi', label: 'Integrasi Rujukan', shortLabel: 'Integrasi', icon: ArrowLeftRight, show: can('integrasi_rujukan') },
@@ -1081,6 +1090,7 @@ export default function App() {
                   canAccessBdrs={canBdrs}
                   canAccessRadiologi={canRadiologi}
                   canAccessIbs={canIbs}
+                  canAccessLab={canLab}
                   canAccessRm={canRm}
                   canAccessIntegrasi={can('integrasi_rujukan')}
                   canAccessLaporan={can('generate_laporan')}
@@ -1110,6 +1120,7 @@ export default function App() {
                     canQuickInput={can('input_data')}
                     canAccessRadiologi={canRadiologi}
                     canAccessIbs={canIbs}
+                    canAccessLab={canLab}
                     onSelectUnit={(code) => {
                       if (can('akses_lintas_unit')) setUnitScope(code);
                     }}
@@ -1493,6 +1504,15 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'laboratorium' && canLab && (
+              <LabView
+                user={user}
+                refreshTick={labRefreshTick}
+                onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'lab' })}
+                onToast={pushToast}
+              />
+            )}
+
             {activeTab === 'rm' && canAccessRmModule(user) && (
               <RmView
                 user={user}
@@ -1544,6 +1564,7 @@ export default function App() {
               canQuickInput={can('input_data')}
               canAccessRadiologi={canRadiologi}
               canAccessIbs={canIbs}
+              canAccessLab={canLab}
               onSelectUnit={(code) => {
                 if (can('akses_lintas_unit')) setUnitScope(code);
               }}

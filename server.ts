@@ -107,6 +107,33 @@ import {
   type IbsTindakanMaster,
 } from './src/shared/ibs.ts';
 import {
+  canAccessLabModule,
+  canDeleteLabOperation,
+  canManageLabMaster,
+  canWriteLabOperations,
+  computeLabPmkpSyncMetrics,
+  computeLabPublicTvPayload,
+  enrichLabTransaction,
+  extractLabTargets,
+  getLabQuarter,
+  getLabWibToday,
+  hitungDurasiMenitLintasMalam,
+  type LabCriticalTbakLog,
+  type LabNuhaArchiveBundle,
+  type LabPmiQcLog,
+  type LabRefItem,
+  type LabReportLog,
+  type LabSdmKendalaLog,
+  type LabShiftSensus,
+  type LabSignatories,
+  type LabStateBundle,
+  type LabTestMaster,
+  type LabTransaction,
+  type NuhaImportBatch,
+  type NuhaMasterRow,
+  type NuhaRikjangRow,
+} from './src/shared/lab.ts';
+import {
   buildPublicTvSummary,
   calculateLosDays,
   canDeleteRanapEpisode,
@@ -143,6 +170,8 @@ import {
   createInitialPmkpSeed,
   createInitialRajalSeed,
   createInitialIbsSeed,
+  createInitialLabSeed,
+  createInitialLabNuhaSeed,
   createInitialRanapSeed,
   createInitialRmSeed,
   createInitialSeedState,
@@ -6031,6 +6060,23 @@ function computePmkpAutoMetricsForMonth(month: string): Map<string, PmkpAutoMetr
     }
   }
 
+  // 7. Auto-sync live Laboratorium (INM-08/IMPRS-02/IMU-LAB-01 TBAK <=30m, IMU-LAB-02 TAT, IMU-LAB-03 Zero NSI)
+  if (state.lab) {
+    const [yStr, mStr] = month.split('-');
+    const labSync = computeLabPmkpSyncMetrics(state.lab, Number(yStr), Number(mStr));
+    if (labSync.kritisDen > 0) {
+      add('INM-08', labSync.kritisNum, labSync.kritisDen, 'Modul Lab (Nilai Kritis ≤30 mnt TBAK)');
+      add('IMPRS-02', labSync.kritisNum, labSync.kritisDen, 'Modul Lab (Nilai Kritis ≤30 mnt TBAK)');
+      add('IMU-LAB-01', labSync.kritisNum, labSync.kritisDen, 'Modul Lab (Nilai Kritis ≤30 mnt TBAK)');
+    }
+    if (labSync.tatDen > 0) {
+      add('IMU-LAB-02', labSync.tatNum, labSync.tatDen, 'Modul Lab (Ketepatan TAT SPM)');
+    }
+    if (labSync.zeroNsiDen > 0) {
+      add('IMU-LAB-03', labSync.zeroNsiNum, labSync.zeroNsiDen, 'Modul Lab (Zero Insiden NSI)');
+    }
+  }
+
   const out = new Map<string, PmkpAutoMetric>();
   for (const def of PMKP_INDICATORS) {
     const bucket = acc.get(def.id);
@@ -7810,6 +7856,471 @@ app.post('/api/ibs/reports/log', requireAuth, requireIbsAccess, (req: AuthedRequ
   ibs.updatedAt = new Date().toISOString();
   saveState(state);
   res.json({ reportLogs: ibs.reportLogs });
+});
+
+// ===================== LABORATORIUM (SIM-LABORATORIUM) =====================
+function ensureLabState(): LabStateBundle {
+  if (!state.lab) {
+    state.lab = createInitialLabSeed();
+  }
+  return state.lab;
+}
+
+function ensureLabNuhaState(): LabNuhaArchiveBundle {
+  if (!state.labNuha) {
+    state.labNuha = createInitialLabNuhaSeed();
+  }
+  return state.labNuha;
+}
+
+function requireLabAccess(req: AuthedRequest, res: express.Response, next: express.NextFunction): void {
+  if (!canAccessLabModule(req.user)) {
+    res.status(403).json({
+      error: 'Akses modul Laboratorium ditolak. Hanya Admin, Manajemen, Ka. Instalasi, dan unit LAB (MOD dikecualikan).',
+    });
+    return;
+  }
+  next();
+}
+
+// Endpoint publik Zero-PII untuk tab Antrean Lab di Layar TV
+app.get('/api/public/lab-tv', (_req, res) => {
+  const lab = ensureLabState();
+  res.json(computeLabPublicTvPayload(lab, getLabWibToday()));
+});
+
+app.get('/api/lab/bootstrap', requireAuth, requireLabAccess, (_req, res) => {
+  const lab = ensureLabState();
+  const nuha = ensureLabNuhaState();
+  res.json({ ...lab, nuha, storageMode: 'server' });
+});
+
+app.post('/api/lab/transactions', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteLabOperations(user)) {
+    res.status(403).json({ error: 'Anda hanya memiliki akses lihat pada modul Laboratorium.' });
+    return;
+  }
+  const lab = ensureLabState();
+  const targets = extractLabTargets(lab.referensi);
+  const incoming = req.body as LabTransaction;
+  const now = new Date();
+  const enriched = enrichLabTransaction(
+    {
+      ...incoming,
+      idTransaksi: incoming.idTransaksi?.trim() || `LAB-${now.getFullYear()}-${String(Date.now()).slice(-6)}`,
+      timestampInput: now.toISOString(),
+      analisInput: incoming.analisInput || user.namaLengkap,
+    },
+    lab.masterTests,
+    targets
+  );
+  lab.transactions.unshift(enriched);
+  lab.updatedAt = now.toISOString();
+  saveState(state);
+  pushAudit(user, 'INSERT', 'lab_transactions', enriched.idTransaksi, 'LAB', `Input pemeriksaan Lab ${enriched.idTransaksi} (${enriched.jenisRequest})`, null, { status: enriched.statusSampel });
+  broadcastEvent('lab:updated', { action: 'tx_created', id: enriched.idTransaksi }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'lab_synced' }, 'ALL');
+  res.json({ transaction: enriched });
+});
+
+app.put('/api/lab/transactions/:id', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteLabOperations(user)) {
+    res.status(403).json({ error: 'Anda hanya memiliki akses lihat pada modul Laboratorium.' });
+    return;
+  }
+  const lab = ensureLabState();
+  const id = req.params.id;
+  const idx = lab.transactions.findIndex((t) => t.idTransaksi === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Transaksi Lab tidak ditemukan.' });
+    return;
+  }
+  const targets = extractLabTargets(lab.referensi);
+  const updated = enrichLabTransaction(
+    { ...lab.transactions[idx], ...(req.body as Partial<LabTransaction>), idTransaksi: id },
+    lab.masterTests,
+    targets
+  );
+  lab.transactions[idx] = updated;
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'lab_transactions', id, 'LAB', `Update transaksi Lab ${id} → ${updated.statusSampel}`, null, { status: updated.statusSampel });
+  broadcastEvent('lab:updated', { action: 'tx_updated', id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'lab_synced' }, 'ALL');
+  res.json({ transaction: updated });
+});
+
+app.delete('/api/lab/transactions/:id', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteLabOperation(user)) {
+    res.status(403).json({ error: 'Hanya Admin, Ka. Instalasi, atau Ka. Unit LAB yang dapat menghapus transaksi.' });
+    return;
+  }
+  const lab = ensureLabState();
+  const id = req.params.id;
+  lab.transactions = lab.transactions.filter((t) => t.idTransaksi !== id);
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  pushAudit(user, 'DELETE', 'lab_transactions', id, 'LAB', `Hapus transaksi Lab ${id}`, null, null);
+  broadcastEvent('lab:updated', { action: 'tx_deleted', id }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'lab_synced' }, 'ALL');
+  res.json({ ok: true });
+});
+
+app.post('/api/lab/kritis', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteLabOperations(user)) {
+    res.status(403).json({ error: 'Akses tambah log nilai kritis ditolak.' });
+    return;
+  }
+  const lab = ensureLabState();
+  const targets = extractLabTargets(lab.referensi);
+  const incoming = req.body as LabCriticalTbakLog;
+  const tgl = incoming.tanggal || getLabWibToday();
+  const [yStr, mStr] = tgl.split('-');
+  const tahun = Number(yStr) || new Date().getFullYear();
+  const bulan = Math.min(12, Math.max(1, Number(mStr) || 1));
+  const durasi =
+    hitungDurasiMenitLintasMalam(incoming.jamHasilValidasi, incoming.jamLaporUnitDpjp) ??
+    Number(incoming.durasiLaporMenit || 0);
+  const entry: LabCriticalTbakLog = {
+    ...incoming,
+    idKritis: incoming.idKritis || `TBAK-${Date.now()}`,
+    tanggal: tgl,
+    tahun,
+    periodeBulan: bulan,
+    periodeTriwulan: getLabQuarter(bulan),
+    durasiLaporMenit: durasi,
+    statusKepatuhan30Mnt:
+      durasi <= targets.nilaiKritisMenit && Boolean(incoming.metodeTbakLengkap) ? 'Patuh' : 'Tidak Patuh',
+    petugasPelapor: incoming.petugasPelapor || user.namaLengkap,
+  };
+  lab.kritisLogs.unshift(entry);
+  lab.transactions = lab.transactions.map((t) =>
+    t.idTransaksi === entry.idTransaksi ? { ...t, adaNilaiKritis: true } : t
+  );
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  pushAudit(user, 'INSERT', 'lab_kritis_tbak', entry.idKritis, 'LAB', `Log nilai kritis TBAK ${entry.parameterKritis} (${entry.durasiLaporMenit} mnt)`, null, { status: entry.statusKepatuhan30Mnt });
+  broadcastEvent('lab:updated', { action: 'kritis_created', id: entry.idKritis }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'lab_synced' }, 'ALL');
+  res.json({ log: entry, kritisLogs: lab.kritisLogs });
+});
+
+app.delete('/api/lab/kritis/:id', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteLabOperation(user)) {
+    res.status(403).json({ error: 'Akses hapus log kritis ditolak.' });
+    return;
+  }
+  const lab = ensureLabState();
+  lab.kritisLogs = lab.kritisLogs.filter((k) => k.idKritis !== req.params.id);
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('lab:updated', { action: 'kritis_deleted' }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'lab_synced' }, 'ALL');
+  res.json({ kritisLogs: lab.kritisLogs });
+});
+
+app.post('/api/lab/shifts', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteLabOperations(user)) {
+    res.status(403).json({ error: 'Akses tutup shift Lab ditolak.' });
+    return;
+  }
+  const lab = ensureLabState();
+  const incoming = req.body as LabShiftSensus;
+  const tgl = incoming.tanggal || getLabWibToday();
+  const [yStr, mStr] = tgl.split('-');
+  const tahun = Number(yStr) || new Date().getFullYear();
+  const bulan = Math.min(12, Math.max(1, Number(mStr) || 1));
+  const entry: LabShiftSensus = {
+    ...incoming,
+    idSensus: incoming.idSensus || `SNS-LAB-${tgl}-${incoming.sif.replace(/\s+/g, '')}`,
+    tanggal: tgl,
+    tahun,
+    periodeBulan: bulan,
+    periodeTriwulan: getLabQuarter(bulan),
+    petugasPj: incoming.petugasPj || user.namaLengkap,
+    timestampKonfirmasi: new Date().toISOString(),
+  };
+  const idx = lab.shiftSensus.findIndex((s) => s.tanggal === entry.tanggal && s.sif === entry.sif);
+  if (idx >= 0) lab.shiftSensus[idx] = entry;
+  else lab.shiftSensus.unshift(entry);
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('lab:updated', { action: 'shift_saved' }, 'ALL');
+  res.json({ shift: entry, shiftSensus: lab.shiftSensus });
+});
+
+app.post('/api/lab/pmi-qc', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteLabOperations(user)) {
+    res.status(403).json({ error: 'Akses input PMI/QC ditolak.' });
+    return;
+  }
+  const lab = ensureLabState();
+  const targets = extractLabTargets(lab.referensi);
+  const incoming = req.body as LabPmiQcLog;
+  const tgl = incoming.tanggal || getLabWibToday();
+  const [yStr, mStr] = tgl.split('-');
+  const tahun = Number(yStr) || new Date().getFullYear();
+  const bulan = Math.min(12, Math.max(1, Number(mStr) || 1));
+  const suhuKulkas = Number(incoming.suhuKulkasReagenC) || 0;
+  const suhuOk = suhuKulkas >= targets.suhuKulkasMin && suhuKulkas <= targets.suhuKulkasMax;
+  const allQcOk =
+    incoming.qcHematologi === 'In-Control (OK)' &&
+    incoming.qcKimiaKlinik === 'In-Control (OK)' &&
+    incoming.qcUrinalisa === 'In-Control (OK)' &&
+    incoming.qcImunoserologi === 'In-Control (OK)';
+  const entry: LabPmiQcLog = {
+    ...incoming,
+    idLog: incoming.idLog || `PMI-${Date.now()}`,
+    tanggal: tgl,
+    tahun,
+    periodeBulan: bulan,
+    periodeTriwulan: getLabQuarter(bulan),
+    suhuKulkasReagenC: suhuKulkas,
+    statusSuhuReagen: suhuOk ? 'Sesuai Standar (2-8°C)' : 'Di Luar Standar',
+    statusPmiHarian: allQcOk && suhuOk ? 'Patuh' : 'Perlu Evaluasi',
+    petugasInput: incoming.petugasInput || user.namaLengkap,
+  };
+  lab.pmiQcLogs.unshift(entry);
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('lab:updated', { action: 'pmi_saved' }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'lab_synced' }, 'ALL');
+  res.json({ log: entry, pmiQcLogs: lab.pmiQcLogs });
+});
+
+app.post('/api/lab/sdm-kendala', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteLabOperations(user)) {
+    res.status(403).json({ error: 'Akses tambah log SDM/Kendala ditolak.' });
+    return;
+  }
+  const lab = ensureLabState();
+  const incoming = req.body as LabSdmKendalaLog;
+  const entry: LabSdmKendalaLog = {
+    ...incoming,
+    idRecord: incoming.idRecord || `SDM-KDL-${Date.now()}`,
+    pembuat: incoming.pembuat || user.namaLengkap,
+    timestamp: new Date().toISOString(),
+  };
+  const idx = lab.sdmKendala.findIndex((r) => r.idRecord === entry.idRecord);
+  if (idx >= 0) lab.sdmKendala[idx] = entry;
+  else lab.sdmKendala.unshift(entry);
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('lab:updated', { action: 'sdm_saved' }, 'ALL');
+  res.json({ sdmKendala: lab.sdmKendala });
+});
+
+app.delete('/api/lab/sdm-kendala/:id', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteLabOperations(user)) {
+    res.status(403).json({ error: 'Akses hapus log SDM/Kendala ditolak.' });
+    return;
+  }
+  const lab = ensureLabState();
+  lab.sdmKendala = lab.sdmKendala.filter((r) => r.idRecord !== req.params.id);
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('lab:updated', { action: 'sdm_deleted' }, 'ALL');
+  res.json({ sdmKendala: lab.sdmKendala });
+});
+
+app.post('/api/lab/master/tests', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageLabMaster(user)) {
+    res.status(403).json({ error: 'Hanya Admin, Ka. Instalasi, atau Ka. Unit LAB yang dapat mengubah master pemeriksaan.' });
+    return;
+  }
+  const lab = ensureLabState();
+  const item = req.body as LabTestMaster;
+  if (!item.kodeTest?.trim() || !item.namaPemeriksaan?.trim()) {
+    res.status(400).json({ error: 'Kode dan nama pemeriksaan wajib diisi.' });
+    return;
+  }
+  const idx = lab.masterTests.findIndex((t) => t.kodeTest === item.kodeTest);
+  if (idx >= 0) lab.masterTests[idx] = item;
+  else lab.masterTests.unshift(item);
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('lab:updated', { action: 'master_tests_saved' }, 'ALL');
+  res.json({ masterTests: lab.masterTests });
+});
+
+app.delete('/api/lab/master/tests/:kode', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageLabMaster(user)) {
+    res.status(403).json({ error: 'Akses hapus master pemeriksaan ditolak.' });
+    return;
+  }
+  const lab = ensureLabState();
+  lab.masterTests = lab.masterTests.filter((t) => t.kodeTest !== req.params.kode);
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('lab:updated', { action: 'master_tests_deleted' }, 'ALL');
+  res.json({ masterTests: lab.masterTests });
+});
+
+app.post('/api/lab/master/referensi', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageLabMaster(user)) {
+    res.status(403).json({ error: 'Hanya Admin, Ka. Instalasi, atau Ka. Unit LAB yang dapat mengubah master referensi.' });
+    return;
+  }
+  const lab = ensureLabState();
+  const incoming = req.body as LabRefItem;
+  if (!incoming.nilai?.trim()) {
+    res.status(400).json({ error: 'Nilai referensi wajib diisi.' });
+    return;
+  }
+  const entry: LabRefItem = {
+    ...incoming,
+    id: incoming.id || `ref-lab-${Date.now()}`,
+    kode: incoming.kode || `REF-${String(Date.now()).slice(-4)}`,
+  };
+  const idx = lab.referensi.findIndex((r) => r.id === entry.id);
+  if (idx >= 0) lab.referensi[idx] = entry;
+  else lab.referensi.push(entry);
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('lab:updated', { action: 'master_ref_saved' }, 'ALL');
+  res.json({ referensi: lab.referensi });
+});
+
+app.delete('/api/lab/master/referensi/:id', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManageLabMaster(user)) {
+    res.status(403).json({ error: 'Akses hapus referensi ditolak.' });
+    return;
+  }
+  const lab = ensureLabState();
+  lab.referensi = lab.referensi.filter((r) => r.id !== req.params.id);
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('lab:updated', { action: 'master_ref_deleted' }, 'ALL');
+  res.json({ referensi: lab.referensi });
+});
+
+app.put('/api/lab/signatories', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const lab = ensureLabState();
+  lab.signatories = { ...lab.signatories, ...(req.body as Partial<LabSignatories>) };
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  res.json({ signatories: lab.signatories });
+});
+
+app.post('/api/lab/reports/log', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const lab = ensureLabState();
+  const entry: LabReportLog = {
+    id: `RPT-LAB-${Date.now()}`,
+    timestamp: new Date().toISOString(),
+    jenis: (req.body?.jenis as LabReportLog['jenis']) || 'PDF_A4',
+    periodeLabel: String(req.body?.periodeLabel || '-'),
+    pembuat: user.namaLengkap,
+    catatan: String(req.body?.catatan || ''),
+  };
+  lab.reportLogs.unshift(entry);
+  lab.reportLogs = lab.reportLogs.slice(0, 60);
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  res.json({ reportLogs: lab.reportLogs });
+});
+
+// Separate NUHA Import Archive Endpoints
+app.post('/api/lab/nuha/import', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteLabOperations(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin mengimpor arsip NUHA.' });
+    return;
+  }
+  const nuha = ensureLabNuhaState();
+  const tipeImport = (req.body?.tipeImport as NuhaImportBatch['tipeImport']) || 'FILE1_MASTER';
+  const fileName = String(req.body?.fileName || 'upload.xlsx');
+  const periodeLabel = String(req.body?.periodeLabel || getLabWibToday().slice(0, 7));
+  const modeDuplikat = String(req.body?.modeDuplikat || 'SKIP');
+  const batchId =
+    String(req.body?.batchId || '') ||
+    `${tipeImport === 'FILE1_MASTER' ? 'IMP-F1' : 'IMP-F3'}-${Date.now()}`;
+
+  let inserted = 0;
+  let skipped = 0;
+  if (tipeImport === 'FILE1_MASTER') {
+    const rows = (req.body?.rows as NuhaMasterRow[]) || [];
+    const existingKeys = new Set(nuha.masterRows.map((r) => r.rowKey));
+    const fresh: NuhaMasterRow[] = [];
+    for (const r of rows) {
+      if (modeDuplikat === 'SKIP' && existingKeys.has(r.rowKey)) {
+        skipped += 1;
+        continue;
+      }
+      existingKeys.add(r.rowKey);
+      fresh.push({ ...r, batchId });
+      inserted += 1;
+    }
+    nuha.masterRows = [...fresh, ...nuha.masterRows];
+  } else {
+    const rows = (req.body?.rows as NuhaRikjangRow[]) || [];
+    const existingKeys = new Set(nuha.rikjangRows.map((r) => r.rowKey));
+    const fresh: NuhaRikjangRow[] = [];
+    for (const r of rows) {
+      if (modeDuplikat === 'SKIP' && existingKeys.has(r.rowKey)) {
+        skipped += 1;
+        continue;
+      }
+      existingKeys.add(r.rowKey);
+      fresh.push({ ...r, batchId });
+      inserted += 1;
+    }
+    nuha.rikjangRows = [...fresh, ...nuha.rikjangRows];
+  }
+  const batch: NuhaImportBatch = {
+    batchId,
+    timestamp: new Date().toISOString(),
+    tipeImport,
+    fileName,
+    periodeLabel,
+    uploader: user.namaLengkap,
+    totalRows: inserted + skipped,
+    insertedRows: inserted,
+    skippedRows: skipped,
+    status: 'SELESAI',
+  };
+  nuha.batches.unshift(batch);
+  nuha.updatedAt = new Date().toISOString();
+  saveState(state);
+  pushAudit(user, 'INSERT', 'lab_nuha_import', batchId, 'LAB', `Import NUHA ${tipeImport}: ${inserted} masuk, ${skipped} dilewati`, null, { fileName });
+  broadcastEvent('lab:updated', { action: 'nuha_imported', batchId }, 'ALL');
+  res.json({ batch, nuha });
+});
+
+app.post('/api/lab/nuha/batches/:batchId/rollback', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteLabOperations(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin rollback batch NUHA.' });
+    return;
+  }
+  const nuha = ensureLabNuhaState();
+  const batchId = req.params.batchId;
+  const target = nuha.batches.find((b) => b.batchId === batchId);
+  if (!target) {
+    res.status(404).json({ error: 'Batch import NUHA tidak ditemukan.' });
+    return;
+  }
+  nuha.masterRows = nuha.masterRows.filter((r) => r.batchId !== batchId);
+  nuha.rikjangRows = nuha.rikjangRows.filter((r) => r.batchId !== batchId);
+  nuha.batches = nuha.batches.map((b) => (b.batchId === batchId ? { ...b, status: 'ROLLED_BACK' } : b));
+  nuha.updatedAt = new Date().toISOString();
+  saveState(state);
+  pushAudit(user, 'DELETE', 'lab_nuha_rollback', batchId, 'LAB', `Rollback batch NUHA ${batchId}`, null, null);
+  broadcastEvent('lab:updated', { action: 'nuha_rolled_back', batchId }, 'ALL');
+  res.json({ ok: true, nuha });
 });
 
 // ===================== AUDIT LOGS =====================

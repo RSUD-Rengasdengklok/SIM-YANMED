@@ -18,8 +18,9 @@ interface OverviewRightRailProps {
   canQuickInput: boolean;
   canAccessRadiologi: boolean;
   canAccessIbs: boolean;
+  canAccessLab: boolean;
   onSelectUnit: (code: UnitCode) => void;
-  onOpenModule: (tab: 'rajal' | 'igd' | 'ranap' | 'ipi' | 'bdrs' | 'radiologi' | 'ibs' | 'rm' | 'operasional') => void;
+  onOpenModule: (tab: 'rajal' | 'igd' | 'ranap' | 'ipi' | 'bdrs' | 'radiologi' | 'ibs' | 'laboratorium' | 'rm' | 'operasional') => void;
   onQuickInput: () => void;
   onOpenVerify: (rec: ServiceRecord) => void;
   onEditProfile: () => void;
@@ -50,6 +51,7 @@ export function OverviewRightRail({
   canQuickInput,
   canAccessRadiologi,
   canAccessIbs,
+  canAccessLab,
   onSelectUnit,
   onOpenModule,
   onQuickInput,
@@ -115,6 +117,10 @@ export function OverviewRightRail({
     }
     if (unitCode === 'IBS' && canAccessIbs) {
       onOpenModule('ibs');
+      return;
+    }
+    if (unitCode === 'LAB' && canAccessLab) {
+      onOpenModule('laboratorium');
       return;
     }
     if (unitCode === 'RM') {

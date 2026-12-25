@@ -44,11 +44,12 @@ import { fetchPublicIgdTvSupabase, handleIgdSupabaseRequest } from './igdSupabas
 import { fetchPublicIpiTvSupabase, handleIpiSupabaseRequest } from './ipiSupabase';
 import { fetchPublicRajalTvSupabase, handleRajalSupabaseRequest } from './rajalSupabase';
 import { fetchPublicIbsTvSupabase, handleIbsSupabaseRequest } from './ibsSupabase';
+import { fetchPublicLabTvSupabase, handleLabSupabaseRequest } from './labSupabase';
 import { handlePmkpSupabaseRequest } from './pmkpSupabase';
 import { handleRmSupabaseRequest } from './rmSupabase';
 import { normalizeRanapZone } from '../shared/ranap';
 
-export { fetchPublicRajalTvSupabase, fetchPublicIbsTvSupabase };
+export { fetchPublicRajalTvSupabase, fetchPublicIbsTvSupabase, fetchPublicLabTvSupabase };
 
 let cachedProfile: UserProfile | null = null;
 let cachedPermissions: RolePermissionsMap = structuredClone(DEFAULT_ROLE_PERMISSIONS);
@@ -496,6 +497,10 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
 
   if (rawPath === '/api/public/ibs-tv' && method === 'GET') {
     return (await fetchPublicIbsTvSupabase()) as unknown as T;
+  }
+
+  if (rawPath === '/api/public/lab-tv' && method === 'GET') {
+    return (await fetchPublicLabTvSupabase()) as unknown as T;
   }
 
   if (rawPath === '/api/auth/login' && method === 'POST') {
@@ -1388,6 +1393,11 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const ibsHandled = await handleIbsSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
   if (ibsHandled !== null) {
     return ibsHandled;
+  }
+
+  const labHandled = await handleLabSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
+  if (labHandled !== null) {
+    return labHandled;
   }
 
   const pmkpHandled = await handlePmkpSupabaseRequest<T>(

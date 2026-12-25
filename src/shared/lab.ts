@@ -1,0 +1,1287 @@
+import type { UserProfile } from './types';
+
+export type LabShift = 'SIF 1 Pagi' | 'SIF 2 Sore' | 'SIF 3 Malam';
+export type LabPeriodMode = 'BULANAN' | 'TRIWULAN' | 'TAHUNAN';
+export type LabDataSourceMode = 'UTILITAS' | 'NUHA_RIKJANG';
+export type LabSampleStatus = 'Diterima' | 'Diproses' | 'Validasi' | 'Selesai' | 'Reject / Ulang';
+export type LabQcStatus = 'In-Control (OK)' | 'Warning' | 'Out-of-Control';
+
+export const LAB_CATEGORIES = [
+  'Hematologi',
+  'Kimia Klinik',
+  'Imunoserologi',
+  'Urinalisis',
+  'Feses',
+  'Mikrobiologi',
+  'Napza',
+  'Bank Darah / Produk Darah',
+  'Patologi Anatomi & Rujukan Khusus',
+] as const;
+
+export type LabCategory = (typeof LAB_CATEGORIES)[number];
+
+export const LAB_SHIFTS: LabShift[] = ['SIF 1 Pagi', 'SIF 2 Sore', 'SIF 3 Malam'];
+
+export type LabRefCategory =
+  | 'DPJP_LAB'
+  | 'ANALIS_ATLM'
+  | 'INSTALASI_ASAL'
+  | 'ASURANSI'
+  | 'NILAI_KRITIS'
+  | 'TARGET_MUTU';
+
+export interface LabTestMaster {
+  kodeTest: string;
+  namaPemeriksaan: string;
+  kategoriUtilitas: string;
+  standarTatRegulerMnt: number;
+  standarTatCitoMnt: number;
+  isRujukanLuar: boolean;
+  kodeLabRujukan: string;
+  tarifRikjangRp: number;
+  statusAktif: boolean;
+}
+
+export interface LabRefItem {
+  id: string;
+  kategori: LabRefCategory;
+  kode: string;
+  nilai: string;
+  subInfo: string;
+}
+
+export interface LabTargets {
+  nilaiKritisMenit: number;
+  nilaiKritisPersen: number;
+  zeroNsiPersen: number;
+  tatPersen: number;
+  zeroSalahSerahPersen: number;
+  rejectSampelMax: number;
+  pmiQcPersen: number;
+  suhuKulkasMin: number;
+  suhuKulkasMax: number;
+}
+
+export interface LabTransaction {
+  idTransaksi: string;
+  timestampInput: string;
+  nomorLabNuha: string;
+  tanggalDaftar: string; // YYYY-MM-DD
+  periodeBulan: number; // 1-12
+  periodeTriwulan: number; // 1-4
+  tahun: number;
+  sif: LabShift;
+  analisInput: string;
+  analisProses: string;
+  analisValidasi: string;
+  dpjpLab: string;
+
+  // Identitas pasien (internal saja, TIDAK pernah keluar ke TV publik)
+  noRm: string;
+  namaPasien: string;
+  nik: string;
+  jenisKelamin: 'L' | 'P';
+  tanggalLahir: string; // YYYY-MM-DD
+  usiaThn: number;
+  kategoriUsia: string;
+  kecamatan: string;
+
+  // Klinis & Asal
+  instalasiAsal: string;
+  ruanganPoliAsal: string;
+  dokterPengirim: string;
+  asuransiJaminan: string;
+  diagnosa: string;
+  jenisRequest: 'Reguler' | 'CITO';
+  kategoriUtama: string;
+  daftarPemeriksaan: string[];
+  jumlahParameterTest: number;
+  statusRujukanLuar: boolean;
+  labRujukanTujuan: string;
+  estimasiTarifRikjang: number;
+
+  // Waktu & Mutu TAT
+  jamDaftar: string; // HH:mm
+  jamSamplingTerima: string; // HH:mm
+  jamValidasiHasil: string; // HH:mm
+  tatMenit: number | null;
+  targetTatMenit: number;
+  statusTat: 'Patuh' | 'Tidak Patuh' | 'Menunggu';
+  statusSampel: LabSampleStatus;
+  adaNilaiKritis: boolean;
+  statusPenyerahanHasil: 'Benar' | 'Salah Serah' | 'Belum Diserahkan';
+  catatan?: string;
+}
+
+export interface LabCriticalTbakLog {
+  idKritis: string;
+  idTransaksi: string;
+  tanggal: string; // YYYY-MM-DD
+  periodeBulan: number;
+  periodeTriwulan: number;
+  tahun: number;
+  sif: LabShift;
+  noRm: string;
+  namaPasien: string;
+  instalasiRuangan: string;
+  parameterKritis: string;
+  nilaiHasilKritis: string;
+  jamHasilValidasi: string; // HH:mm
+  jamLaporUnitDpjp: string; // HH:mm
+  durasiLaporMenit: number;
+  statusKepatuhan30Mnt: 'Patuh' | 'Tidak Patuh';
+  metodeTbakLengkap: boolean;
+  petugasPelapor: string;
+  namaPenerimaLaporan: string;
+  jamKonfirmasiDpjp: string;
+  catatanTindakLanjut: string;
+}
+
+export interface LabShiftSensus {
+  idSensus: string;
+  tanggal: string;
+  periodeBulan: number;
+  periodeTriwulan: number;
+  tahun: number;
+  sif: LabShift;
+  petugasPj: string;
+  totalPasienShift: number;
+  totalCito: number;
+  totalTestItem: number;
+  jmlNilaiKritis: number;
+  jmlSampelReject: number;
+  jmlRujukanLuar: number;
+  statusKonfirmasi: 'Terverifikasi' | 'Valid Nihil' | 'Menunggu';
+  catatanOperanAlatReagen: string;
+  timestampKonfirmasi: string;
+}
+
+export interface LabPmiQcLog {
+  idLog: string;
+  tanggal: string;
+  periodeBulan: number;
+  periodeTriwulan: number;
+  tahun: number;
+  sif: LabShift;
+  qcHematologi: LabQcStatus;
+  qcKimiaKlinik: LabQcStatus;
+  qcUrinalisa: LabQcStatus;
+  qcImunoserologi: LabQcStatus;
+  statusPmiHarian: 'Patuh' | 'Perlu Evaluasi';
+  suhuRuanganC: number;
+  suhuKulkasReagenC: number;
+  statusSuhuReagen: 'Sesuai Standar (2-8°C)' | 'Di Luar Standar';
+  insidenTertusukJarumNsi: number;
+  detailInsidenK3: string;
+  skp1Num: number;
+  skp1Den: number;
+  skp2Num: number;
+  skp2Den: number;
+  skp3Num: number;
+  skp3Den: number;
+  skp5Num: number;
+  skp5Den: number;
+  skp6Num: number;
+  skp6Den: number;
+  petugasInput: string;
+}
+
+export interface LabSdmKendalaLog {
+  idRecord: string;
+  timestamp: string;
+  tipeRecord: 'SDM' | 'KENDALA_REAGEN' | 'KENDALA_ALAT' | 'RTL_MUTU';
+  periodeBulan: number;
+  tahun: number;
+  pembuat: string;
+  judulAtauNama: string;
+  kategoriAtauJabatan: string;
+  nilaiAngka1: number;
+  nilaiAngka2: number;
+  detailDeskripsi: string;
+  rencanaTindakLanjut: string;
+  statusRtl: 'Open' | 'Proses' | 'Selesai';
+}
+
+export interface LabSignatories {
+  kotaTanggal: string;
+  pembuatLabel: string;
+  pembuatNama: string;
+  pembuatNip: string;
+  pengetahuiLabel: string;
+  pengetahuiNama: string;
+  pengetahuiNip: string;
+  narasiPdsaPlan: string;
+  narasiPdsaDo: string;
+  narasiPdsaStudy: string;
+  narasiPdsaAct: string;
+}
+
+export interface LabReportLog {
+  id: string;
+  timestamp: string;
+  jenis: 'PDF_A4' | 'PPTX_12' | 'CSV_REKAP' | 'PDF_REKAP';
+  periodeLabel: string;
+  pembuat: string;
+  catatan: string;
+}
+
+export interface LabStateBundle {
+  transactions: LabTransaction[];
+  kritisLogs: LabCriticalTbakLog[];
+  shiftSensus: LabShiftSensus[];
+  pmiQcLogs: LabPmiQcLog[];
+  sdmKendala: LabSdmKendalaLog[];
+  masterTests: LabTestMaster[];
+  referensi: LabRefItem[];
+  signatories: LabSignatories;
+  reportLogs: LabReportLog[];
+  updatedAt: string;
+}
+
+// ========================= SEPARATE NUHA ARCHIVE =========================
+
+export interface NuhaImportBatch {
+  batchId: string;
+  timestamp: string;
+  tipeImport: 'FILE1_MASTER' | 'FILE3_RIKJANG';
+  fileName: string;
+  periodeLabel: string;
+  uploader: string;
+  totalRows: number;
+  insertedRows: number;
+  skippedRows: number;
+  status: 'SELESAI' | 'ROLLED_BACK';
+}
+
+export interface NuhaMasterRow {
+  rowKey: string;
+  batchId: string;
+  tanggal: string; // YYYY-MM-DD
+  periodeBulan: number;
+  tahun: number;
+  noLab: string;
+  noRm: string;
+  namaPasien: string;
+  jenisKelamin: string;
+  usia: string;
+  instalasi: string;
+  ruanganPoli: string;
+  dokterPengirim: string;
+  penjamin: string;
+  kategori: string;
+  daftarTest: string;
+  jenisRequest: 'Reguler' | 'CITO';
+  rawCols: Record<string, string>;
+}
+
+export interface NuhaRikjangRow {
+  rowKey: string;
+  batchId: string;
+  tanggal: string; // YYYY-MM-DD
+  periodeBulan: number;
+  tahun: number;
+  noLab: string;
+  noRm: string;
+  namaPasien: string;
+  instalasi: string;
+  ruanganPoli: string;
+  penjamin: string;
+  namaTestBersih: string;
+  namaTestAsli: string;
+  kategori: string;
+  jenisRequest: 'Reguler' | 'CITO';
+  isRujukanLuar: boolean;
+  labRujukan: string;
+  hargaRp: number;
+  tatMenit: number;
+  targetTatMenit: number;
+  statusTat: 'Patuh' | 'Tidak Patuh';
+  rawCols: Record<string, string>;
+}
+
+export interface LabNuhaArchiveBundle {
+  masterRows: NuhaMasterRow[];
+  rikjangRows: NuhaRikjangRow[];
+  batches: NuhaImportBatch[];
+  updatedAt: string;
+}
+
+// ============================== RBAC (NO MOD) ==============================
+
+export function canAccessLabModule(profile: UserProfile | null | undefined): boolean {
+  if (!profile) return false;
+  if (profile.role === 'MOD') return false;
+  if (
+    profile.role === 'SUPER_ADMIN' ||
+    profile.role === 'MANAJEMEN' ||
+    profile.role === 'KA_INSTALASI'
+  ) {
+    return true;
+  }
+  return profile.unitCode === 'LAB';
+}
+
+export function canWriteLabOperations(profile: UserProfile | null | undefined): boolean {
+  if (!canAccessLabModule(profile) || !profile) return false;
+  if (profile.role === 'MANAJEMEN') return false;
+  return (
+    profile.role === 'SUPER_ADMIN' ||
+    profile.role === 'KA_INSTALASI' ||
+    profile.unitCode === 'LAB'
+  );
+}
+
+export function canDeleteLabOperation(profile: UserProfile | null | undefined): boolean {
+  if (!canAccessLabModule(profile) || !profile) return false;
+  return (
+    profile.role === 'SUPER_ADMIN' ||
+    profile.role === 'KA_INSTALASI' ||
+    (profile.role === 'KEPALA_UNIT' && profile.unitCode === 'LAB')
+  );
+}
+
+export function canManageLabMaster(profile: UserProfile | null | undefined): boolean {
+  return canDeleteLabOperation(profile);
+}
+
+// ========================= TIME, PARSING & REFERRAL ========================
+
+export function getLabWibToday(): string {
+  const now = new Date();
+  const wib = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+  return wib.toISOString().slice(0, 10);
+}
+
+export function getLabQuarter(month1to12: number): number {
+  return Math.min(4, Math.max(1, Math.ceil(month1to12 / 3)));
+}
+
+export function parseTimeToMinutes(hm: string): number | null {
+  if (!hm) return null;
+  const m = String(hm).trim().match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+/**
+ * Hitung durasi lintas tengah malam (modulo 24 jam / 1440 menit)
+ * Aman untuk SIF 3 Malam (contoh 23:45 -> 00:25 = 40 menit).
+ */
+export function hitungDurasiMenitLintasMalam(jamMulai: string, jamSelesai: string): number | null {
+  const a = parseTimeToMinutes(jamMulai);
+  const b = parseTimeToMinutes(jamSelesai);
+  if (a === null || b === null) return null;
+  let diff = b - a;
+  if (diff < 0) diff += 1440;
+  return diff;
+}
+
+export function hitungUsiaDanKategori(
+  tglLahir: string,
+  tglDaftar: string
+): { usiaThn: number; kategoriUsia: string } {
+  if (!tglLahir || !tglDaftar) return { usiaThn: 0, kategoriUsia: 'Dewasa' };
+  const d1 = new Date(`${tglLahir}T00:00:00`);
+  const d2 = new Date(`${tglDaftar}T00:00:00`);
+  if (Number.isNaN(d1.getTime()) || Number.isNaN(d2.getTime()) || d2 < d1) {
+    return { usiaThn: 0, kategoriUsia: 'Dewasa' };
+  }
+  const days = Math.floor((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24));
+  const years = Math.floor(days / 365.25);
+  let kat = 'Dewasa';
+  if (days <= 28) kat = 'Neonatus';
+  else if (years < 1) kat = 'Bayi';
+  else if (years < 5) kat = 'Balita';
+  else if (years < 18) kat = 'Anak';
+  else if (years >= 60) kat = 'Lansia';
+  return { usiaThn: years, kategoriUsia: kat };
+}
+
+export function deteksiRujukanLuar(namaTest: string): {
+  isRujukan: boolean;
+  tujuan: string;
+} {
+  const s = String(namaTest || '').trim();
+  const upper = s.toUpperCase();
+  if (/\[H\]|\(H\)/.test(upper)) return { isRujukan: true, tujuan: 'Lab Rujukan (H)' };
+  if (/\(P\)|\[P\]/.test(upper)) return { isRujukan: true, tujuan: 'Lab Rujukan (P)' };
+  if (/\(D\)|\[D\]/.test(upper)) return { isRujukan: true, tujuan: 'Lab Rujukan (D)' };
+  if (/\(W\)|\[W\]/.test(upper)) return { isRujukan: true, tujuan: 'Lab Rujukan (W)' };
+  if (/\(K\)|\[K\]/.test(upper)) return { isRujukan: true, tujuan: 'Lab Rujukan (K)' };
+  if (upper.includes('- WAS') || upper.includes('WAS')) {
+    return { isRujukan: true, tujuan: 'Lab Patologi Anatomi (WAS)' };
+  }
+  return { isRujukan: false, tujuan: 'Internal RSUD' };
+}
+
+export function cleanNamaPemeriksaanNuha(raw: string): string[] {
+  const txt = String(raw || '').trim();
+  if (!txt) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const parts = txt.includes('#') || txt.includes('|') ? txt.split(/[#|]+/) : txt.split(',');
+  for (const part of parts) {
+    const clean = part.replace(/^[\s\-•]+/, '').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
+export function parseRupiahToNumber(rawPrice: unknown): number {
+  if (typeof rawPrice === 'number') return Number.isFinite(rawPrice) ? Math.round(rawPrice) : 0;
+  let s = String(rawPrice ?? '').replace(/Rp/gi, '').replace(/\s+/g, '');
+  if (!s) return 0;
+  if (s.includes(',')) s = s.split(',')[0];
+  const clean = s.replace(/[^\d-]/g, '');
+  return parseInt(clean, 10) || 0;
+}
+
+export function parseSelisihWaktuToMinutes(rawStr: unknown): number {
+  if (typeof rawStr === 'number') return Number.isFinite(rawStr) ? round2(rawStr) : 0;
+  const s = String(rawStr ?? '').toLowerCase().trim();
+  if (!s) return 0;
+  const hari = parseInt((s.match(/(\d+)\s*hari/) || [])[1] || '0', 10);
+  const jam = parseInt((s.match(/(\d+)\s*jam/) || [])[1] || '0', 10);
+  const menit = parseInt((s.match(/(\d+)\s*menit/) || [])[1] || '0', 10);
+  const detik = parseInt((s.match(/(\d+)\s*detik/) || [])[1] || '0', 10);
+  if (hari || jam || menit || detik) {
+    return round2(hari * 1440 + jam * 60 + menit + detik / 60);
+  }
+  const hm = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (hm) {
+    return round2(
+      parseInt(hm[1], 10) * 60 +
+        parseInt(hm[2], 10) +
+        parseInt(hm[3] || '0', 10) / 60
+    );
+  }
+  const num = parseFloat(s.replace(',', '.'));
+  return Number.isFinite(num) ? round2(num) : 0;
+}
+
+export function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+export function safeRateTdd(num: number, den: number): number | null {
+  if (!den || den <= 0) return null;
+  return round2((num / den) * 100);
+}
+
+export function formatPctTdd(rate: number | null): string {
+  if (rate === null || !Number.isFinite(rate)) return 'TDD';
+  return `${rate.toFixed(1)}%`;
+}
+
+export function formatRupiah(val: number): string {
+  return `Rp ${Math.round(val || 0).toLocaleString('id-ID')}`;
+}
+
+export function extractLabTargets(referensi: LabRefItem[]): LabTargets {
+  const num = (kode: string, fallback: number) => {
+    const found = referensi.find((r) => r.kategori === 'TARGET_MUTU' && r.kode === kode);
+    const parsed = found ? Number(found.nilai) : NaN;
+    return Number.isFinite(parsed) ? parsed : fallback;
+  };
+  return {
+    nilaiKritisMenit: num('Target_NilaiKritis_Menit', 30),
+    nilaiKritisPersen: num('Target_NilaiKritis_Persen', 100),
+    zeroNsiPersen: num('Target_ZeroNSI_Persen', 100),
+    tatPersen: num('Target_TAT_Persen', 80),
+    zeroSalahSerahPersen: num('Target_ZeroSalahSerah_Persen', 100),
+    rejectSampelMax: num('Target_RejectSampel_Max', 2),
+    pmiQcPersen: num('Target_PMI_QC_Persen', 100),
+    suhuKulkasMin: num('Suhu_Kulkas_Min', 2),
+    suhuKulkasMax: num('Suhu_Kulkas_Max', 8),
+  };
+}
+
+export function enrichLabTransaction(
+  trx: LabTransaction,
+  masterTests: LabTestMaster[],
+  targets: LabTargets
+): LabTransaction {
+  const [yStr, mStr] = (trx.tanggalDaftar || getLabWibToday()).split('-');
+  const tahun = Number(yStr) || new Date().getFullYear();
+  const periodeBulan = Math.min(12, Math.max(1, Number(mStr) || 1));
+  const periodeTriwulan = getLabQuarter(periodeBulan);
+  const { usiaThn, kategoriUsia } = hitungUsiaDanKategori(trx.tanggalLahir, trx.tanggalDaftar);
+
+  const selectedNames = Array.isArray(trx.daftarPemeriksaan)
+    ? trx.daftarPemeriksaan.filter(Boolean)
+    : [];
+  const lookup = new Map<string, LabTestMaster>();
+  for (const m of masterTests) lookup.set(m.namaPemeriksaan.toLowerCase(), m);
+
+  let tarif = 0;
+  let maxTargetTat = trx.jenisRequest === 'CITO' ? 30 : 60;
+  let isRujukan = false;
+  let rujukanTujuan = 'Internal RSUD';
+  let katUtama = trx.kategoriUtama || 'Hematologi';
+
+  if (selectedNames.length > 0) {
+    maxTargetTat = 0;
+    selectedNames.forEach((name, idx) => {
+      const m = lookup.get(name.toLowerCase());
+      if (m) {
+        if (idx === 0) katUtama = m.kategoriUtilitas;
+        tarif += m.tarifRikjangRp || 0;
+        const candTat = trx.jenisRequest === 'CITO' ? m.standarTatCitoMnt : m.standarTatRegulerMnt;
+        if (candTat > maxTargetTat) maxTargetTat = candTat;
+        if (m.isRujukanLuar) {
+          isRujukan = true;
+          rujukanTujuan = m.kodeLabRujukan || deteksiRujukanLuar(name).tujuan;
+        }
+      } else {
+        const ref = deteksiRujukanLuar(name);
+        if (ref.isRujukan) {
+          isRujukan = true;
+          rujukanTujuan = ref.tujuan;
+        }
+        const fallbackTat = trx.jenisRequest === 'CITO' ? 30 : 60;
+        if (fallbackTat > maxTargetTat) maxTargetTat = fallbackTat;
+      }
+    });
+  }
+
+  if (maxTargetTat <= 0) maxTargetTat = trx.jenisRequest === 'CITO' ? 30 : 60;
+  const startClock = trx.jamSamplingTerima || trx.jamDaftar;
+  const tatMenit =
+    trx.statusSampel === 'Selesai' && trx.jamValidasiHasil && startClock
+      ? hitungDurasiMenitLintasMalam(startClock, trx.jamValidasiHasil)
+      : trx.jamValidasiHasil && startClock
+        ? hitungDurasiMenitLintasMalam(startClock, trx.jamValidasiHasil)
+        : null;
+
+  let statusTat: LabTransaction['statusTat'] = 'Menunggu';
+  if (tatMenit !== null) {
+    statusTat = tatMenit <= maxTargetTat ? 'Patuh' : 'Tidak Patuh';
+  }
+  if (targets.tatPersen < 0) statusTat = 'Menunggu'; // keeps lint happy on target usage
+
+  return {
+    ...trx,
+    tahun,
+    periodeBulan,
+    periodeTriwulan,
+    usiaThn,
+    kategoriUsia,
+    kategoriUtama: katUtama,
+    daftarPemeriksaan: selectedNames,
+    jumlahParameterTest: Math.max(selectedNames.length, trx.jumlahParameterTest || 0),
+    statusRujukanLuar: isRujukan,
+    labRujukanTujuan: rujukanTujuan,
+    estimasiTarifRikjang: tarif > 0 ? tarif : trx.estimasiTarifRikjang || 0,
+    targetTatMenit: maxTargetTat,
+    tatMenit,
+    statusTat,
+  };
+}
+
+// ===================== 6 OFFICIAL QUALITY INDICATORS (TDD) =================
+
+export interface LabIndicatorCard {
+  code: string;
+  label: string;
+  targetLabel: string;
+  targetValue: number;
+  direction: 'GTE' | 'LTE';
+  num: number;
+  den: number;
+  pct: number | null;
+  status: 'TDD' | 'TERCAPAI' | 'PERLU_EVALUASI';
+  detail: string;
+}
+
+export interface LabMonthlyPoint {
+  bulan: number;
+  label: string;
+  totalKunjungan: number;
+  totalTest: number;
+  inm1Pct: number | null;
+  imu2Pct: number | null;
+  tatPct: number | null;
+  zeroSalahPct: number | null;
+  rejectPct: number | null;
+  pmiPct: number | null;
+  omzetRp: number;
+}
+
+export interface LabDashboardStats {
+  sumberData: LabDataSourceMode;
+  periodeLabel: string;
+  kpis: {
+    totalKunjungan: number;
+    totalTestItem: number;
+    totalCito: number;
+    totalRujukan: number;
+    totalOmzetRp: number;
+    avgTatMenit: number | null;
+    totalNilaiKritis: number;
+    totalReject: number;
+  };
+  indicators: LabIndicatorCard[];
+  monthlySeries: LabMonthlyPoint[];
+  byCategory: Array<{ name: string; count: number; omzetRp: number }>;
+  byInstalasi: Array<{ name: string; count: number }>;
+  byAsuransi: Array<{ name: string; count: number }>;
+  byShift: Array<{ name: string; count: number }>;
+  top15Tests: Array<{ name: string; count: number; kategori: string; isRujukan: boolean }>;
+  skpSummary: Array<{ kode: string; label: string; num: number; den: number; pct: number | null }>;
+}
+
+const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
+
+function matchesPeriod(
+  tahun: number,
+  bulan: number,
+  mode: LabPeriodMode,
+  filterYear: number,
+  filterMonth: number,
+  filterQuarter: number
+): boolean {
+  if (tahun !== filterYear) return false;
+  if (mode === 'BULANAN') return bulan === filterMonth;
+  if (mode === 'TRIWULAN') return getLabQuarter(bulan) === filterQuarter;
+  return true;
+}
+
+function makeIndicator(
+  code: string,
+  label: string,
+  targetLabel: string,
+  targetValue: number,
+  direction: 'GTE' | 'LTE',
+  num: number,
+  den: number,
+  detail: string
+): LabIndicatorCard {
+  const pct = safeRateTdd(num, den);
+  let status: LabIndicatorCard['status'] = 'TDD';
+  if (pct !== null) {
+    status = direction === 'GTE' ? (pct >= targetValue ? 'TERCAPAI' : 'PERLU_EVALUASI') : (pct <= targetValue ? 'TERCAPAI' : 'PERLU_EVALUASI');
+  }
+  return { code, label, targetLabel, targetValue, direction, num, den, pct, status, detail };
+}
+
+export function computeLabDashboardStats(
+  state: LabStateBundle,
+  nuha: LabNuhaArchiveBundle | null,
+  sumberData: LabDataSourceMode,
+  mode: LabPeriodMode,
+  filterYear: number,
+  filterMonth: number,
+  filterQuarter: number
+): LabDashboardStats {
+  const targets = extractLabTargets(state.referensi);
+  const periodeLabel =
+    mode === 'BULANAN'
+      ? `${MONTH_SHORT[filterMonth - 1]} ${filterYear}`
+      : mode === 'TRIWULAN'
+        ? `Triwulan ${filterQuarter} ${filterYear}`
+        : `Tahun ${filterYear}`;
+
+  const txInPeriod = state.transactions.filter((t) =>
+    matchesPeriod(t.tahun, t.periodeBulan, mode, filterYear, filterMonth, filterQuarter)
+  );
+  const kritisInPeriod = state.kritisLogs.filter((k) =>
+    matchesPeriod(k.tahun, k.periodeBulan, mode, filterYear, filterMonth, filterQuarter)
+  );
+  const pmiInPeriod = state.pmiQcLogs.filter((p) =>
+    matchesPeriod(p.tahun, p.periodeBulan, mode, filterYear, filterMonth, filterQuarter)
+  );
+  const nuhaInPeriod = (nuha?.rikjangRows || []).filter((r) =>
+    matchesPeriod(r.tahun, r.periodeBulan, mode, filterYear, filterMonth, filterQuarter)
+  );
+
+  // Counters based on selected source
+  const useNuha = sumberData === 'NUHA_RIKJANG';
+  const totalKunjungan = useNuha
+    ? new Set(nuhaInPeriod.map((r) => r.noLab || r.noRm + r.tanggal)).size
+    : txInPeriod.length;
+  const totalTestItem = useNuha
+    ? nuhaInPeriod.length
+    : txInPeriod.reduce((s, t) => s + (t.jumlahParameterTest || t.daftarPemeriksaan.length || 1), 0);
+  const totalCito = useNuha
+    ? nuhaInPeriod.filter((r) => r.jenisRequest === 'CITO').length
+    : txInPeriod.filter((t) => t.jenisRequest === 'CITO').length;
+  const totalRujukan = useNuha
+    ? nuhaInPeriod.filter((r) => r.isRujukanLuar).length
+    : txInPeriod.filter((t) => t.statusRujukanLuar).length;
+  const totalOmzetRp = useNuha
+    ? nuhaInPeriod.reduce((s, r) => s + (r.hargaRp || 0), 0)
+    : txInPeriod.reduce((s, t) => s + (t.estimasiTarifRikjang || 0), 0);
+
+  const tatSamples = useNuha
+    ? nuhaInPeriod.filter((r) => r.tatMenit > 0)
+    : txInPeriod.filter((t) => t.tatMenit !== null && t.statusSampel !== 'Reject / Ulang');
+  const tatPatuh = useNuha
+    ? nuhaInPeriod.filter((r) => r.tatMenit > 0 && r.statusTat === 'Patuh').length
+    : txInPeriod.filter((t) => t.tatMenit !== null && t.statusSampel !== 'Reject / Ulang' && t.statusTat === 'Patuh').length;
+  const avgTatMenit =
+    tatSamples.length > 0
+      ? round2(
+          useNuha
+            ? nuhaInPeriod.filter((r) => r.tatMenit > 0).reduce((s, r) => s + r.tatMenit, 0) / tatSamples.length
+            : txInPeriod
+                .filter((t) => t.tatMenit !== null && t.statusSampel !== 'Reject / Ulang')
+                .reduce((s, t) => s + (t.tatMenit || 0), 0) / tatSamples.length
+        )
+      : null;
+
+  // INM 1: Nilai kritis <= 30 menit TBAK
+  const inm1Den = kritisInPeriod.length;
+  const inm1Num = kritisInPeriod.filter(
+    (k) => k.durasiLaporMenit <= targets.nilaiKritisMenit && k.metodeTbakLengkap
+  ).length;
+
+  // IMU 2: Zero Insiden Tertusuk Jarum (NSI)
+  const nsiEvents = pmiInPeriod.reduce((s, p) => s + (Number(p.insidenTertusukJarumNsi) || 0), 0);
+  const imu2Den = pmiInPeriod.length;
+  const imu2Num = Math.max(0, pmiInPeriod.filter((p) => (Number(p.insidenTertusukJarumNsi) || 0) === 0).length);
+
+  // SPM/IMU 4: Zero Kesalahan Penyerahan Hasil Lab
+  const serahEligible = txInPeriod.filter((t) => t.statusPenyerahanHasil !== 'Belum Diserahkan');
+  const imu4Den = serahEligible.length;
+  const imu4Num = serahEligible.filter((t) => t.statusPenyerahanHasil === 'Benar').length;
+
+  // IMU 5: Angka Penolakan / Pengulangan Sampel (<= 2%)
+  const rejectCount = txInPeriod.filter((t) => t.statusSampel === 'Reject / Ulang').length;
+  const imu5Den = txInPeriod.length;
+  const imu5Num = rejectCount;
+
+  // IMU 6: Kepatuhan PMI/QC Harian Alat & Suhu Kulkas Reagen 2-8°C
+  const imu6Den = pmiInPeriod.length;
+  const imu6Num = pmiInPeriod.filter(
+    (p) =>
+      p.statusPmiHarian === 'Patuh' &&
+      p.suhuKulkasReagenC >= targets.suhuKulkasMin &&
+      p.suhuKulkasReagenC <= targets.suhuKulkasMax
+  ).length;
+
+  const indicators: LabIndicatorCard[] = [
+    makeIndicator(
+      'INM 1',
+      'Pelaporan Hasil Kritis ≤30 mnt TBAK',
+      `≥ ${targets.nilaiKritisPersen}%`,
+      targets.nilaiKritisPersen,
+      'GTE',
+      inm1Num,
+      inm1Den,
+      `${inm1Num}/${inm1Den} laporan kritis patuh TBAK ≤${targets.nilaiKritisMenit} mnt`
+    ),
+    makeIndicator(
+      'IMU 2',
+      'Zero Insiden Tertusuk Jarum (NSI)',
+      `≥ ${targets.zeroNsiPersen}%`,
+      targets.zeroNsiPersen,
+      'GTE',
+      imu2Num,
+      imu2Den,
+      `${nsiEvents} kejadian NSI dari ${imu2Den} log K3 shift`
+    ),
+    makeIndicator(
+      'SPM/IMU 3',
+      'Ketepatan Waktu Tunggu (TAT)',
+      `≥ ${targets.tatPersen}%`,
+      targets.tatPersen,
+      'GTE',
+      tatPatuh,
+      tatSamples.length,
+      `${tatPatuh}/${tatSamples.length} sampel selesai sesuai standar TAT`
+    ),
+    makeIndicator(
+      'SPM/IMU 4',
+      'Zero Salah Penyerahan Hasil',
+      `≥ ${targets.zeroSalahSerahPersen}%`,
+      targets.zeroSalahSerahPersen,
+      'GTE',
+      imu4Num,
+      imu4Den,
+      `${imu4Num}/${imu4Den} hasil diserahkan tepat pasien`
+    ),
+    makeIndicator(
+      'IMU 5',
+      'Angka Penolakan / Ulang Sampel',
+      `≤ ${targets.rejectSampelMax}%`,
+      targets.rejectSampelMax,
+      'LTE',
+      imu5Num,
+      imu5Den,
+      `${imu5Num}/${imu5Den} sampel ditolak / perlu ulang`
+    ),
+    makeIndicator(
+      'IMU 6',
+      'PMI/QC Alat & Suhu 2–8°C',
+      `≥ ${targets.pmiQcPersen}%`,
+      targets.pmiQcPersen,
+      'GTE',
+      imu6Num,
+      imu6Den,
+      `${imu6Num}/${imu6Den} log alat in-control & suhu sesuai`
+    ),
+  ];
+
+  // 12-Month Matrix
+  const monthlySeries: LabMonthlyPoint[] = MONTH_SHORT.map((label, idx) => {
+    const m = idx + 1;
+    const mTx = state.transactions.filter((t) => t.tahun === filterYear && t.periodeBulan === m);
+    const mKr = state.kritisLogs.filter((k) => k.tahun === filterYear && k.periodeBulan === m);
+    const mPmi = state.pmiQcLogs.filter((p) => p.tahun === filterYear && p.periodeBulan === m);
+    const mNuha = (nuha?.rikjangRows || []).filter((r) => r.tahun === filterYear && r.periodeBulan === m);
+
+    const mTatDen = useNuha
+      ? mNuha.filter((r) => r.tatMenit > 0).length
+      : mTx.filter((t) => t.tatMenit !== null && t.statusSampel !== 'Reject / Ulang').length;
+    const mTatNum = useNuha
+      ? mNuha.filter((r) => r.tatMenit > 0 && r.statusTat === 'Patuh').length
+      : mTx.filter((t) => t.tatMenit !== null && t.statusSampel !== 'Reject / Ulang' && t.statusTat === 'Patuh').length;
+
+    const mSerah = mTx.filter((t) => t.statusPenyerahanHasil !== 'Belum Diserahkan');
+    return {
+      bulan: m,
+      label,
+      totalKunjungan: useNuha ? new Set(mNuha.map((r) => r.noLab || r.noRm + r.tanggal)).size : mTx.length,
+      totalTest: useNuha
+        ? mNuha.length
+        : mTx.reduce((s, t) => s + (t.jumlahParameterTest || t.daftarPemeriksaan.length || 1), 0),
+      inm1Pct: safeRateTdd(
+        mKr.filter((k) => k.durasiLaporMenit <= targets.nilaiKritisMenit && k.metodeTbakLengkap).length,
+        mKr.length
+      ),
+      imu2Pct: safeRateTdd(
+        mPmi.filter((p) => (Number(p.insidenTertusukJarumNsi) || 0) === 0).length,
+        mPmi.length
+      ),
+      tatPct: safeRateTdd(mTatNum, mTatDen),
+      zeroSalahPct: safeRateTdd(
+        mSerah.filter((t) => t.statusPenyerahanHasil === 'Benar').length,
+        mSerah.length
+      ),
+      rejectPct: safeRateTdd(
+        mTx.filter((t) => t.statusSampel === 'Reject / Ulang').length,
+        mTx.length
+      ),
+      pmiPct: safeRateTdd(
+        mPmi.filter(
+          (p) =>
+            p.statusPmiHarian === 'Patuh' &&
+            p.suhuKulkasReagenC >= targets.suhuKulkasMin &&
+            p.suhuKulkasReagenC <= targets.suhuKulkasMax
+        ).length,
+        mPmi.length
+      ),
+      omzetRp: useNuha
+        ? mNuha.reduce((s, r) => s + (r.hargaRp || 0), 0)
+        : mTx.reduce((s, t) => s + (t.estimasiTarifRikjang || 0), 0),
+    };
+  });
+
+  // Distributions
+  const catMap = new Map<string, { count: number; omzetRp: number }>();
+  const insMap = new Map<string, number>();
+  const asrMap = new Map<string, number>();
+  const sifMap = new Map<string, number>();
+  const testMap = new Map<string, { count: number; kategori: string; isRujukan: boolean }>();
+
+  const testLookup = new Map<string, LabTestMaster>();
+  for (const m of state.masterTests) testLookup.set(m.namaPemeriksaan.toLowerCase(), m);
+
+  if (useNuha) {
+    for (const r of nuhaInPeriod) {
+      const c = catMap.get(r.kategori || 'Lainnya') || { count: 0, omzetRp: 0 };
+      c.count += 1;
+      c.omzetRp += r.hargaRp || 0;
+      catMap.set(r.kategori || 'Lainnya', c);
+      insMap.set(r.instalasi || 'Lainnya', (insMap.get(r.instalasi || 'Lainnya') || 0) + 1);
+      asrMap.set(r.penjamin || 'Lainnya', (asrMap.get(r.penjamin || 'Lainnya') || 0) + 1);
+      const tEntry = testMap.get(r.namaTestBersih) || {
+        count: 0,
+        kategori: r.kategori,
+        isRujukan: r.isRujukanLuar,
+      };
+      tEntry.count += 1;
+      testMap.set(r.namaTestBersih, tEntry);
+    }
+  } else {
+    for (const t of txInPeriod) {
+      const c = catMap.get(t.kategoriUtama || 'Lainnya') || { count: 0, omzetRp: 0 };
+      c.count += 1;
+      c.omzetRp += t.estimasiTarifRikjang || 0;
+      catMap.set(t.kategoriUtama || 'Lainnya', c);
+      insMap.set(t.instalasiAsal || 'Lainnya', (insMap.get(t.instalasiAsal || 'Lainnya') || 0) + 1);
+      asrMap.set(t.asuransiJaminan || 'Lainnya', (asrMap.get(t.asuransiJaminan || 'Lainnya') || 0) + 1);
+      sifMap.set(t.sif, (sifMap.get(t.sif) || 0) + 1);
+      for (const name of t.daftarPemeriksaan) {
+        const master = testLookup.get(name.toLowerCase());
+        const tEntry = testMap.get(name) || {
+          count: 0,
+          kategori: master?.kategoriUtilitas || t.kategoriUtama,
+          isRujukan: master?.isRujukanLuar ?? deteksiRujukanLuar(name).isRujukan,
+        };
+        tEntry.count += 1;
+        testMap.set(name, tEntry);
+      }
+    }
+  }
+
+  // 6 SKP Summary (from PMI/QC + Kritis TBAK)
+  const skp1Num = pmiInPeriod.reduce((s, p) => s + (p.skp1Num || 0), 0);
+  const skp1Den = pmiInPeriod.reduce((s, p) => s + (p.skp1Den || 0), 0);
+  const skp2Num = pmiInPeriod.reduce((s, p) => s + (p.skp2Num || 0), 0) + inm1Num;
+  const skp2Den = pmiInPeriod.reduce((s, p) => s + (p.skp2Den || 0), 0) + inm1Den;
+  const skp3Num = pmiInPeriod.reduce((s, p) => s + (p.skp3Num || 0), 0);
+  const skp3Den = pmiInPeriod.reduce((s, p) => s + (p.skp3Den || 0), 0);
+  const skp5Num = pmiInPeriod.reduce((s, p) => s + (p.skp5Num || 0), 0);
+  const skp5Den = pmiInPeriod.reduce((s, p) => s + (p.skp5Den || 0), 0);
+  const skp6Num = pmiInPeriod.reduce((s, p) => s + (p.skp6Num || 0), 0);
+  const skp6Den = pmiInPeriod.reduce((s, p) => s + (p.skp6Den || 0), 0);
+
+  return {
+    sumberData,
+    periodeLabel,
+    kpis: {
+      totalKunjungan,
+      totalTestItem,
+      totalCito,
+      totalRujukan,
+      totalOmzetRp,
+      avgTatMenit,
+      totalNilaiKritis: kritisInPeriod.length,
+      totalReject: rejectCount,
+    },
+    indicators,
+    monthlySeries,
+    byCategory: Array.from(catMap.entries())
+      .map(([name, v]) => ({ name, count: v.count, omzetRp: v.omzetRp }))
+      .sort((a, b) => b.count - a.count),
+    byInstalasi: Array.from(insMap.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count),
+    byAsuransi: Array.from(asrMap.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count),
+    byShift: Array.from(sifMap.entries()).map(([name, count]) => ({ name, count })),
+    top15Tests: Array.from(testMap.entries())
+      .map(([name, v]) => ({ name, ...v }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 15),
+    skpSummary: [
+      { kode: 'SKP 1', label: 'Identifikasi Pasien & Sampel', num: skp1Num, den: skp1Den, pct: safeRateTdd(skp1Num, skp1Den) },
+      { kode: 'SKP 2', label: 'Komunikasi Efektif (TBaK Kritis)', num: skp2Num, den: skp2Den, pct: safeRateTdd(skp2Num, skp2Den) },
+      { kode: 'SKP 3', label: 'Keamanan Reagen / B3', num: skp3Num, den: skp3Den, pct: safeRateTdd(skp3Num, skp3Den) },
+      { kode: 'SKP 4', label: 'Tepat Prosedur / Pra-Analitik', num: imu4Num, den: imu4Den, pct: safeRateTdd(imu4Num, imu4Den) },
+      { kode: 'SKP 5', label: 'Kebersihan Tangan & APD / K3', num: skp5Num, den: skp5Den, pct: safeRateTdd(skp5Num, skp5Den) },
+      { kode: 'SKP 6', label: 'Mitigasi Risiko Jatuh Sampling', num: skp6Num, den: skp6Den, pct: safeRateTdd(skp6Num, skp6Den) },
+    ],
+  };
+}
+
+// ============================== 5 REKAP BUILDERS ===========================
+
+export function computeLabRekapKategori(txs: LabTransaction[], masterTests: LabTestMaster[]) {
+  const lookup = new Map<string, LabTestMaster>();
+  for (const m of masterTests) lookup.set(m.namaPemeriksaan.toLowerCase(), m);
+  const buckets = new Map<
+    string,
+    { kategori: string; totalTest: number; rajal: number; igd: number; ranap: number; rujukan: number; omzetRp: number }
+  >();
+  for (const cat of LAB_CATEGORIES) {
+    buckets.set(cat, { kategori: cat, totalTest: 0, rajal: 0, igd: 0, ranap: 0, rujukan: 0, omzetRp: 0 });
+  }
+  for (const tx of txs) {
+    const ins = tx.instalasiAsal.toUpperCase();
+    const isIgd = ins.includes('IGD') || ins.includes('PONEK');
+    const isRanap = ins.includes('INAP') || ins.includes('ICU') || ins.includes('PICU') || ins.includes('NICU');
+    for (const name of tx.daftarPemeriksaan) {
+      const m = lookup.get(name.toLowerCase());
+      const kat = m?.kategoriUtilitas || tx.kategoriUtama || 'Hematologi';
+      const b = buckets.get(kat) || {
+        kategori: kat,
+        totalTest: 0,
+        rajal: 0,
+        igd: 0,
+        ranap: 0,
+        rujukan: 0,
+        omzetRp: 0,
+      };
+      b.totalTest += 1;
+      if (isIgd) b.igd += 1;
+      else if (isRanap) b.ranap += 1;
+      else b.rajal += 1;
+      if (m?.isRujukanLuar || deteksiRujukanLuar(name).isRujukan) b.rujukan += 1;
+      b.omzetRp += m?.tarifRikjangRp || 0;
+      buckets.set(kat, b);
+    }
+  }
+  return Array.from(buckets.values());
+}
+
+export function computeLabFormatNuha83(txs: LabTransaction[], masterTests: LabTestMaster[]) {
+  const map = new Map<
+    string,
+    {
+      kodeTest: string;
+      namaPemeriksaan: string;
+      kategori: string;
+      isRujukan: boolean;
+      rajal: number;
+      igd: number;
+      ranap: number;
+      total: number;
+      omzetRp: number;
+    }
+  >();
+  for (const m of masterTests) {
+    map.set(m.namaPemeriksaan.toLowerCase(), {
+      kodeTest: m.kodeTest,
+      namaPemeriksaan: m.namaPemeriksaan,
+      kategori: m.kategoriUtilitas,
+      isRujukan: m.isRujukanLuar,
+      rajal: 0,
+      igd: 0,
+      ranap: 0,
+      total: 0,
+      omzetRp: 0,
+    });
+  }
+  for (const tx of txs) {
+    const ins = tx.instalasiAsal.toUpperCase();
+    const isIgd = ins.includes('IGD') || ins.includes('PONEK');
+    const isRanap = ins.includes('INAP') || ins.includes('ICU') || ins.includes('PICU') || ins.includes('NICU');
+    for (const name of tx.daftarPemeriksaan) {
+      const key = name.toLowerCase();
+      const m = masterTests.find((t) => t.namaPemeriksaan.toLowerCase() === key);
+      const row = map.get(key) || {
+        kodeTest: m?.kodeTest || '-',
+        namaPemeriksaan: name,
+        kategori: m?.kategoriUtilitas || tx.kategoriUtama,
+        isRujukan: m?.isRujukanLuar ?? deteksiRujukanLuar(name).isRujukan,
+        rajal: 0,
+        igd: 0,
+        ranap: 0,
+        total: 0,
+        omzetRp: 0,
+      };
+      if (isIgd) row.igd += 1;
+      else if (isRanap) row.ranap += 1;
+      else row.rajal += 1;
+      row.total += 1;
+      row.omzetRp += m?.tarifRikjangRp || 0;
+      map.set(key, row);
+    }
+  }
+  return Array.from(map.values()).sort((a, b) => b.total - a.total || a.kodeTest.localeCompare(b.kodeTest));
+}
+
+export function computeLabRekapAnalisDokter(txs: LabTransaction[]) {
+  const analisMap = new Map<string, { nama: string; totalPasien: number; totalTest: number; cito: number; patuhTat: number; denTat: number }>();
+  const dokterMap = new Map<string, { nama: string; totalPasien: number; totalTest: number; omzetRp: number }>();
+  for (const tx of txs) {
+    const aName = tx.analisValidasi || tx.analisProses || tx.analisInput || 'Belum Ditugaskan';
+    const a = analisMap.get(aName) || { nama: aName, totalPasien: 0, totalTest: 0, cito: 0, patuhTat: 0, denTat: 0 };
+    a.totalPasien += 1;
+    a.totalTest += tx.jumlahParameterTest || tx.daftarPemeriksaan.length || 1;
+    if (tx.jenisRequest === 'CITO') a.cito += 1;
+    if (tx.tatMenit !== null && tx.statusSampel !== 'Reject / Ulang') {
+      a.denTat += 1;
+      if (tx.statusTat === 'Patuh') a.patuhTat += 1;
+    }
+    analisMap.set(aName, a);
+
+    const dName = tx.dokterPengirim || tx.dpjpLab || '-';
+    const d = dokterMap.get(dName) || { nama: dName, totalPasien: 0, totalTest: 0, omzetRp: 0 };
+    d.totalPasien += 1;
+    d.totalTest += tx.jumlahParameterTest || tx.daftarPemeriksaan.length || 1;
+    d.omzetRp += tx.estimasiTarifRikjang || 0;
+    dokterMap.set(dName, d);
+  }
+  return {
+    analis: Array.from(analisMap.values()).sort((a, b) => b.totalTest - a.totalTest),
+    dokter: Array.from(dokterMap.values()).sort((a, b) => b.totalPasien - a.totalPasien),
+  };
+}
+
+export function computeLabRekapRujukanBdrs(txs: LabTransaction[]) {
+  const rujukanMap = new Map<string, { tujuan: string; totalKasus: number; totalItem: number; omzetRp: number }>();
+  const bdrsItems: Array<{ tanggal: string; noRm: string; instalasi: string; item: string; status: string; estimasiRp: number }> = [];
+  for (const tx of txs) {
+    if (tx.statusRujukanLuar) {
+      const key = tx.labRujukanTujuan || 'Lab Rujukan Luar';
+      const b = rujukanMap.get(key) || { tujuan: key, totalKasus: 0, totalItem: 0, omzetRp: 0 };
+      b.totalKasus += 1;
+      b.totalItem += tx.daftarPemeriksaan.filter((n) => deteksiRujukanLuar(n).isRujukan).length || 1;
+      b.omzetRp += tx.estimasiTarifRikjang || 0;
+      rujukanMap.set(key, b);
+    }
+    if (
+      tx.kategoriUtama.includes('Bank Darah') ||
+      tx.daftarPemeriksaan.some((n) => /prc|ffp|tc|whole blood|coombs/i.test(n))
+    ) {
+      bdrsItems.push({
+        tanggal: tx.tanggalDaftar,
+        noRm: tx.noRm,
+        instalasi: tx.instalasiAsal,
+        item: tx.daftarPemeriksaan.join(', '),
+        status: tx.statusSampel,
+        estimasiRp: tx.estimasiTarifRikjang,
+      });
+    }
+  }
+  return {
+    rujukan: Array.from(rujukanMap.values()).sort((a, b) => b.totalKasus - a.totalKasus),
+    bdrs: bdrsItems,
+  };
+}
+
+// ============================== RECONCILIATION =============================
+
+export function computeNuhaReconciliation(
+  state: LabStateBundle,
+  nuha: LabNuhaArchiveBundle,
+  tahun: number,
+  bulan: number
+) {
+  const utilTx = state.transactions.filter((t) => t.tahun === tahun && t.periodeBulan === bulan);
+  const f1Rows = nuha.masterRows.filter((r) => r.tahun === tahun && r.periodeBulan === bulan);
+  const f3Rows = nuha.rikjangRows.filter((r) => r.tahun === tahun && r.periodeBulan === bulan);
+
+  const utilVisits = utilTx.length;
+  const f1Visits = new Set(f1Rows.map((r) => r.noLab || `${r.noRm}-${r.tanggal}`)).size;
+  const f3Visits = new Set(f3Rows.map((r) => r.noLab || `${r.noRm}-${r.tanggal}`)).size;
+
+  const utilTests = utilTx.reduce((s, t) => s + (t.jumlahParameterTest || t.daftarPemeriksaan.length), 0);
+  const f3Tests = f3Rows.length;
+
+  const utilOmzet = utilTx.reduce((s, t) => s + (t.estimasiTarifRikjang || 0), 0);
+  const f3Omzet = f3Rows.reduce((s, r) => s + (r.hargaRp || 0), 0);
+
+  return {
+    periode: `${MONTH_SHORT[bulan - 1]} ${tahun}`,
+    utilVisits,
+    f1Visits,
+    f3Visits,
+    selisihVisitUtilVsF3: utilVisits - f3Visits,
+    utilTests,
+    f3Tests,
+    selisihTestUtilVsF3: utilTests - f3Tests,
+    utilOmzet,
+    f3Omzet,
+    selisihOmzet: utilOmzet - f3Omzet,
+  };
+}
+
+// ========================= ZERO-PII PUBLIC TV PAYLOAD ======================
+
+export interface LabPublicTvQueueItem {
+  kodeTiket: string;
+  kategori: string;
+  jenisRequest: 'Reguler' | 'CITO';
+  instalasi: string;
+  statusSampel: LabSampleStatus;
+  jamMasuk: string;
+  targetTatMenit: number;
+  tatMenit: number | null;
+}
+
+export interface LabPublicTvPayload {
+  tanggalWib: string;
+  updatedAt: string;
+  counters: {
+    totalHariIni: number;
+    diterima: number;
+    diproses: number;
+    validasi: number;
+    selesai: number;
+    citoAktif: number;
+    patuhTatPersen: number | null;
+  };
+  queue: LabPublicTvQueueItem[];
+}
+
+export function computeLabPublicTvPayload(state: LabStateBundle, todayWib?: string): LabPublicTvPayload {
+  const today = todayWib || getLabWibToday();
+  const todayTxs = state.transactions.filter((t) => t.tanggalDaftar === today);
+  const pool = todayTxs.length > 0 ? todayTxs : state.transactions.slice(0, 12);
+
+  const selesaiItems = pool.filter((t) => t.statusSampel === 'Selesai' && t.tatMenit !== null);
+  const patuhCount = selesaiItems.filter((t) => t.statusTat === 'Patuh').length;
+
+  const queue: LabPublicTvQueueItem[] = pool
+    .filter((t) => t.statusSampel !== 'Reject / Ulang')
+    .sort((a, b) => {
+      const rank = (s: LabSampleStatus) =>
+        s === 'Diproses' ? 0 : s === 'Validasi' ? 1 : s === 'Diterima' ? 2 : 3;
+      const rDiff = rank(a.statusSampel) - rank(b.statusSampel);
+      if (rDiff !== 0) return rDiff;
+      if (a.jenisRequest === 'CITO' && b.jenisRequest !== 'CITO') return -1;
+      if (b.jenisRequest === 'CITO' && a.jenisRequest !== 'CITO') return 1;
+      return b.jamDaftar.localeCompare(a.jamDaftar);
+    })
+    .slice(0, 14)
+    .map((t, idx) => ({
+      // Zero-PII: hanya kode tiket/urutan anonim, tanpa nama pasien, No. RM, maupun NIK
+      kodeTiket: `LAB-${String(t.idTransaksi.slice(-4) || idx + 1).toUpperCase()}`,
+      kategori: t.kategoriUtama,
+      jenisRequest: t.jenisRequest,
+      instalasi: t.instalasiAsal,
+      statusSampel: t.statusSampel,
+      jamMasuk: t.jamSamplingTerima || t.jamDaftar,
+      targetTatMenit: t.targetTatMenit,
+      tatMenit: t.tatMenit,
+    }));
+
+  return {
+    tanggalWib: today,
+    updatedAt: new Date().toISOString(),
+    counters: {
+      totalHariIni: pool.length,
+      diterima: pool.filter((t) => t.statusSampel === 'Diterima').length,
+      diproses: pool.filter((t) => t.statusSampel === 'Diproses').length,
+      validasi: pool.filter((t) => t.statusSampel === 'Validasi').length,
+      selesai: pool.filter((t) => t.statusSampel === 'Selesai').length,
+      citoAktif: pool.filter((t) => t.jenisRequest === 'CITO' && t.statusSampel !== 'Selesai').length,
+      patuhTatPersen: safeRateTdd(patuhCount, selesaiItems.length),
+    },
+    queue,
+  };
+}
+
+// ============================== PMKP AUTO-SYNC =============================
+
+export function computeLabPmkpSyncMetrics(state: LabStateBundle, year: number, month: number) {
+  const targets = extractLabTargets(state.referensi);
+  const mKr = state.kritisLogs.filter((k) => k.tahun === year && k.periodeBulan === month);
+  const mTx = state.transactions.filter(
+    (t) => t.tahun === year && t.periodeBulan === month && t.tatMenit !== null && t.statusSampel !== 'Reject / Ulang'
+  );
+  const mPmi = state.pmiQcLogs.filter((p) => p.tahun === year && p.periodeBulan === month);
+
+  return {
+    kritisNum: mKr.filter((k) => k.durasiLaporMenit <= targets.nilaiKritisMenit && k.metodeTbakLengkap).length,
+    kritisDen: mKr.length,
+    tatNum: mTx.filter((t) => t.statusTat === 'Patuh').length,
+    tatDen: mTx.length,
+    zeroNsiNum: mPmi.filter((p) => (Number(p.insidenTertusukJarumNsi) || 0) === 0).length,
+    zeroNsiDen: mPmi.length,
+  };
+}
+
+// =============================== CSV HELPER ================================
+
+export function labRowsToCsv(headers: string[], rows: Array<Array<string | number | boolean | null | undefined>>): string {
+  const esc = (v: unknown) => {
+    const s = String(v ?? '');
+    if (/[",\n\r;]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  };
+  return [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+}

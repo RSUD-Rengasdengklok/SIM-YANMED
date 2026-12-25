@@ -7,6 +7,7 @@ import {
   Droplets,
   FileBarChart2,
   FileCheck2,
+  FlaskConical,
   HeartPulse,
   MonitorPlay,
   Plus,
@@ -43,6 +44,7 @@ export type OverviewNavTarget =
   | 'bdrs'
   | 'radiologi'
   | 'ibs'
+  | 'laboratorium'
   | 'rm'
   | 'integrasi'
   | 'laporan'
@@ -63,6 +65,7 @@ interface OverviewBentoProps {
   canAccessBdrs: boolean;
   canAccessRadiologi: boolean;
   canAccessIbs: boolean;
+  canAccessLab: boolean;
   canAccessRm: boolean;
   canAccessIntegrasi: boolean;
   canAccessLaporan: boolean;
@@ -90,6 +93,7 @@ export function OverviewBento({
   canAccessBdrs,
   canAccessRadiologi,
   canAccessIbs,
+  canAccessLab,
   canAccessRm,
   canAccessIntegrasi,
   canAccessLaporan,
@@ -225,6 +229,15 @@ export function OverviewBento({
         onClick: () => onNavigateTab('ibs'),
       });
     }
+    if (canAccessLab) {
+      items.push({
+        id: 'laboratorium',
+        label: 'Laboratorium',
+        icon: FlaskConical,
+        iconColor: 'text-[#0F766E] dark:text-teal-300',
+        onClick: () => onNavigateTab('laboratorium'),
+      });
+    }
     items.push({
       id: 'operasional',
       label: 'Operasional',
@@ -276,7 +289,7 @@ export function OverviewBento({
       });
     }
 
-    return items.slice(0, 12);
+    return items.slice(0, 16);
   }, [
     canAccessRajal,
     canAccessIgd,
@@ -286,6 +299,7 @@ export function OverviewBento({
     canAccessBdrs,
     canAccessRadiologi,
     canAccessIbs,
+    canAccessLab,
     canAccessIntegrasi,
     canAccessLaporan,
     canAccessMaster,

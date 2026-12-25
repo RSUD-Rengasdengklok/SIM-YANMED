@@ -6,6 +6,7 @@ import {
   BedDouble,
   Eye,
   EyeOff,
+  FlaskConical,
   HeartPulse,
   Lock,
   Maximize2,
@@ -27,6 +28,7 @@ import type {
   RanapPublicTvSummary,
 } from '../shared/types';
 import type { IbsPublicTvPayload, IbsRoomStatus } from '../shared/ibs';
+import type { LabPublicTvPayload } from '../shared/lab';
 import {
   formatIgdDispositionLabel,
   formatIgdDurationHM,
@@ -42,7 +44,7 @@ import {
 import { apiFetch } from '../lib/api';
 import rsudLogo from '../assets/images/logo-rsud-rengasdengklok.png';
 
-export type TvSlideTab = 'ranap' | 'igd' | 'ipi' | 'rajal' | 'ibs';
+export type TvSlideTab = 'ranap' | 'igd' | 'ipi' | 'rajal' | 'ibs' | 'lab';
 
 interface UnifiedTvDisplayProps {
   defaultTab?: TvSlideTab;
@@ -95,6 +97,10 @@ export function UnifiedTvDisplay({
   const [ibsData, setIbsData] = useState<IbsPublicTvPayload | null>(null);
   const [ibsError, setIbsError] = useState('');
   const [ibsLoading, setIbsLoading] = useState(true);
+
+  const [labData, setLabData] = useState<LabPublicTvPayload | null>(null);
+  const [labError, setLabError] = useState('');
+  const [labLoading, setLabLoading] = useState(true);
 
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState('');
@@ -187,35 +193,52 @@ export function UnifiedTvDisplay({
     }
   }, []);
 
+  const loadLab = useCallback(async (silent = false) => {
+    if (!silent) setLabLoading(true);
+    try {
+      const res = await apiFetch<LabPublicTvPayload>('/api/public/lab-tv');
+      setLabData(res);
+      setLabError('');
+      markSyncTime();
+    } catch (err) {
+      setLabError(err instanceof Error ? err.message : 'Gagal memuat antrean Laboratorium.');
+    } finally {
+      if (!silent) setLabLoading(false);
+    }
+  }, []);
+
   const syncAll = useCallback(async () => {
     setSyncing(true);
     try {
-      await Promise.all([loadRanap(true), loadIgd(true), loadIpi(true), loadRajal(true), loadIbs(true)]);
+      await Promise.all([loadRanap(true), loadIgd(true), loadIpi(true), loadRajal(true), loadIbs(true), loadLab(true)]);
     } finally {
       setSyncing(false);
     }
-  }, [loadRanap, loadIgd, loadIpi, loadRajal, loadIbs]);
+  }, [loadRanap, loadIgd, loadIpi, loadRajal, loadIbs, loadLab]);
 
-  // Initial load + background polling (Ranap 30s, IGD 15s, IPI 20s, Rajal 20s, IBS 15s)
+  // Initial load + background polling (Ranap 30s, IGD 15s, IPI 20s, Rajal 20s, IBS 15s, Lab 15s)
   useEffect(() => {
     loadRanap(false);
     loadIgd(false);
     loadIpi(false);
     loadRajal(false);
     loadIbs(false);
+    loadLab(false);
     const ranapPoll = window.setInterval(() => loadRanap(true), 30000);
     const igdPoll = window.setInterval(() => loadIgd(true), 15000);
     const ipiPoll = window.setInterval(() => loadIpi(true), 20000);
     const rajalPoll = window.setInterval(() => loadRajal(true), 20000);
     const ibsPoll = window.setInterval(() => loadIbs(true), 15000);
+    const labPoll = window.setInterval(() => loadLab(true), 15000);
     return () => {
       window.clearInterval(ranapPoll);
       window.clearInterval(igdPoll);
       window.clearInterval(ipiPoll);
       window.clearInterval(rajalPoll);
       window.clearInterval(ibsPoll);
+      window.clearInterval(labPoll);
     };
-  }, [loadRanap, loadIgd, loadIpi, loadRajal, loadIbs]);
+  }, [loadRanap, loadIgd, loadIpi, loadRajal, loadIbs, loadLab]);
 
   // Live 1-second clock & LOS timer tick
   useEffect(() => {
@@ -223,14 +246,24 @@ export function UnifiedTvDisplay({
     return () => window.clearInterval(id);
   }, []);
 
-  // Auto-rotation countdown across 5 slides: ranap -> igd -> ipi -> rajal -> ibs -> ranap
+  // Auto-rotation countdown across 6 slides: ranap -> igd -> ipi -> rajal -> ibs -> lab -> ranap
   useEffect(() => {
     if (!autoRotate) return;
     const id = window.setInterval(() => {
       setElapsedSec((prev) => {
         if (prev + 1 >= rotateSeconds) {
           setActiveSlide((cur) =>
-            cur === 'ranap' ? 'igd' : cur === 'igd' ? 'ipi' : cur === 'ipi' ? 'rajal' : cur === 'rajal' ? 'ibs' : 'ranap'
+            cur === 'ranap'
+              ? 'igd'
+              : cur === 'igd'
+                ? 'ipi'
+                : cur === 'ipi'
+                  ? 'rajal'
+                  : cur === 'rajal'
+                    ? 'ibs'
+                    : cur === 'ibs'
+                      ? 'lab'
+                      : 'ranap'
           );
           return 0;
         }
@@ -242,7 +275,7 @@ export function UnifiedTvDisplay({
 
   // Keyboard shortcuts
   useEffect(() => {
-    const order: TvSlideTab[] = ['ranap', 'igd', 'ipi', 'rajal', 'ibs'];
+    const order: TvSlideTab[] = ['ranap', 'igd', 'ipi', 'rajal', 'ibs', 'lab'];
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (e.key === 'Escape') {
@@ -418,6 +451,23 @@ export function UnifiedTvDisplay({
               Kamar OK (IBS)
               {ibsData ? (
                 <span className="font-mono tabular-nums opacity-85">({ibsData.counters.totalHariIni})</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSlide === 'lab'}
+              onClick={() => switchSlide('lab')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                activeSlide === 'lab'
+                  ? 'bg-emerald-500 text-[#052218] shadow-xs'
+                  : 'text-emerald-100/80 hover:text-white'
+              }`}
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              Antrean Lab
+              {labData ? (
+                <span className="font-mono tabular-nums opacity-85">({labData.counters.totalHariIni})</span>
               ) : null}
             </button>
           </div>
@@ -1194,6 +1244,86 @@ export function UnifiedTvDisplay({
                               <td className="py-2.5 px-3 text-emerald-200">{q.sifatLabel}</td>
                               <td className="py-2.5 px-3 font-mono text-emerald-100">{q.jamJadwal}</td>
                               <td className="py-2.5 pl-3 text-right font-bold text-emerald-300">{q.status}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            ) : null}
+          </div>
+        )}
+
+        {activeSlide === 'lab' && (
+          <div className="space-y-5">
+            {labLoading && !labData ? (
+              <div className="py-20 text-center text-emerald-200/70 text-sm">Memuat antrean sampel Laboratorium...</div>
+            ) : labError ? (
+              <div className="rounded-2xl border border-rose-500/40 bg-rose-950/40 p-6 text-center text-sm text-rose-200">
+                {labError}
+              </div>
+            ) : labData ? (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                  {[
+                    { label: 'Total Hari Ini', val: String(labData.counters.totalHariIni), cls: 'text-white' },
+                    { label: 'Diterima', val: String(labData.counters.diterima), cls: 'text-emerald-100' },
+                    { label: 'Diproses', val: String(labData.counters.diproses), cls: 'text-amber-300' },
+                    { label: 'Validasi', val: String(labData.counters.validasi), cls: 'text-sky-300' },
+                    { label: 'Selesai', val: String(labData.counters.selesai), cls: 'text-emerald-300' },
+                    {
+                      label: 'Patuh TAT',
+                      val: labData.counters.patuhTatPersen === null ? 'TDD' : `${labData.counters.patuhTatPersen.toFixed(1)}%`,
+                      cls: 'text-emerald-300',
+                    },
+                  ].map((c) => (
+                    <div key={c.label} className="rounded-2xl border border-emerald-700/40 bg-[#0A2F23]/90 p-3.5 text-center">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-200/70">{c.label}</div>
+                      <div className={`mt-1 font-mono text-2xl font-extrabold tabular-nums ${c.cls}`}>{c.val}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="rounded-2xl border border-emerald-700/40 bg-[#0A2F23]/90 p-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                      <FlaskConical className="w-4 h-4 text-emerald-300" />
+                      Antrean Sampel Laboratorium (Anonim / Zero-PII)
+                    </h3>
+                    <span className="text-[11px] text-emerald-200/70">
+                      CITO Aktif: <strong className="font-mono text-rose-300">{labData.counters.citoAktif}</strong> • Tanpa Nama Pasien, No. RM, maupun NIK
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-emerald-800/60 text-left text-emerald-200/70">
+                          <th className="py-2 pr-3 font-semibold">Kode Tiket</th>
+                          <th className="py-2 pr-3 font-semibold">Kategori</th>
+                          <th className="py-2 px-3 font-semibold">Instalasi</th>
+                          <th className="py-2 px-3 font-semibold">Prioritas</th>
+                          <th className="py-2 px-3 font-semibold">Jam Masuk</th>
+                          <th className="py-2 px-3 font-semibold text-right">Target TAT</th>
+                          <th className="py-2 pl-3 text-right font-semibold">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-emerald-900/50">
+                        {labData.queue.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="py-6 text-center text-emerald-200/60">Belum ada antrean sampel laboratorium hari ini.</td>
+                          </tr>
+                        ) : (
+                          labData.queue.map((q) => (
+                            <tr key={q.kodeTiket}>
+                              <td className="py-2.5 pr-3 font-mono font-bold text-white">{q.kodeTiket}</td>
+                              <td className="py-2.5 pr-3 text-emerald-100">{q.kategori}</td>
+                              <td className="py-2.5 px-3 text-emerald-200">{q.instalasi}</td>
+                              <td className={`py-2.5 px-3 font-bold ${q.jenisRequest === 'CITO' ? 'text-rose-300' : 'text-emerald-200'}`}>{q.jenisRequest}</td>
+                              <td className="py-2.5 px-3 font-mono text-emerald-100">{q.jamMasuk}</td>
+                              <td className="py-2.5 px-3 text-right font-mono text-emerald-200">{q.targetTatMenit} mnt</td>
+                              <td className="py-2.5 pl-3 text-right font-bold text-emerald-300">{q.statusSampel}</td>
                             </tr>
                           ))
                         )}
