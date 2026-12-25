@@ -72,6 +72,7 @@ import { exportReportExcel } from './lib/exports';
 import { LoginView } from './components/LoginView';
 import { OverviewBento } from './components/OverviewBento';
 import { OverviewRightRail } from './components/OverviewRightRail';
+import { useOverviewUnitDashboards } from './hooks/useOverviewUnitDashboards';
 import { ChartsSuite } from './components/ChartsSuite';
 import { RecordModal } from './components/RecordModal';
 import { VerifyModal } from './components/VerifyModal';
@@ -624,6 +625,48 @@ export default function App() {
     });
   }, [records, unitScope, opsFilter, globalSearch]);
 
+  const canIgdSafe = user ? canAccessIgdModule(user) : false;
+  const canRajalSafe = user ? canAccessRajalModule(user) : false;
+  const canRanapSafe = user
+    ? user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode)
+    : false;
+  const canIpiSafe = user ? canAccessIpiModule(user) : false;
+  const canBdrsSafe = user ? user.unitCode === 'ALL' || user.unitCode === 'BDR' : false;
+  const canRadiologiSafe = user ? canAccessRadiologiModule(user) : false;
+  const canIbsSafe = user ? canAccessIbsModule(user) : false;
+  const canLabSafe = user ? canAccessLabModule(user) : false;
+  const canRmSafe = user ? canAccessRmModule(user) : false;
+
+  const overviewRefreshTick =
+    bdrsRefreshTick +
+    ranapRefreshTick +
+    igdRefreshTick +
+    ipiRefreshTick +
+    rajalRefreshTick +
+    ibsRefreshTick +
+    labRefreshTick +
+    rmRefreshTick;
+
+  const {
+    summaries: unitDashboards,
+    byUnitCode: unitDashboardsByCode,
+    totals: liveOverviewTotals,
+    loading: unitDashboardsLoading,
+  } = useOverviewUnitDashboards({
+    enabled: Boolean(user),
+    canAccessRajal: canRajalSafe,
+    canAccessIgd: canIgdSafe,
+    canAccessRanap: canRanapSafe,
+    canAccessIpi: canIpiSafe,
+    canAccessBdrs: canBdrsSafe,
+    canAccessRadiologi: canRadiologiSafe,
+    canAccessIbs: canIbsSafe,
+    canAccessLab: canLabSafe,
+    canAccessRm: canRmSafe,
+    analytics,
+    refreshSignal: overviewRefreshTick,
+  });
+
   if (checkingSession) {
     return (
       <div className="min-h-screen bg-[#EAF0EC] dark:bg-[#0A130F] flex items-center justify-center">
@@ -1083,6 +1126,8 @@ export default function App() {
                   activeShift={activeShift}
                   records={records}
                   referrals={referrals}
+                  unitDashboards={unitDashboards}
+                  unitDashboardsLoading={unitDashboardsLoading}
                   canAccessRajal={canRajal}
                   canAccessIgd={canIgd}
                   canAccessRanap={canRanap}
@@ -1105,7 +1150,7 @@ export default function App() {
                   }}
                   onOpenVerify={(rec) => setVerifyingRecord(rec)}
                   onNavigateTab={(tab) => setActiveTab(tab)}
-                  onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ranap' })}
+                  onOpenTvDisplay={(tab) => setTvState({ open: true, defaultTab: tab || 'ranap' })}
                   onToast={pushToast}
                 />
 
@@ -1116,6 +1161,8 @@ export default function App() {
                     analytics={analytics}
                     records={records}
                     unitScope={unitScope}
+                    unitDashboardsByCode={unitDashboardsByCode}
+                    liveTotals={liveOverviewTotals}
                     canCrossUnit={can('akses_lintas_unit')}
                     canQuickInput={can('input_data')}
                     canAccessRadiologi={canRadiologi}
@@ -1560,6 +1607,8 @@ export default function App() {
               analytics={analytics}
               records={records}
               unitScope={unitScope}
+              unitDashboardsByCode={unitDashboardsByCode}
+              liveTotals={liveOverviewTotals}
               canCrossUnit={can('akses_lintas_unit')}
               canQuickInput={can('input_data')}
               canAccessRadiologi={canRadiologi}

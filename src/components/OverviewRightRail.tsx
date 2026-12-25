@@ -8,12 +8,15 @@ import {
 } from '../shared/types';
 import { ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
 import { formatPct } from '../shared/dateUtils';
+import type { UnitDashboardSummary } from '../hooks/useOverviewUnitDashboards';
 
 interface OverviewRightRailProps {
   user: UserProfile;
   analytics: AnalyticsSummary;
   records: ServiceRecord[];
   unitScope: UnitCode | 'ALL';
+  unitDashboardsByCode: Map<UnitCode, UnitDashboardSummary>;
+  liveTotals: { liveVolume: number; avgSlaPct: number | null };
   canCrossUnit: boolean;
   canQuickInput: boolean;
   canAccessRadiologi: boolean;
@@ -47,6 +50,8 @@ export function OverviewRightRail({
   analytics,
   records,
   unitScope,
+  unitDashboardsByCode,
+  liveTotals,
   canCrossUnit,
   canQuickInput,
   canAccessRadiologi,
@@ -60,6 +65,26 @@ export function OverviewRightRail({
 }: OverviewRightRailProps) {
   const [query, setQuery] = useState('');
   const [directoryTab, setDirectoryTab] = useState<'units' | 'queue'>('units');
+
+  const focusedCode =
+    unitScope !== 'ALL' ? unitScope : user.unitCode !== 'ALL' ? user.unitCode : null;
+  const focusedLive = focusedCode ? unitDashboardsByCode.get(focusedCode) : undefined;
+
+  const profileVolume = focusedLive
+    ? focusedLive.liveVolume
+    : liveTotals.liveVolume > 0
+    ? liveTotals.liveVolume
+    : analytics.kpi.totalKunjungan;
+
+  const profileSlaText = focusedLive
+    ? focusedLive.liveSlaPct === null
+      ? 'TDD'
+      : `${Math.round(focusedLive.liveSlaPct)}%`
+    : liveTotals.liveVolume > 0
+    ? liveTotals.avgSlaPct === null
+      ? 'TDD'
+      : `${Math.round(liveTotals.avgSlaPct)}%`
+    : `${Math.round(analytics.kpi.capaianSla)}%`;
 
   const pendingQueue = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -80,7 +105,16 @@ export function OverviewRightRail({
     const q = query.trim().toLowerCase();
     return analytics.byUnit
       .slice()
-      .sort((a, b) => b.total - a.total)
+      .sort((a, b) => {
+        const liveA = unitDashboardsByCode.get(a.unitCode);
+        const liveB = unitDashboardsByCode.get(b.unitCode);
+        const hasA = liveA ? 1 : 0;
+        const hasB = liveB ? 1 : 0;
+        if (hasA !== hasB) return hasB - hasA;
+        const volA = liveA ? liveA.liveVolume : a.total;
+        const volB = liveB ? liveB.liveVolume : b.total;
+        return volB - volA;
+      })
       .filter(
         (u) =>
           !q ||
@@ -88,7 +122,7 @@ export function OverviewRightRail({
           u.unitName.toLowerCase().includes(q) ||
           u.unitCode.toLowerCase().includes(q)
       );
-  }, [analytics.byUnit, query]);
+  }, [analytics.byUnit, unitDashboardsByCode, query]);
 
   const handleUnitClick = (unitCode: UnitCode) => {
     if (unitCode === 'RJ') {
@@ -165,18 +199,22 @@ export function OverviewRightRail({
         <div className="w-full mt-6 pt-1 grid grid-cols-2 items-center">
           <div className="flex flex-col items-center pr-3 border-r border-[#D3E3D9] dark:border-[#21362C]">
             <span className="text-[22px] font-extrabold font-mono tabular-nums text-[#0F1E17] dark:text-white leading-none">
-              {analytics.kpi.totalKunjungan}
+              {profileVolume.toLocaleString('id-ID')}
             </span>
             <span className="text-[11px] font-medium text-[#55695E] dark:text-[#9BB2A5] mt-1.5">
-              Layanan
+              {focusedLive?.unitCode === 'RI' || focusedLive?.unitCode === 'ICU'
+                ? 'Bed Terisi'
+                : 'Layanan Aktif'}
             </span>
           </div>
           <div className="flex flex-col items-center pl-3">
             <span className="text-[22px] font-extrabold font-mono tabular-nums text-[#15803D] dark:text-[#34D399] leading-none">
-              {Math.round(analytics.kpi.capaianSla)}%
+              {profileSlaText}
             </span>
             <span className="text-[11px] font-medium text-[#55695E] dark:text-[#9BB2A5] mt-1.5">
-              Capaian SLA
+              {focusedLive?.unitCode === 'RI' || focusedLive?.unitCode === 'ICU'
+                ? 'Okupansi BOR'
+                : 'Capaian SLA'}
             </span>
           </div>
         </div>
@@ -246,9 +284,15 @@ export function OverviewRightRail({
         <div className="space-y-1.5 overflow-y-auto pr-1 max-h-[360px] lg:max-h-[420px]">
           {directoryTab === 'units' ? (
             filteredUnits.length > 0 ? (
-              filteredUnits.slice(0, 10).map((u, idx) => {
+              filteredUnits.slice(0, 15).map((u, idx) => {
                 const isSelected = unitScope === u.unitCode;
                 const swatch = AVATAR_SWATCHES[idx % AVATAR_SWATCHES.length];
+                const live = unitDashboardsByCode.get(u.unitCode);
+                const rowMetric = live
+                  ? `${live.liveVolume.toLocaleString('id-ID')} ${
+                      u.unitCode === 'RI' || u.unitCode === 'ICU' ? 'terisi' : 'layanan'
+                    } · ${live.liveSlaPct === null ? 'TDD' : `${live.liveSlaPct.toFixed(1)}%`}`
+                  : `${u.total} layanan · ${formatPct(u.capaianSla)}`;
                 return (
                   <button
                     key={u.unitCode}
@@ -266,11 +310,19 @@ export function OverviewRightRail({
                       {u.unitCode.slice(0, 3)}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-bold text-[#0F1E17] dark:text-white truncate">
-                        {u.shortName}
-                      </p>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <p className="text-[13px] font-bold text-[#0F1E17] dark:text-white truncate">
+                          {u.shortName}
+                        </p>
+                        {live && (
+                          <span
+                            title="Modul terintegrasi live"
+                            className="w-1.5 h-1.5 rounded-full bg-[#10B981] shrink-0"
+                          />
+                        )}
+                      </div>
                       <p className="text-[11px] font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5] truncate mt-0.5">
-                        {u.total} layanan · {formatPct(u.capaianSla)}
+                        {rowMetric}
                       </p>
                     </div>
                   </button>
