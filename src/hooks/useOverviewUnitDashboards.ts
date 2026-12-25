@@ -63,12 +63,16 @@ export interface UseOverviewUnitDashboardsParams {
   refreshSignal: number;
 }
 
+type BdrsApiResponse =
+  | BdrsBootstrapBundle
+  | { bdrs?: BdrsBootstrapBundle; lowStockAlerts?: unknown[] };
+
 interface LiveRawState {
   rajal: RajalPublicTvPayload | null;
   igd: IgdPublicTvPayload | null;
   ranap: RanapPublicTvSummary | null;
   ipi: IpiPublicTvPayload | null;
-  bdrs: BdrsBootstrapBundle | null;
+  bdrs: BdrsApiResponse | null;
   ibs: IbsPublicTvPayload | null;
   lab: LabPublicTvPayload | null;
   rm: RmBootstrapBundle | null;
@@ -90,9 +94,17 @@ function pctOrTdd(num: number, den: number): number | null {
   return Math.round((num / den) * 1000) / 10;
 }
 
-function fmtPct(v: number | null): string {
-  if (v === null || !Number.isFinite(v)) return 'TDD';
+function fmtPct(v: number | null | undefined): string {
+  if (v === null || v === undefined || !Number.isFinite(v)) return 'TDD';
   return `${v.toFixed(1)}%`;
+}
+
+function unwrapBdrsBundle(resp: BdrsApiResponse | null): BdrsBootstrapBundle | null {
+  if (!resp || typeof resp !== 'object') return null;
+  if ('bdrs' in resp && resp.bdrs && typeof resp.bdrs === 'object') {
+    return resp.bdrs;
+  }
+  return resp as BdrsBootstrapBundle;
 }
 
 export function useOverviewUnitDashboards({
@@ -115,28 +127,31 @@ export function useOverviewUnitDashboards({
   const loadAll = useCallback(async () => {
     if (!enabled) return;
     setLoading(true);
-    const [rajal, igd, ranap, ipi, bdrs, ibs, lab, rm] = await Promise.allSettled([
-      canAccessRajal ? apiFetch<RajalPublicTvPayload>('/api/public/rajal-tv') : Promise.resolve(null),
-      canAccessIgd ? apiFetch<IgdPublicTvPayload>('/api/public/igd-tv') : Promise.resolve(null),
-      canAccessRanap ? apiFetch<RanapPublicTvSummary>('/api/public/ranap-tv') : Promise.resolve(null),
-      canAccessIpi ? apiFetch<IpiPublicTvPayload>('/api/public/ipi-tv') : Promise.resolve(null),
-      canAccessBdrs ? apiFetch<BdrsBootstrapBundle>('/api/bdrs/bootstrap') : Promise.resolve(null),
-      canAccessIbs ? apiFetch<IbsPublicTvPayload>('/api/public/ibs-tv') : Promise.resolve(null),
-      canAccessLab ? apiFetch<LabPublicTvPayload>('/api/public/lab-tv') : Promise.resolve(null),
-      canAccessRm ? apiFetch<RmBootstrapBundle>('/api/rm/bootstrap') : Promise.resolve(null),
-    ]);
+    try {
+      const [rajal, igd, ranap, ipi, bdrs, ibs, lab, rm] = await Promise.allSettled([
+        canAccessRajal ? apiFetch<RajalPublicTvPayload>('/api/public/rajal-tv') : Promise.resolve(null),
+        canAccessIgd ? apiFetch<IgdPublicTvPayload>('/api/public/igd-tv') : Promise.resolve(null),
+        canAccessRanap ? apiFetch<RanapPublicTvSummary>('/api/public/ranap-tv') : Promise.resolve(null),
+        canAccessIpi ? apiFetch<IpiPublicTvPayload>('/api/public/ipi-tv') : Promise.resolve(null),
+        canAccessBdrs ? apiFetch<BdrsApiResponse>('/api/bdrs/bootstrap') : Promise.resolve(null),
+        canAccessIbs ? apiFetch<IbsPublicTvPayload>('/api/public/ibs-tv') : Promise.resolve(null),
+        canAccessLab ? apiFetch<LabPublicTvPayload>('/api/public/lab-tv') : Promise.resolve(null),
+        canAccessRm ? apiFetch<RmBootstrapBundle>('/api/rm/bootstrap') : Promise.resolve(null),
+      ]);
 
-    setRaw({
-      rajal: rajal.status === 'fulfilled' ? rajal.value : null,
-      igd: igd.status === 'fulfilled' ? igd.value : null,
-      ranap: ranap.status === 'fulfilled' ? ranap.value : null,
-      ipi: ipi.status === 'fulfilled' ? ipi.value : null,
-      bdrs: bdrs.status === 'fulfilled' ? bdrs.value : null,
-      ibs: ibs.status === 'fulfilled' ? ibs.value : null,
-      lab: lab.status === 'fulfilled' ? lab.value : null,
-      rm: rm.status === 'fulfilled' ? rm.value : null,
-    });
-    setLoading(false);
+      setRaw({
+        rajal: rajal.status === 'fulfilled' ? rajal.value : null,
+        igd: igd.status === 'fulfilled' ? igd.value : null,
+        ranap: ranap.status === 'fulfilled' ? ranap.value : null,
+        ipi: ipi.status === 'fulfilled' ? ipi.value : null,
+        bdrs: bdrs.status === 'fulfilled' ? bdrs.value : null,
+        ibs: ibs.status === 'fulfilled' ? ibs.value : null,
+        lab: lab.status === 'fulfilled' ? lab.value : null,
+        rm: rm.status === 'fulfilled' ? rm.value : null,
+      });
+    } finally {
+      setLoading(false);
+    }
   }, [
     enabled,
     canAccessRajal,
@@ -158,24 +173,31 @@ export function useOverviewUnitDashboards({
 
     if (canAccessRajal) {
       const d = raw.rajal;
-      const wtrj = d?.patuhWtrjPercent ?? null;
+      const wtrj = typeof d?.patuhWtrjPercent === 'number' ? d.patuhWtrjPercent : null;
+      const totalKunj = Number(d?.totalKunjunganHariIni ?? 0);
       list.push({
         unitCode: 'RJ',
         tabKey: 'rajal',
         title: 'Rawat Jalan',
         shortLabel: 'Rawat Jalan',
-        subtitle: d ? `${d.poliTutupCount}/${d.poliKlinisTotal} poli tutup sensus` : 'Poliklinik & Loket',
+        subtitle: d
+          ? `${d.poliTutupCount ?? 0}/${d.poliKlinisTotal ?? 0} poli tutup sensus`
+          : 'Poliklinik & Loket',
         primaryLabel: 'Kunjungan Hari Ini',
-        primaryValue: d ? d.totalKunjunganHariIni.toLocaleString('id-ID') : '—',
+        primaryValue: d ? totalKunj.toLocaleString('id-ID') : '—',
         primarySub: d?.avgWtrjMenit != null ? `Rata WTRJ ${d.avgWtrjMenit} mnt` : 'WTRJ belum tercatat',
         statusText: wtrj === null ? 'TDD' : wtrj >= 80 ? 'Tercapai' : 'Evaluasi',
         statusTone: wtrj === null ? 'neutral' : wtrj >= 80 ? 'emerald' : 'amber',
         metrics: [
-          { label: 'Patuh WTRJ', value: fmtPct(wtrj), tone: wtrj !== null && wtrj >= 80 ? 'emerald' : wtrj !== null ? 'amber' : 'default' },
+          {
+            label: 'Patuh WTRJ',
+            value: fmtPct(wtrj),
+            tone: wtrj !== null && wtrj >= 80 ? 'emerald' : wtrj !== null ? 'amber' : 'default',
+          },
           { label: 'Jam Buka Tepat', value: fmtPct(d?.jamBukaTepatPercent ?? null), tone: 'teal' },
-          { label: 'Poli Aktif', value: d ? `${d.poliKlinisTotal}` : '—' },
+          { label: 'Poli Aktif', value: d ? `${d.poliKlinisTotal ?? 0}` : '—' },
         ],
-        liveVolume: d?.totalKunjunganHariIni ?? 0,
+        liveVolume: totalKunj,
         liveSlaPct: wtrj,
         tvTab: 'rajal',
       });
@@ -183,26 +205,30 @@ export function useOverviewUnitDashboards({
 
     if (canAccessIgd) {
       const d = raw.igd;
-      const active = d?.summary.activeCount ?? 0;
-      const red = d?.summary.redCount ?? 0;
-      const boarding = d?.summary.boardingCount ?? 0;
-      const free = d?.summary.freeBeds ?? 0;
-      const occPct = d ? pctOrTdd(active, d.totalBeds) : null;
+      const s = d?.summary;
+      const hasData = Boolean(d && s);
+      const active = Number(s?.activeCount ?? 0);
+      const red = Number(s?.redCount ?? 0);
+      const boarding = Number(s?.boardingCount ?? 0);
+      const free = Number(s?.freeBeds ?? 0);
+      const yellow = Number(s?.yellowCount ?? 0);
+      const totalBeds = Number(d?.totalBeds ?? 0);
+      const occPct = hasData ? pctOrTdd(active, totalBeds) : null;
       list.push({
         unitCode: 'IGD',
         tabKey: 'igd',
         title: 'IGD & PONEK',
         shortLabel: 'IGD',
-        subtitle: d ? `${free} bed kosong dari ${d.totalBeds} bed` : 'Triase & Emergency',
+        subtitle: hasData ? `${free} bed kosong dari ${totalBeds} bed` : 'Triase & Emergency',
         primaryLabel: 'Pasien Aktif',
-        primaryValue: d ? String(active) : '—',
-        primarySub: d ? `Merah ${red} · Kuning ${d.summary.yellowCount}` : 'Memuat status triase',
-        statusText: red > 0 ? `${red} Kritis` : boarding > 0 ? `${boarding} Boarding` : d ? 'Stabil' : '—',
-        statusTone: red > 0 ? 'rose' : boarding > 0 ? 'amber' : d ? 'emerald' : 'neutral',
+        primaryValue: hasData ? String(active) : '—',
+        primarySub: hasData ? `Merah ${red} · Kuning ${yellow}` : 'Memuat status triase',
+        statusText: red > 0 ? `${red} Kritis` : boarding > 0 ? `${boarding} Boarding` : hasData ? 'Stabil' : '—',
+        statusTone: red > 0 ? 'rose' : boarding > 0 ? 'amber' : hasData ? 'emerald' : 'neutral',
         metrics: [
-          { label: 'Triase Merah', value: d ? String(red) : '—', tone: red > 0 ? 'rose' : 'default' },
-          { label: 'Boarding', value: d ? String(boarding) : '—', tone: boarding > 0 ? 'amber' : 'default' },
-          { label: 'Bed Kosong', value: d ? String(free) : '—', tone: 'emerald' },
+          { label: 'Triase Merah', value: hasData ? String(red) : '—', tone: red > 0 ? 'rose' : 'default' },
+          { label: 'Boarding', value: hasData ? String(boarding) : '—', tone: boarding > 0 ? 'amber' : 'default' },
+          { label: 'Bed Kosong', value: hasData ? String(free) : '—', tone: 'emerald' },
         ],
         liveVolume: active,
         liveSlaPct: occPct,
@@ -212,24 +238,32 @@ export function useOverviewUnitDashboards({
 
     if (canAccessRanap) {
       const d = raw.ranap;
-      const bor = d ? Math.round(d.totals.borPercent * 10) / 10 : null;
+      const t = d?.totals;
+      const zones = Array.isArray(d?.zones) ? d.zones : [];
+      const hasData = Boolean(d && t);
+      const bor =
+        hasData && Number.isFinite(t?.borPercent)
+          ? Math.round(Number(t?.borPercent) * 10) / 10
+          : null;
       list.push({
         unitCode: 'RI',
         tabKey: 'ranap',
         title: 'Rawat Inap',
         shortLabel: 'Rawat Inap',
-        subtitle: d ? `${d.zones.length} zona bangsal aktif` : 'Ketersediaan Bed & BOR',
+        subtitle: hasData ? `${zones.length} zona bangsal aktif` : 'Ketersediaan Bed & BOR',
         primaryLabel: 'BOR Rumah Sakit',
         primaryValue: bor !== null ? `${bor.toFixed(1)}%` : '—',
-        primarySub: d ? `${d.totals.occupied} terisi / ${d.totals.total} bed` : 'Memuat kapasitas bed',
+        primarySub: hasData
+          ? `${t?.occupied ?? 0} terisi / ${t?.total ?? 0} bed`
+          : 'Memuat kapasitas bed',
         statusText: bor === null ? '—' : bor >= 60 && bor <= 85 ? 'Ideal' : bor > 85 ? 'Padat' : 'Longgar',
         statusTone: bor === null ? 'neutral' : bor >= 60 && bor <= 85 ? 'emerald' : bor > 85 ? 'rose' : 'amber',
         metrics: [
-          { label: 'Terisi', value: d ? String(d.totals.occupied) : '—' },
-          { label: 'Siap Pakai', value: d ? String(d.totals.ready) : '—', tone: 'emerald' },
-          { label: 'Pembersihan', value: d ? String(d.totals.cleaning) : '—', tone: 'amber' },
+          { label: 'Terisi', value: hasData ? String(t?.occupied ?? 0) : '—' },
+          { label: 'Siap Pakai', value: hasData ? String(t?.ready ?? 0) : '—', tone: 'emerald' },
+          { label: 'Pembersihan', value: hasData ? String(t?.cleaning ?? 0) : '—', tone: 'amber' },
         ],
-        liveVolume: d?.totals.occupied ?? 0,
+        liveVolume: Number(t?.occupied ?? 0),
         liveSlaPct: bor,
         tvTab: 'ranap',
       });
@@ -237,25 +271,27 @@ export function useOverviewUnitDashboards({
 
     if (canAccessIpi) {
       const d = raw.ipi;
-      const totalBed = d ? d.units.reduce((s, u) => s + u.total, 0) : 0;
-      const occupied = d ? d.units.reduce((s, u) => s + u.occupied, 0) : 0;
-      const ready = d ? d.units.reduce((s, u) => s + u.ready, 0) : 0;
-      const bor = d ? pctOrTdd(occupied, totalBed) : null;
+      const units = Array.isArray(d?.units) ? d.units : [];
+      const hasData = Boolean(d && Array.isArray(d.units));
+      const totalBed = units.reduce((s, u) => s + Number(u?.total ?? 0), 0);
+      const occupied = units.reduce((s, u) => s + Number(u?.occupied ?? 0), 0);
+      const ready = units.reduce((s, u) => s + Number(u?.ready ?? 0), 0);
+      const bor = hasData ? pctOrTdd(occupied, totalBed) : null;
       list.push({
         unitCode: 'ICU',
         tabKey: 'ipi',
         title: 'Intensif & Perina',
         shortLabel: 'Intensif',
-        subtitle: d ? `${d.units.length} unit (ICU/NICU/PICU/Perina)` : 'Perawatan Kritis',
+        subtitle: hasData ? `${units.length} unit (ICU/NICU/PICU/Perina)` : 'Perawatan Kritis',
         primaryLabel: 'Bed Terisi',
-        primaryValue: d ? `${occupied}/${totalBed}` : '—',
+        primaryValue: hasData ? `${occupied}/${totalBed}` : '—',
         primarySub: bor !== null ? `Okupansi ${bor.toFixed(1)}%` : 'Memuat data IPI',
         statusText: bor === null ? '—' : bor >= 90 ? 'Penuh' : 'Tersedia',
         statusTone: bor === null ? 'neutral' : bor >= 90 ? 'rose' : 'emerald',
         metrics: [
           { label: 'BOR IPI', value: fmtPct(bor), tone: bor !== null && bor >= 90 ? 'rose' : 'emerald' },
-          { label: 'Bed Ready', value: d ? String(ready) : '—', tone: 'teal' },
-          { label: 'Unit Aktif', value: d ? String(d.units.length) : '—' },
+          { label: 'Bed Ready', value: hasData ? String(ready) : '—', tone: 'teal' },
+          { label: 'Unit Aktif', value: hasData ? String(units.length) : '—' },
         ],
         liveVolume: occupied,
         liveSlaPct: bor,
@@ -264,12 +300,15 @@ export function useOverviewUnitDashboards({
     }
 
     if (canAccessBdrs) {
-      const d = raw.bdrs;
-      const availableBags = d ? d.bags.filter((b) => b.statusKantong === 'Tersedia').length : 0;
-      const openReqs = d ? d.requests.filter((r) => r.status !== 'Terpenuhi' && r.status !== 'Dibatalkan').length : 0;
-      const doneReqs = d ? d.requests.filter((r) => r.status === 'Terpenuhi').length : 0;
-      const totalReqs = d ? d.requests.filter((r) => r.status !== 'Dibatalkan').length : 0;
-      const fulfillPct = d ? pctOrTdd(doneReqs, totalReqs) : null;
+      const bundle = unwrapBdrsBundle(raw.bdrs);
+      const hasData = Boolean(bundle && Array.isArray(bundle.bags) && Array.isArray(bundle.requests));
+      const bags = Array.isArray(bundle?.bags) ? bundle.bags : [];
+      const requests = Array.isArray(bundle?.requests) ? bundle.requests : [];
+      const availableBags = bags.filter((b) => b.statusKantong === 'Tersedia').length;
+      const openReqs = requests.filter((r) => r.status !== 'Terpenuhi' && r.status !== 'Dibatalkan').length;
+      const doneReqs = requests.filter((r) => r.status === 'Terpenuhi').length;
+      const totalReqs = requests.filter((r) => r.status !== 'Dibatalkan').length;
+      const fulfillPct = hasData ? pctOrTdd(doneReqs, totalReqs) : null;
       list.push({
         unitCode: 'BDR',
         tabKey: 'bdrs',
@@ -277,25 +316,26 @@ export function useOverviewUnitDashboards({
         shortLabel: 'BDRS',
         subtitle: 'Bank Darah Rumah Sakit',
         primaryLabel: 'Stok Tersedia',
-        primaryValue: d ? String(availableBags) : '—',
-        primarySub: d ? `${openReqs} permintaan aktif` : 'Memuat stok darah',
-        statusText: !d ? '—' : availableBags < 5 ? 'Stok Rendah' : 'Aman',
-        statusTone: !d ? 'neutral' : availableBags < 5 ? 'rose' : 'emerald',
+        primaryValue: hasData ? String(availableBags) : '—',
+        primarySub: hasData ? `${openReqs} permintaan aktif` : 'Memuat stok darah',
+        statusText: !hasData ? '—' : availableBags < 5 ? 'Stok Rendah' : 'Aman',
+        statusTone: !hasData ? 'neutral' : availableBags < 5 ? 'rose' : 'emerald',
         metrics: [
-          { label: 'Order Aktif', value: d ? String(openReqs) : '—', tone: openReqs > 0 ? 'amber' : 'default' },
-          { label: 'Terpenuhi', value: d ? String(doneReqs) : '—', tone: 'emerald' },
+          { label: 'Order Aktif', value: hasData ? String(openReqs) : '—', tone: openReqs > 0 ? 'amber' : 'default' },
+          { label: 'Terpenuhi', value: hasData ? String(doneReqs) : '—', tone: 'emerald' },
           { label: 'Rasio Layani', value: fmtPct(fulfillPct) },
         ],
-        liveVolume: d ? availableBags + doneReqs : 0,
+        liveVolume: hasData ? availableBags + doneReqs : 0,
         liveSlaPct: fulfillPct,
       });
     }
 
     if (canAccessRadiologi) {
-      const radStats = analytics?.byUnit.find((u) => u.unitCode === 'RAD');
-      const total = radStats?.total ?? 0;
-      const pending = radStats?.pending ?? 0;
-      const sla = total > 0 ? Math.round((radStats?.capaianSla ?? 0) * 10) / 10 : null;
+      const byUnit = Array.isArray(analytics?.byUnit) ? analytics.byUnit : [];
+      const radStats = byUnit.find((u) => u.unitCode === 'RAD');
+      const total = Number(radStats?.total ?? 0);
+      const pending = Number(radStats?.pending ?? 0);
+      const sla = total > 0 ? Math.round(Number(radStats?.capaianSla ?? 0) * 10) / 10 : null;
       list.push({
         unitCode: 'RAD',
         tabKey: 'radiologi',
@@ -308,7 +348,11 @@ export function useOverviewUnitDashboards({
         statusText: sla === null ? 'TDD' : sla >= 80 ? 'Tercapai' : 'Evaluasi',
         statusTone: sla === null ? 'neutral' : sla >= 80 ? 'emerald' : 'amber',
         metrics: [
-          { label: 'Capaian SLA', value: fmtPct(sla), tone: sla !== null && sla >= 80 ? 'emerald' : sla !== null ? 'amber' : 'default' },
+          {
+            label: 'Capaian SLA',
+            value: fmtPct(sla),
+            tone: sla !== null && sla >= 80 ? 'emerald' : sla !== null ? 'amber' : 'default',
+          },
           { label: 'Antrean', value: String(pending), tone: pending > 0 ? 'amber' : 'default' },
           { label: 'Rata Durasi', value: total > 0 ? `${radStats?.avgMinutes ?? 0} m` : 'TDD' },
         ],
@@ -319,26 +363,29 @@ export function useOverviewUnitDashboards({
 
     if (canAccessIbs) {
       const d = raw.ibs;
-      const total = d?.counters.totalHariIni ?? 0;
-      const active = d?.counters.berlangsung ?? 0;
-      const readyRooms = d ? d.rooms.filter((r) => r.statusSaatIni === 'READY').length : 0;
-      const done = d?.counters.selesai ?? 0;
-      const pctDone = d ? pctOrTdd(done, total) : null;
+      const c = d?.counters;
+      const rooms = Array.isArray(d?.rooms) ? d.rooms : [];
+      const hasData = Boolean(d && c);
+      const total = Number(c?.totalHariIni ?? 0);
+      const active = Number(c?.berlangsung ?? 0);
+      const readyRooms = rooms.filter((r) => r.statusSaatIni === 'READY').length;
+      const done = Number(c?.selesai ?? 0);
+      const pctDone = hasData ? pctOrTdd(done, total) : null;
       list.push({
         unitCode: 'IBS',
         tabKey: 'ibs',
         title: 'Kamar Operasi (IBS)',
         shortLabel: 'IBS / OK',
-        subtitle: d ? `${readyRooms}/${d.rooms.length} Kamar OK siap` : 'Jadwal & Mutu Bedah',
+        subtitle: hasData ? `${readyRooms}/${rooms.length} Kamar OK siap` : 'Jadwal & Mutu Bedah',
         primaryLabel: 'Operasi Hari Ini',
-        primaryValue: d ? String(total) : '—',
-        primarySub: d ? `${active} berlangsung · ${d.counters.holding} holding` : 'Memuat status OK',
-        statusText: active > 0 ? 'Berlangsung' : d ? 'Siap' : '—',
-        statusTone: active > 0 ? 'amber' : d ? 'emerald' : 'neutral',
+        primaryValue: hasData ? String(total) : '—',
+        primarySub: hasData ? `${active} berlangsung · ${c?.holding ?? 0} holding` : 'Memuat status OK',
+        statusText: active > 0 ? 'Berlangsung' : hasData ? 'Siap' : '—',
+        statusTone: active > 0 ? 'amber' : hasData ? 'emerald' : 'neutral',
         metrics: [
-          { label: 'Selesai', value: d ? String(done) : '—', tone: 'emerald' },
-          { label: 'OK Ready', value: d ? `${readyRooms}/${d.rooms.length}` : '—', tone: 'teal' },
-          { label: 'PACU', value: d ? String(d.counters.pacu) : '—' },
+          { label: 'Selesai', value: hasData ? String(done) : '—', tone: 'emerald' },
+          { label: 'OK Ready', value: hasData ? `${readyRooms}/${rooms.length}` : '—', tone: 'teal' },
+          { label: 'PACU', value: hasData ? String(c?.pacu ?? 0) : '—' },
         ],
         liveVolume: total,
         liveSlaPct: pctDone,
@@ -348,9 +395,11 @@ export function useOverviewUnitDashboards({
 
     if (canAccessLab) {
       const d = raw.lab;
-      const total = d?.counters.totalHariIni ?? 0;
-      const cito = d?.counters.citoAktif ?? 0;
-      const tatPct = d?.counters.patuhTatPersen ?? null;
+      const c = d?.counters;
+      const hasData = Boolean(d && c);
+      const total = Number(c?.totalHariIni ?? 0);
+      const cito = Number(c?.citoAktif ?? 0);
+      const tatPct = typeof c?.patuhTatPersen === 'number' ? c.patuhTatPersen : null;
       list.push({
         unitCode: 'LAB',
         tabKey: 'laboratorium',
@@ -358,14 +407,22 @@ export function useOverviewUnitDashboards({
         shortLabel: 'Lab',
         subtitle: 'Patologi Klinik · 85 Test & NUHA',
         primaryLabel: 'Sampel Hari Ini',
-        primaryValue: d ? String(total) : '—',
-        primarySub: d ? `${cito} CITO aktif · ${d.counters.selesai} selesai` : 'Memuat antrean lab',
+        primaryValue: hasData ? String(total) : '—',
+        primarySub: hasData ? `${cito} CITO aktif · ${c?.selesai ?? 0} selesai` : 'Memuat antrean lab',
         statusText: tatPct === null ? 'TDD' : tatPct >= 80 ? 'Tercapai' : 'Evaluasi',
         statusTone: tatPct === null ? 'neutral' : tatPct >= 80 ? 'emerald' : 'amber',
         metrics: [
-          { label: 'Patuh TAT', value: fmtPct(tatPct), tone: tatPct !== null && tatPct >= 80 ? 'emerald' : tatPct !== null ? 'amber' : 'default' },
-          { label: 'Diproses', value: d ? String(d.counters.diproses + d.counters.validasi) : '—', tone: 'teal' },
-          { label: 'CITO Aktif', value: d ? String(cito) : '—', tone: cito > 0 ? 'rose' : 'default' },
+          {
+            label: 'Patuh TAT',
+            value: fmtPct(tatPct),
+            tone: tatPct !== null && tatPct >= 80 ? 'emerald' : tatPct !== null ? 'amber' : 'default',
+          },
+          {
+            label: 'Diproses',
+            value: hasData ? String(Number(c?.diproses ?? 0) + Number(c?.validasi ?? 0)) : '—',
+            tone: 'teal',
+          },
+          { label: 'CITO Aktif', value: hasData ? String(cito) : '—', tone: cito > 0 ? 'rose' : 'default' },
         ],
         liveVolume: total,
         liveSlaPct: tatPct,
@@ -375,13 +432,16 @@ export function useOverviewUnitDashboards({
 
     if (canAccessRm) {
       const d = raw.rm;
-      const total = d ? d.inap.length + d.jalan.length : 0;
-      const coded = d
-        ? d.inap.filter((x) => x.statusKoding === 'Sudah').length +
-          d.jalan.filter((x) => x.statusKoding === 'Sudah').length
-        : 0;
-      const codingPct = d ? pctOrTdd(coded, total) : null;
-      const pendingCount = d?.pending.length ?? 0;
+      const inap = Array.isArray(d?.inap) ? d.inap : [];
+      const jalan = Array.isArray(d?.jalan) ? d.jalan : [];
+      const pending = Array.isArray(d?.pending) ? d.pending : [];
+      const hasData = Boolean(d && Array.isArray(d.inap) && Array.isArray(d.jalan));
+      const total = inap.length + jalan.length;
+      const coded =
+        inap.filter((x) => x.statusKoding === 'Sudah').length +
+        jalan.filter((x) => x.statusKoding === 'Sudah').length;
+      const codingPct = hasData ? pctOrTdd(coded, total) : null;
+      const pendingCount = pending.length;
       list.push({
         unitCode: 'RM',
         tabKey: 'rm',
@@ -389,14 +449,22 @@ export function useOverviewUnitDashboards({
         shortLabel: 'Rekam Medis',
         subtitle: 'Coding Casemix & Pending Klaim',
         primaryLabel: 'Berkas Tercatat',
-        primaryValue: d ? total.toLocaleString('id-ID') : '—',
-        primarySub: d ? `${coded} sudah koding · ${pendingCount} pending` : 'Memuat data casemix',
+        primaryValue: hasData ? total.toLocaleString('id-ID') : '—',
+        primarySub: hasData ? `${coded} sudah koding · ${pendingCount} pending` : 'Memuat data casemix',
         statusText: codingPct === null ? 'TDD' : codingPct >= 90 ? 'Optimal' : 'Proses',
         statusTone: codingPct === null ? 'neutral' : codingPct >= 90 ? 'emerald' : 'amber',
         metrics: [
-          { label: 'Koding Selesai', value: fmtPct(codingPct), tone: codingPct !== null && codingPct >= 90 ? 'emerald' : 'amber' },
-          { label: 'Pending Klaim', value: d ? String(pendingCount) : '—', tone: pendingCount > 0 ? 'rose' : 'default' },
-          { label: 'Inap / Jalan', value: d ? `${d.inap.length}/${d.jalan.length}` : '—' },
+          {
+            label: 'Koding Selesai',
+            value: fmtPct(codingPct),
+            tone: codingPct !== null && codingPct >= 90 ? 'emerald' : 'amber',
+          },
+          {
+            label: 'Pending Klaim',
+            value: hasData ? String(pendingCount) : '—',
+            tone: pendingCount > 0 ? 'rose' : 'default',
+          },
+          { label: 'Inap / Jalan', value: hasData ? `${inap.length}/${jalan.length}` : '—' },
         ],
         liveVolume: total,
         liveSlaPct: codingPct,
