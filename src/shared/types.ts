@@ -1173,7 +1173,14 @@ export interface IgdPatient {
   targetWard: IgdTargetWard;
   bottleneckReason: string;
   notes: string;
+  linkedPonekId?: string;
   updatedAt: string;
+}
+
+export interface IgdStateBundle {
+  beds: IgdBed[];
+  staff: IgdStaff[];
+  patients: IgdPatient[];
 }
 
 export interface IgdBootstrapResponse {

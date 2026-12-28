@@ -21,6 +21,15 @@ import {
   DEFAULT_IGD_BEDS,
   IGD_ZONE_MAP,
 } from '../shared/igd';
+import type { IgdStateBundle } from '../shared/types';
+import type { PonekTrxRecord } from '../shared/ponek';
+import {
+  ensureFourPonekBedsInIgd,
+  reconcilePonekAndIgdStates,
+  syncDeleteFromIgdToPonek,
+  syncIgdPatientToPonek,
+} from '../shared/ponekIgdSync';
+import { getCachedPonekStateForPmkp, persistPonekStateExternal, readPonekStateExternal } from './ponekSupabase';
 
 const MISSING_MIGRATION_MSG =
   'Tabel IGD & PONEK belum tersedia di Supabase. Jalankan file supabase_migrate_igd_ponek.sql di SQL Editor Supabase terlebih dahulu.';
@@ -170,6 +179,48 @@ export async function fetchPublicIgdTvSupabase(): Promise<IgdPublicTvPayload> {
   };
 }
 
+export async function trySyncPonekIntoIgdSupabase(
+  rec: PonekTrxRecord,
+  syncFn: (r: PonekTrxRecord, igd: IgdStateBundle) => { synced: boolean; igdId?: string }
+): Promise<boolean> {
+  if (!supabase) return false;
+  try {
+    const bundle = await loadIgdBundle();
+    const igdState: IgdStateBundle = { beds: bundle.beds, staff: bundle.staff, patients: bundle.patients };
+    const before = igdState.patients.find((p) => (rec.linkedIgdId && p.id === rec.linkedIgdId) || p.linkedPonekId === rec.idPonek);
+    const res = syncFn(rec, igdState);
+    if (!res.synced || !res.igdId) return false;
+    const after = igdState.patients.find((p) => p.id === res.igdId);
+    if (!after) return false;
+    if (before) {
+      await supabase.from('igd_patients').update(patientToDb(after)).eq('id', after.id);
+    } else {
+      await supabase.from('igd_patients').insert(patientToDb(after));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function tryDeletePonekFromIgdSupabase(
+  idPonek: string,
+  delFn: (idPonek: string, igd: IgdStateBundle) => boolean
+): Promise<boolean> {
+  if (!supabase) return false;
+  try {
+    const bundle = await loadIgdBundle();
+    const igdState: IgdStateBundle = { beds: bundle.beds, staff: bundle.staff, patients: bundle.patients };
+    const target = igdState.patients.find((p) => p.linkedPonekId === idPonek);
+    const removed = delFn(idPonek, igdState);
+    if (!removed || !target) return false;
+    await supabase.from('igd_patients').delete().eq('id', target.id);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function loadIgdBundle(): Promise<IgdBootstrapResponse> {
   const sb = requireClient();
   const [bedsRes, staffRes, patRes] = await Promise.all([
@@ -181,10 +232,21 @@ async function loadIgdBundle(): Promise<IgdBootstrapResponse> {
   if (firstErr) {
     throw new Error(isMissingRelationOrRpc(firstErr) ? MISSING_MIGRATION_MSG : firstErr.message);
   }
+  const beds = ((bedsRes.data || []) as Record<string, unknown>[]).map(mapBed);
+  ensureFourPonekBedsInIgd(beds);
+  const patients = ((patRes.data || []) as Record<string, unknown>[]).map(mapPatient);
+  // Enrich linkedPonekId from cached ponek_state without altering Supabase igd_patients schema
+  const pCached = getCachedPonekStateForPmkp();
+  if (pCached) {
+    for (const p of patients) {
+      const match = pCached.ponekTrx.find((r) => r.linkedIgdId === p.id);
+      if (match) p.linkedPonekId = match.idPonek;
+    }
+  }
   return {
-    beds: ((bedsRes.data || []) as Record<string, unknown>[]).map(mapBed),
+    beds,
     staff: ((staffRes.data || []) as Record<string, unknown>[]).map(mapStaff),
-    patients: ((patRes.data || []) as Record<string, unknown>[]).map(mapPatient),
+    patients,
     serverTime: new Date().toISOString(),
   };
 }
@@ -260,7 +322,18 @@ export async function handleIgdSupabaseRequest<T>(
     };
     const { error } = await sb.from('igd_patients').insert(patientToDb(patient));
     if (error) throw new Error(isMissingRelationOrRpc(error) ? MISSING_MIGRATION_MSG : error.message);
-    return { ...(await loadIgdBundle()), patient, message: `Pasien ${patient.name} berhasil didaftarkan di ${patient.bedNumber}.` } as unknown as T;
+    let syncedMsg = '';
+    try {
+      const pState = await readPonekStateExternal();
+      const s = syncIgdPatientToPonek(patient, pState, user.namaLengkap);
+      if (s.synced) {
+        await persistPonekStateExternal(pState);
+        syncedMsg = ' & otomatis tersinkron ke PONEK & VK';
+      }
+    } catch {
+      // ignore if ponek store unavailable
+    }
+    return { ...(await loadIgdBundle()), patient, message: `Pasien ${patient.name} berhasil didaftarkan di ${patient.bedNumber}${syncedMsg}.` } as unknown as T;
   }
 
   const patMatch = rawPath.match(/^\/api\/igd\/patients\/([^/]+)$/);
@@ -305,7 +378,18 @@ export async function handleIgdSupabaseRequest<T>(
     };
     const { error } = await sb.from('igd_patients').update(patientToDb(updated)).eq('id', id);
     if (error) throw new Error(error.message);
-    return { ...(await loadIgdBundle()), patient: updated, message: `Data ${updated.name} tersimpan.` } as unknown as T;
+    let syncedMsg = '';
+    try {
+      const pState = await readPonekStateExternal();
+      const s = syncIgdPatientToPonek(updated, pState, user.namaLengkap, old.zone, old.bedNumber);
+      if (s.synced) {
+        await persistPonekStateExternal(pState);
+        syncedMsg = ' & tersinkron ke PONEK & VK';
+      }
+    } catch {
+      // ignore
+    }
+    return { ...(await loadIgdBundle()), patient: updated, message: `Data ${updated.name} tersimpan${syncedMsg}.` } as unknown as T;
   }
 
   if (patMatch && method === 'DELETE') {
@@ -313,8 +397,18 @@ export async function handleIgdSupabaseRequest<T>(
       throw new Error('Hanya Kepala Unit IGD/VK, Manajemen, atau Super Admin yang dapat menghapus data pasien.');
     }
     const id = decodeURIComponent(patMatch[1]);
+    const { data: oldRow } = await sb.from('igd_patients').select('*').eq('id', id).maybeSingle();
     const { error } = await sb.from('igd_patients').delete().eq('id', id);
     if (error) throw new Error(error.message);
+    if (oldRow) {
+      try {
+        const oldPat = mapPatient(oldRow as Record<string, unknown>);
+        const pState = await readPonekStateExternal();
+        if (syncDeleteFromIgdToPonek(oldPat, pState)) await persistPonekStateExternal(pState);
+      } catch {
+        // ignore
+      }
+    }
     return { ...(await loadIgdBundle()), message: 'Data pasien berhasil dihapus.' } as unknown as T;
   }
 
@@ -464,9 +558,17 @@ export async function handleIgdSupabaseRequest<T>(
       }))
     );
     const seedPatients = createInitialIgdPatients();
+    try {
+      const pState = await readPonekStateExternal();
+      const tmpIgd: IgdStateBundle = { beds: [...DEFAULT_IGD_BEDS], staff: createDefaultIgdStaff(nowIso), patients: seedPatients };
+      reconcilePonekAndIgdStates(tmpIgd, pState);
+      await persistPonekStateExternal(pState);
+    } catch {
+      // ignore
+    }
     const { error } = await sb.from('igd_patients').insert(seedPatients.map(patientToDb));
     if (error) throw new Error(isMissingRelationOrRpc(error) ? MISSING_MIGRATION_MSG : error.message);
-    return { ...(await loadIgdBundle()), message: 'Data simulasi IGD & PONEK berhasil direset ke kondisi awal.' } as unknown as T;
+    return { ...(await loadIgdBundle()), message: 'Data simulasi IGD berhasil direset & disinkronkan ulang dengan PONEK & VK.' } as unknown as T;
   }
 
   return null;

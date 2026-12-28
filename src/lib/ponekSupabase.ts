@@ -22,6 +22,8 @@ import {
   VkTrxRecord,
 } from '../shared/ponek';
 import { createInitialPonekSeed } from '../shared/ponekSeed';
+import { syncDeleteFromPonekToIgd, syncPonekRecordToIgd } from '../shared/ponekIgdSync';
+import { trySyncPonekIntoIgdSupabase, tryDeletePonekFromIgdSupabase } from './igdSupabase';
 
 const LOCAL_FALLBACK_KEY = 'sim_yanmed_ponek_local_fallback_v1';
 const STATE_ROW_ID = 'default';
@@ -161,6 +163,15 @@ function setBedStatus(state: PonekStateBundle, idBed: string, status: PonekBedSt
   if (typeof catatan === 'string' && catatan.trim() !== '') b.catatanBed = catatan.trim();
 }
 
+export async function readPonekStateExternal(): Promise<PonekStateBundle> {
+  const { state } = await readState();
+  return state;
+}
+
+export async function persistPonekStateExternal(next: PonekStateBundle): Promise<void> {
+  await persistState(next);
+}
+
 export async function fetchPublicPonekTvSupabase(): Promise<PonekPublicTvPayload> {
   const { state } = await readState();
   return computePonekPublicTvPayload(state, getPonekWibToday());
@@ -280,6 +291,7 @@ export async function handlePonekSupabaseRequest<T>(
       catatanStabilisasi: String(body.catatanStabilisasi || ''),
     };
     if (existingIdx >= 0) {
+      rec.linkedIgdId = state.ponekTrx[existingIdx].linkedIgdId || rec.linkedIgdId;
       state.ponekTrx[existingIdx] = rec;
       if (oldBed && oldBed !== rec.kodeBedPonek) setBedStatus(state, oldBed, 'CLEANING', '');
     } else {
@@ -288,8 +300,15 @@ export async function handlePonekSupabaseRequest<T>(
     if (rec.kodeBedPonek) {
       setBedStatus(state, rec.kodeBedPonek, rec.statusKunjungan === 'OBSERVASI' ? 'OCCUPIED' : 'CLEANING', rec.statusKunjungan === 'OBSERVASI' ? rec.idPonek : '');
     }
+    const syncedIgd = await trySyncPonekIntoIgdSupabase(rec, syncPonekRecordToIgd);
     await persistState(state);
-    return { success: true, record: rec, message: `Data IGD PONEK (${rec.idPonek}) tersimpan.` } as unknown as T;
+    return {
+      success: true,
+      record: rec,
+      message: syncedIgd
+        ? `Data IGD PONEK (${rec.idPonek}) tersimpan & otomatis tersinkron ke modul IGD.`
+        : `Data IGD PONEK (${rec.idPonek}) tersimpan.`,
+    } as unknown as T;
   }
 
   if (rawPath === '/api/ponek/transfer-vk' && method === 'POST') {
@@ -361,8 +380,9 @@ export async function handlePonekSupabaseRequest<T>(
     src.idVkTerkait = idVk;
     if (src.kodeBedPonek) setBedStatus(state, src.kodeBedPonek, 'CLEANING', '');
     setBedStatus(state, targetIdBedVk, 'OCCUPIED', idVk, 'Transfer dari PONEK');
+    await trySyncPonekIntoIgdSupabase(src, syncPonekRecordToIgd);
     await persistState(state);
-    return { success: true, idVk, record: vkRec, message: `${src.namaPasien} berhasil ditransfer ke ${targetIdBedVk} (${idVk}).` } as unknown as T;
+    return { success: true, idVk, record: vkRec, message: `${src.namaPasien} berhasil ditransfer ke ${targetIdBedVk} (${idVk}) & bed ${src.kodeBedPonek || 'PONEK'} otomatis bebas di IGD.` } as unknown as T;
   }
 
   if (rawPath === '/api/ponek/vk' && method === 'POST') {
@@ -454,6 +474,7 @@ export async function handlePonekSupabaseRequest<T>(
       const bed = state.ponekTrx[idx].kodeBedPonek;
       state.ponekTrx.splice(idx, 1);
       if (bed) setBedStatus(state, bed, 'READY', '');
+      await tryDeletePonekFromIgdSupabase(idRecord, syncDeleteFromPonekToIgd);
     }
     await persistState(state);
     return { success: true, message: `Transaksi ${idRecord} dihapus.` } as unknown as T;

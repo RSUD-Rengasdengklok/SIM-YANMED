@@ -168,6 +168,7 @@ export default function App() {
   const [ranapRefreshTick, setRanapRefreshTick] = useState(0);
   const [igdRefreshTick, setIgdRefreshTick] = useState(0);
   const [ponekRefreshTick, setPonekRefreshTick] = useState(0);
+  const [focusPonekId, setFocusPonekId] = useState<string | null>(null);
   const [ipiRefreshTick, setIpiRefreshTick] = useState(0);
   const [rajalRefreshTick, setRajalRefreshTick] = useState(0);
   const [ibsRefreshTick, setIbsRefreshTick] = useState(0);
@@ -1480,7 +1481,14 @@ export default function App() {
                 master={master}
                 refreshTick={igdRefreshTick}
                 onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'igd' })}
-                onOpenPonekModule={canPonek ? () => setActiveTab('ponek') : undefined}
+                onOpenPonekModule={
+                  canPonek
+                    ? (id) => {
+                        setFocusPonekId(id || null);
+                        setActiveTab('ponek');
+                      }
+                    : undefined
+                }
                 onToast={pushToast}
               />
             )}
@@ -1489,8 +1497,11 @@ export default function App() {
               <PonekView
                 user={user}
                 refreshTick={ponekRefreshTick}
+                focusPonekId={focusPonekId}
+                onFocusHandled={() => setFocusPonekId(null)}
                 onDataChanged={() => {
                   setPonekRefreshTick((n) => n + 1);
+                  setIgdRefreshTick((n) => n + 1);
                   setPmkpRefreshTick((n) => n + 1);
                 }}
                 onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ponek' })}

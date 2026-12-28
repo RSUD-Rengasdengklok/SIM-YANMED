@@ -428,6 +428,7 @@ interface IgdPatientDrawerProps {
   onClose: () => void;
   onSave: (id: string, patch: Partial<IgdPatient>) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
+  onOpenPonekDetail?: (idPonek?: string) => void;
 }
 
 export function IgdPatientDrawer({
@@ -443,6 +444,7 @@ export function IgdPatientDrawer({
   onClose,
   onSave,
   onDelete,
+  onOpenPonekDetail,
 }: IgdPatientDrawerProps) {
   const [draft, setDraft] = useState<IgdPatient | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -585,6 +587,22 @@ export function IgdPatientDrawer({
               {draft.age} thn · {draft.gender === 'P' ? 'Perempuan' : 'Laki-laki'} · Bed <span className="font-mono font-semibold">{draft.bedNumber}</span> · LOS <span className="font-mono font-semibold tabular-nums">{formatIgdDurationHM(losMs)}</span>
               {boardingMs > 0 ? <> · Boarding <span className="font-mono font-semibold tabular-nums text-amber-700 dark:text-amber-300">{formatIgdDurationHM(boardingMs)}</span></> : null}
             </p>
+            {draft.zone === 'PONEK' && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                <span className="text-emerald-700 dark:text-emerald-300">
+                  Tersinkron PONEK &amp; VK{draft.linkedPonekId ? ` · ${draft.linkedPonekId}` : ''}
+                </span>
+                {onOpenPonekDetail && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPonekDetail(draft.linkedPonekId)}
+                    className="cursor-pointer font-bold text-emerald-700 hover:underline dark:text-emerald-300"
+                  >
+                    Detail PONEK →
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           <button
             type="button"

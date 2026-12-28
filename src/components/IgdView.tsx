@@ -62,7 +62,7 @@ interface IgdViewProps {
   master: MasterDataBundle;
   refreshTick: number;
   onOpenTvDisplay: () => void;
-  onOpenPonekModule?: () => void;
+  onOpenPonekModule?: (focusPonekId?: string) => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -379,12 +379,12 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
             IGD Umum Command Center
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-emerald-200/70">
-            Pemantauan alur pasien gawat darurat umum, boarding rawat inap, dan 4 pilar penunjang. Layanan maternal-neonatal telah dipisahkan ke modul mandiri PONEK &amp; VK.
+            Pemantauan alur pasien gawat darurat umum, boarding rawat inap, dan 4 pilar penunjang. Zona PONEK (PNK-01 s.d. PNK-04) tersinkronisasi dua arah real-time dengan modul PONEK &amp; VK.
             {onOpenPonekModule && (
               <button
                 type="button"
-                onClick={onOpenPonekModule}
-                className="ml-2 font-bold text-emerald-700 hover:underline dark:text-emerald-300 cursor-pointer"
+                onClick={() => onOpenPonekModule()}
+                className="ml-2 cursor-pointer font-bold text-emerald-700 hover:underline dark:text-emerald-300"
               >
                 Buka Modul PONEK &amp; VK →
               </button>
@@ -638,6 +638,11 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
                             <div className="mt-0.5 text-[11px] text-slate-500 dark:text-emerald-200/60">
                               {IGD_ZONE_MAP[p.zone]?.shortLabel}
                             </div>
+                            {p.zone === 'PONEK' && (
+                              <div className="mt-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                                Tersinkron PONEK &amp; VK
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3 align-top min-w-[230px]">
                             <div className="font-bold text-slate-900 dark:text-white">
@@ -699,24 +704,38 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
                             )}
                           </td>
                           <td className="px-4 py-3 align-top text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                            {canWrite && stageMeta?.nextAction ? (
-                              <button
-                                type="button"
-                                disabled={submitting}
-                                onClick={() => handleQuickAdvance(p)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#166534] disabled:opacity-60"
-                              >
-                                {stageMeta.nextAction} <ChevronRight className="h-3 w-3" />
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedPatientId(p.id)}
-                                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-emerald-800 dark:text-emerald-100"
-                              >
-                                Detail
-                              </button>
-                            )}
+                            <div className="flex flex-col items-end gap-1.5">
+                              {canWrite && stageMeta?.nextAction ? (
+                                <button
+                                  type="button"
+                                  disabled={submitting}
+                                  onClick={() => handleQuickAdvance(p)}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-[#15803D] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#166534] disabled:opacity-60"
+                                >
+                                  {stageMeta.nextAction} <ChevronRight className="h-3 w-3" />
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedPatientId(p.id)}
+                                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-emerald-800 dark:text-emerald-100"
+                                >
+                                  Detail
+                                </button>
+                              )}
+                              {p.zone === 'PONEK' && onOpenPonekModule && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenPonekModule(p.linkedPonekId);
+                                  }}
+                                  className="cursor-pointer text-[10px] font-bold text-emerald-700 hover:underline dark:text-emerald-300"
+                                >
+                                  Detail PONEK →
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -778,9 +797,28 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
                             <p className="truncate text-[10px] text-slate-500 dark:text-emerald-200/70">
                               {pat.kodeIcd10 ? `${pat.kodeIcd10} · ` : ''}{pat.workingDiagnosis || pat.chiefComplaint}
                             </p>
-                            <p className="mt-1 font-mono text-[10px] font-bold tabular-nums text-amber-700 dark:text-amber-300">
-                              LOS {formatIgdDurationHM(getIgdLosMs(pat, nowMs))}
-                            </p>
+                            <div className="mt-1 flex items-center justify-between gap-2">
+                              <p className="font-mono text-[10px] font-bold tabular-nums text-amber-700 dark:text-amber-300">
+                                LOS {formatIgdDurationHM(getIgdLosMs(pat, nowMs))}
+                              </p>
+                              {pat.zone === 'PONEK' && onOpenPonekModule && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenPonekModule(pat.linkedPonekId);
+                                  }}
+                                  className="cursor-pointer text-[10px] font-bold text-emerald-700 hover:underline dark:text-emerald-300"
+                                >
+                                  Detail →
+                                </button>
+                              )}
+                            </div>
+                            {pat.zone === 'PONEK' && (
+                              <p className="mt-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">
+                                Tersinkron PONEK
+                              </p>
+                            )}
                           </div>
                         ) : (
                           <p className="mt-2 text-[11px] text-slate-400 dark:text-emerald-200/50">{b.capacityType}</p>
@@ -913,6 +951,14 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
         onClose={() => setSelectedPatientId(null)}
         onSave={handleSavePatient}
         onDelete={handleDeletePatient}
+        onOpenPonekDetail={
+          onOpenPonekModule
+            ? (id) => {
+                setSelectedPatientId(null);
+                onOpenPonekModule(id);
+              }
+            : undefined
+        }
       />
 
       {resetConfirmOpen && (
@@ -920,7 +966,7 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
           <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-emerald-900/60 dark:bg-[#0B1F16]">
             <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">Reset Data Simulasi IGD &amp; PONEK?</h4>
             <p className="mt-2 text-xs text-slate-600 dark:text-emerald-200/80">
-              Mengembalikan 21 bed, 9 staf IGD/PONEK, dan 6 skenario pasien ke data awal demo. Tindakan ini akan dicatat pada log audit.
+              Mengembalikan 22 bed (termasuk PNK-01 s.d. PNK-04), 9 staf IGD/PONEK, dan 6 skenario pasien ke data awal demo dengan rekonsiliasi otomatis ke modul PONEK &amp; VK. Tindakan ini akan dicatat pada log audit.
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button

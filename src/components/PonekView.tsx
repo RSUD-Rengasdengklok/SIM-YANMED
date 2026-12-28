@@ -51,6 +51,8 @@ type RekapSubTab = 'ponek' | 'vk' | 'emergensi' | 'rujukan' | 'tim' | 'inmSc';
 interface PonekViewProps {
   user: UserProfile;
   refreshTick?: number;
+  focusPonekId?: string | null;
+  onFocusHandled?: () => void;
   onDataChanged?: () => void;
   onOpenTvDisplay?: () => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info') => void;
@@ -101,6 +103,8 @@ function vkStatusLabel(status: string): string {
 export function PonekView({
   user,
   refreshTick = 0,
+  focusPonekId = null,
+  onFocusHandled,
   onDataChanged,
   onOpenTvDisplay,
   onToast,
@@ -172,6 +176,17 @@ export function PonekView({
   useEffect(() => {
     if (refreshTick > 0) fetchBootstrap(true);
   }, [refreshTick, fetchBootstrap]);
+
+  useEffect(() => {
+    if (!focusPonekId || !state) return;
+    const match = state.ponekTrx.find((r) => r.idPonek === focusPonekId);
+    setActiveTab('board');
+    if (match) {
+      setEditingPonek(match);
+      setPonekModalOpen(true);
+    }
+    onFocusHandled?.();
+  }, [focusPonekId, state, onFocusHandled]);
 
   const analytics = useMemo(() => {
     if (!state) return null;

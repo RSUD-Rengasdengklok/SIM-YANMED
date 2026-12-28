@@ -86,6 +86,7 @@ export interface PonekTrxRecord {
   disposisiAkhir: string;
   idVkTerkait: string;
   catatanStabilisasi: string;
+  linkedIgdId?: string;
 }
 
 export interface VkTrxRecord {

@@ -218,6 +218,14 @@ import {
   VkTrxRecord,
 } from './src/shared/ponek.ts';
 import {
+  ensureFourPonekBedsInIgd,
+  reconcilePonekAndIgdStates,
+  syncDeleteFromIgdToPonek,
+  syncDeleteFromPonekToIgd,
+  syncIgdPatientToPonek,
+  syncPonekRecordToIgd,
+} from './src/shared/ponekIgdSync.ts';
+import {
   AHRQ_QUESTIONS,
   computeAhrqAnalytics,
   computeIkpRiskGrading,
@@ -3454,11 +3462,32 @@ app.put('/api/ranap/references', requireAuth, (req: AuthedRequest, res) => {
 });
 
 // ===================== INSTALASI GAWAT DARURAT & PONEK (FLOWTRACK) =====================
+let reconcilingIgdPonek = false;
+function reconcileIgdPonekSafe(): void {
+  if (reconcilingIgdPonek) return;
+  reconcilingIgdPonek = true;
+  try {
+    if (!state.igd || !Array.isArray(state.igd.beds) || !Array.isArray(state.igd.staff) || !Array.isArray(state.igd.patients)) {
+      state.igd = createInitialIgdSeed();
+    }
+    if (!state.ponek) {
+      state.ponek = createInitialPonekSeed();
+    }
+    if (reconcilePonekAndIgdStates(state.igd, state.ponek)) {
+      saveState(state);
+    }
+  } finally {
+    reconcilingIgdPonek = false;
+  }
+}
+
 function ensureIgdState(): IgdStateBundle {
   if (!state.igd || !Array.isArray(state.igd.beds) || !Array.isArray(state.igd.staff) || !Array.isArray(state.igd.patients)) {
     state.igd = createInitialIgdSeed();
+    ensureFourPonekBedsInIgd(state.igd.beds);
     saveState(state);
   }
+  reconcileIgdPonekSafe();
   return state.igd;
 }
 
@@ -3562,10 +3591,22 @@ app.post('/api/igd/patients', requireAuth, (req: AuthedRequest, res) => {
     updatedAt: nowIso,
   };
   igd.patients.unshift(patient);
+  const pStateForSync = ensurePonekState();
+  const syncRes = syncIgdPatientToPonek(patient, pStateForSync, user.namaLengkap);
   saveState(state);
   pushAudit(user, 'INSERT', 'igd_patients', patient.id, 'IGD', `Registrasi IGD/PONEK ${patient.name} (${patient.bedNumber})`, null, patient as unknown as Record<string, unknown>);
   broadcastEvent('igd:updated', { action: 'patient_created', id: patient.id }, 'IGD');
-  res.status(201).json({ ...buildIgdBootstrapResponse(), patient, message: `Pasien ${patient.name} berhasil didaftarkan di ${patient.bedNumber}.` });
+  if (syncRes.synced) {
+    broadcastEvent('ponek:updated', { action: 'synced_from_igd', id: syncRes.idPonek }, 'ALL');
+    broadcastEvent('pmkp:updated', { action: 'ponek_sync', id: syncRes.idPonek }, 'ALL');
+  }
+  res.status(201).json({
+    ...buildIgdBootstrapResponse(),
+    patient,
+    message: syncRes.synced
+      ? `Pasien ${patient.name} didaftarkan di ${patient.bedNumber} & otomatis tersinkron ke PONEK & VK.`
+      : `Pasien ${patient.name} berhasil didaftarkan di ${patient.bedNumber}.`,
+  });
 });
 
 app.put('/api/igd/patients/:id', requireAuth, (req: AuthedRequest, res) => {
@@ -3612,10 +3653,22 @@ app.put('/api/igd/patients/:id', requireAuth, (req: AuthedRequest, res) => {
     updatedAt: new Date().toISOString(),
   };
   igd.patients[idx] = updated;
+  const pStateForSync = ensurePonekState();
+  const syncRes = syncIgdPatientToPonek(updated, pStateForSync, user.namaLengkap, old.zone, old.bedNumber);
   saveState(state);
   pushAudit(user, 'UPDATE', 'igd_patients', updated.id, 'IGD', `Memperbarui ${updated.name} -> tahap ${updated.flowStage} (${updated.bedNumber})`, old as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
   broadcastEvent('igd:updated', { action: 'patient_updated', id: updated.id }, 'IGD');
-  res.json({ ...buildIgdBootstrapResponse(), patient: updated, message: `Data ${updated.name} tersimpan.` });
+  if (syncRes.synced) {
+    broadcastEvent('ponek:updated', { action: 'synced_from_igd', id: syncRes.idPonek }, 'ALL');
+    broadcastEvent('pmkp:updated', { action: 'ponek_sync', id: syncRes.idPonek }, 'ALL');
+  }
+  res.json({
+    ...buildIgdBootstrapResponse(),
+    patient: updated,
+    message: syncRes.synced
+      ? `Data ${updated.name} tersimpan & tersinkron ke PONEK & VK.`
+      : `Data ${updated.name} tersimpan.`,
+  });
 });
 
 app.delete('/api/igd/patients/:id', requireAuth, (req: AuthedRequest, res) => {
@@ -3631,10 +3684,21 @@ app.delete('/api/igd/patients/:id', requireAuth, (req: AuthedRequest, res) => {
     return;
   }
   const [removed] = igd.patients.splice(idx, 1);
+  const pStateForSync = ensurePonekState();
+  const deletedPonek = syncDeleteFromIgdToPonek(removed, pStateForSync);
   saveState(state);
   pushAudit(user, 'DELETE', 'igd_patients', removed.id, 'IGD', `Menghapus data pasien ${removed.name} (${removed.id})`, removed as unknown as Record<string, unknown>, null);
   broadcastEvent('igd:updated', { action: 'patient_deleted', id: removed.id }, 'IGD');
-  res.json({ ...buildIgdBootstrapResponse(), message: `Data ${removed.name} berhasil dihapus.` });
+  if (deletedPonek) {
+    broadcastEvent('ponek:updated', { action: 'deleted_from_igd', id: removed.linkedPonekId }, 'ALL');
+    broadcastEvent('pmkp:updated', { action: 'ponek_sync' }, 'ALL');
+  }
+  res.json({
+    ...buildIgdBootstrapResponse(),
+    message: deletedPonek
+      ? `Data ${removed.name} dihapus & disinkronkan ke PONEK & VK.`
+      : `Data ${removed.name} berhasil dihapus.`,
+  });
 });
 
 app.post('/api/igd/beds', requireAuth, (req: AuthedRequest, res) => {
@@ -3835,10 +3899,15 @@ app.post('/api/igd/reset', requireAuth, (req: AuthedRequest, res) => {
     return;
   }
   state.igd = createInitialIgdSeed();
+  ensureFourPonekBedsInIgd(state.igd.beds);
+  if (state.ponek) {
+    reconcilePonekAndIgdStates(state.igd, state.ponek);
+  }
   saveState(state);
-  pushAudit(user, 'UPDATE', 'igd_patients', 'RESET', 'IGD', 'Mereset data operasional demo IGD & PONEK ke kondisi awal', null, null);
+  pushAudit(user, 'UPDATE', 'igd_patients', 'RESET', 'IGD', 'Mereset data operasional demo IGD & PONEK ke kondisi awal (dengan rekonsiliasi 4 bed PNK-01..04)', null, null);
   broadcastEvent('igd:updated', { action: 'reset' }, 'IGD');
-  res.json({ ...buildIgdBootstrapResponse(), message: 'Data simulasi IGD & PONEK berhasil direset ke kondisi awal.' });
+  broadcastEvent('ponek:updated', { action: 'reconciled_after_igd_reset' }, 'ALL');
+  res.json({ ...buildIgdBootstrapResponse(), message: 'Data simulasi IGD berhasil direset & disinkronkan ulang dengan PONEK & VK (4 bed PNK-01..04).' });
 });
 
 // ===================== MODUL REKAM MEDIS (RM) — KODING & KLAIM =====================
@@ -8725,6 +8794,7 @@ function ensurePonekState(): PonekStateBundle {
     state.ponek = createInitialPonekSeed();
     saveState(state);
   }
+  reconcileIgdPonekSafe();
   return state.ponek;
 }
 
@@ -8798,12 +8868,18 @@ app.post('/api/ponek/beds/cleanup', requireAuth, requirePonekAccess, (req: Authe
       }
     }
   }
+  if (state.igd) {
+    reconcilePonekAndIgdStates(state.igd, pState);
+  }
   saveState(state);
-  if (freed > 0) broadcastEvent('ponek:updated', { action: 'bed_cleanup', freed }, 'ALL');
+  if (freed > 0) {
+    broadcastEvent('ponek:updated', { action: 'bed_cleanup', freed }, 'ALL');
+    broadcastEvent('igd:updated', { action: 'ponek_bed_cleanup', freed }, 'IGD');
+  }
   res.json({
     success: true,
     freed,
-    message: freed > 0 ? `${freed} bed orphan berhasil dikembalikan ke Siap Pakai.` : 'Seluruh status bed sudah sinkron.',
+    message: freed > 0 ? `${freed} bed orphan berhasil dikembalikan ke Siap Pakai & disinkronkan ke IGD.` : 'Seluruh status bed sudah sinkron.',
   });
 });
 
@@ -8884,6 +8960,7 @@ app.post('/api/ponek/patients', requireAuth, requirePonekAccess, (req: AuthedReq
     catatanStabilisasi: String(b.catatanStabilisasi || ''),
   };
   if (existingIdx >= 0) {
+    rec.linkedIgdId = pState.ponekTrx[existingIdx].linkedIgdId || rec.linkedIgdId;
     pState.ponekTrx[existingIdx] = rec;
     if (oldBed && oldBed !== rec.kodeBedPonek) setPonekBedStatus(pState, oldBed, 'CLEANING', '');
   } else {
@@ -8892,11 +8969,22 @@ app.post('/api/ponek/patients', requireAuth, requirePonekAccess, (req: AuthedReq
   if (rec.kodeBedPonek) {
     setPonekBedStatus(pState, rec.kodeBedPonek, rec.statusKunjungan === 'OBSERVASI' ? 'OCCUPIED' : 'CLEANING', rec.statusKunjungan === 'OBSERVASI' ? rec.idPonek : '');
   }
+  const igdStateForSync = ensureIgdState();
+  const syncedToIgd = syncPonekRecordToIgd(rec, igdStateForSync);
   saveState(state);
   pushAudit(user, existingIdx >= 0 ? 'UPDATE' : 'INSERT', 'ponek_trx', rec.idPonek, 'VK', `${existingIdx >= 0 ? 'Memperbarui' : 'Mencatat'} pasien PONEK ${rec.noRm}`, null, { kodeBedPonek: rec.kodeBedPonek, triasePonek: rec.triasePonek });
   broadcastEvent('ponek:updated', { action: 'patient_saved', id: rec.idPonek }, 'ALL');
+  if (syncedToIgd.synced) {
+    broadcastEvent('igd:updated', { action: 'synced_from_ponek', id: syncedToIgd.igdId }, 'IGD');
+  }
   broadcastEvent('pmkp:updated', { action: 'ponek_sync', id: rec.idPonek }, 'ALL');
-  res.json({ success: true, record: rec, message: `Data IGD PONEK (${rec.idPonek}) tersimpan.` });
+  res.json({
+    success: true,
+    record: rec,
+    message: syncedToIgd.synced
+      ? `Data IGD PONEK (${rec.idPonek}) tersimpan & otomatis tersinkron ke modul IGD.`
+      : `Data IGD PONEK (${rec.idPonek}) tersimpan.`,
+  });
 });
 
 app.post('/api/ponek/transfer-vk', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
@@ -8982,10 +9070,21 @@ app.post('/api/ponek/transfer-vk', requireAuth, requirePonekAccess, (req: Authed
   src.idVkTerkait = idVk;
   if (src.kodeBedPonek) setPonekBedStatus(pState, src.kodeBedPonek, 'CLEANING', '');
   setPonekBedStatus(pState, targetIdBedVk, 'OCCUPIED', idVk, 'Transfer dari PONEK');
+  const igdStateForTransfer = ensureIgdState();
+  const transferSynced = syncPonekRecordToIgd(src, igdStateForTransfer);
   saveState(state);
   pushAudit(user, 'UPDATE', 'ponek_transfer_vk', idVk, 'VK', `Transfer 1-Klik ${src.idPonek} -> ${idVk} (${targetIdBedVk})`, null, { idPonek, idVk, targetIdBedVk });
   broadcastEvent('ponek:updated', { action: 'transfer_vk', idPonek, idVk }, 'ALL');
-  res.json({ success: true, idVk, record: vkRec, message: `${src.namaPasien} berhasil ditransfer ke ${targetIdBedVk} (${idVk}).` });
+  if (transferSynced.synced) {
+    broadcastEvent('igd:updated', { action: 'ponek_transferred_vk', id: transferSynced.igdId }, 'IGD');
+  }
+  broadcastEvent('pmkp:updated', { action: 'ponek_sync', id: idVk }, 'ALL');
+  res.json({
+    success: true,
+    idVk,
+    record: vkRec,
+    message: `${src.namaPasien} berhasil ditransfer ke ${targetIdBedVk} (${idVk}) & bed ${src.kodeBedPonek || 'PONEK'} otomatis bebas di IGD.`,
+  });
 });
 
 app.post('/api/ponek/vk', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
@@ -9084,6 +9183,7 @@ app.delete('/api/ponek/transaksi/:target/:idRecord', requireAuth, requirePonekAc
   const pState = ensurePonekState();
   const target = String(req.params.target || '').toUpperCase();
   const idRecord = String(req.params.idRecord || '').trim();
+  let syncedDeleteIgd = false;
   if (target === 'VK') {
     const idx = pState.vkTrx.findIndex((v) => v.idVk === idRecord);
     if (idx < 0) {
@@ -9102,12 +9202,18 @@ app.delete('/api/ponek/transaksi/:target/:idRecord', requireAuth, requirePonekAc
     const bed = pState.ponekTrx[idx].kodeBedPonek;
     pState.ponekTrx.splice(idx, 1);
     if (bed) setPonekBedStatus(pState, bed, 'READY', '');
+    if (state.igd) {
+      syncedDeleteIgd = syncDeleteFromPonekToIgd(idRecord, state.igd);
+    }
   }
   saveState(state);
   pushAudit(user, 'DELETE', target === 'VK' ? 'ponek_vk_trx' : 'ponek_trx', idRecord, 'VK', `Menghapus transaksi ${idRecord}`, null, null);
   broadcastEvent('ponek:updated', { action: 'deleted', target, idRecord }, 'ALL');
+  if (syncedDeleteIgd) {
+    broadcastEvent('igd:updated', { action: 'deleted_from_ponek', idPonek: idRecord }, 'IGD');
+  }
   broadcastEvent('pmkp:updated', { action: 'ponek_sync' }, 'ALL');
-  res.json({ success: true, message: `Transaksi ${idRecord} dihapus.` });
+  res.json({ success: true, message: syncedDeleteIgd ? `Transaksi ${idRecord} dihapus & disinkronkan ke IGD.` : `Transaksi ${idRecord} dihapus.` });
 });
 
 app.post('/api/ponek/sensus', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
