@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowUpRight,
+  Baby,
   BedDouble,
   ClipboardList,
   Database,
@@ -42,6 +43,7 @@ export type OverviewNavTarget =
   | 'operasional'
   | 'rajal'
   | 'igd'
+  | 'ponek'
   | 'ranap'
   | 'ipi'
   | 'bdrs'
@@ -96,6 +98,11 @@ const UNIT_ICON_META: Record<
     icon: Siren,
     iconClass: 'text-rose-600 dark:text-rose-400',
     bgClass: 'bg-rose-50 dark:bg-rose-950/50',
+  },
+  ponek: {
+    icon: Baby,
+    iconClass: 'text-blue-700 dark:text-blue-300',
+    bgClass: 'bg-blue-50 dark:bg-blue-950/50',
   },
   ranap: {
     icon: BedDouble,

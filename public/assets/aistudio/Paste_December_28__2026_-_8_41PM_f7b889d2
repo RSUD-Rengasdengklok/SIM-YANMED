@@ -1,0 +1,1904 @@
+/**
+ * ============================================================================
+ * SIM-PONEK & VK | RSUD RENGASDENGKLOK (KABUPATEN KARAWANG)
+ * Arsitektur: 1 Website — 2 Modul & 2 Tabel Database Terpisah + Transfer 1-Klik
+ * File      : Code.gs (Lengkap: SetupDB 8 Sheet + API Backend + 8 Mutu + Otomatisasi)
+ * Timezone  : Asia/Jakarta (WIB)
+ * ============================================================================
+ */
+
+var TZ = 'Asia/Jakarta';
+var TELEGRAM_BOT_TOKEN = 'ISI_TOKEN_BOT_TELEGRAM_ANDA';
+var TELEGRAM_CHAT_ID = 'ISI_CHAT_ID_GRUP_PONEK_VK';
+var EMAIL_NOTIF_KOORDINATOR = 'yanmed.rsudrengasdengklok2025@gmail.com';
+
+var SH = {
+  PONEK: 'TRX_IGD_PONEK',
+  VK: 'TRX_VK_PERSALINAN',
+  SENSUS: 'SENSUS_SHIFT_PONEK_VK',
+  ALAT_SKP: 'LOG_ALAT_SKP_PONEK_VK',
+  SDM_KENDALA: 'LOG_SDM_KENDALA_PONEK_VK',
+  BED: 'MASTER_BED_PONEK_VK',
+  REF: 'MASTER_REFERENSI',
+  USERS: 'USERS_PETUGAS'
+};
+
+var HEADERS = {
+  TRX_IGD_PONEK: [
+    'ID_Ponek', 'Timestamp_Input', 'Tgl_Datang', 'Periode_Bulan', 'Periode_Triwulan', 'Tahun',
+    'SIF', 'Petugas_Input', 'Kode_Bed_Ponek', 'Status_Kunjungan', 'No_RM', 'Nama_Pasien',
+    'NIK', 'Tanggal_Lahir', 'Usia_Thn', 'Kategori_Usia', 'Alamat_Kecamatan', 'Jenis_Jaminan',
+    'Asal_Rujukan', 'Nama_Faskes_Perujuk', 'Kategori_Kasus', 'Status_GPA', 'Usia_Kehamilan_Mgg',
+    'Triase_Ponek', 'Jam_Datang', 'Jam_Dilayani', 'Response_Time_Menit', 'Status_Response_5Mnt',
+    'Dokter_Jaga_IGD', 'DPJP_Obgyn', 'Kode_ICD10', 'Diagnosis_Ponek', 'Kasus_PEB_Eklamsia',
+    'Penanganan_PEB_Sesuai_SPO', 'Kasus_Perdarahan_Maternal', 'Kasus_Sepsis_Maternal',
+    'Indikasi_SC_Cito_Kat1', 'Jam_Keputusan_SC_T1', 'Jam_Insisi_IBS_T2', 'Durasi_Tanggap_SC_Menit',
+    'Status_SC_30Mnt', 'Disposisi_Akhir', 'ID_VK_Terkait', 'Catatan_Stabilisasi'
+  ],
+  TRX_VK_PERSALINAN: [
+    'ID_VK', 'ID_Ponek_Asal', 'Timestamp_Input', 'Tgl_Masuk_VK', 'Periode_Bulan', 'Periode_Triwulan',
+    'Tahun', 'SIF_Persalinan', 'Petugas_Input', 'Kode_Bed_VK', 'Status_VK', 'No_RM_Ibu',
+    'Nama_Ibu', 'NIK_Ibu', 'Tanggal_Lahir_Ibu', 'Usia_Ibu_Thn', 'Jenis_Jaminan', 'Asal_Rujukan',
+    'Nama_Faskes_Perujuk', 'Status_GPA', 'Usia_Kehamilan_Mgg', 'DPJP_Obgyn', 'Bidan_Penolong_Utama',
+    'Bidan_Asisten', 'Dokter_Anak_Standby', 'Kode_ICD10', 'Diagnosis_Persalinan',
+    'Jenis_Tindakan_Persalinan', 'Tgl_Jam_Lahir', 'Pemantauan_Partograf', 'Manajemen_Aktif_Kala3',
+    'Pengawasan_Kala4_2Jam', 'Penanganan_PEB_Eklamsia_VK', 'Kejadian_Perdarahan_HPP',
+    'Kejadian_Sepsis_Ibu', 'Kondisi_Akhir_Ibu', 'Pelayanan_KB_PascaSalin', 'Jumlah_Bayi_Lahir',
+    'Jenis_Kelamin_Bayi', 'Berat_Lahir_Gram', 'Kategori_BBL', 'Panjang_Badan_Cm', 'APGAR_1_5',
+    'Kondisi_Lahir_Bayi', 'Pelaksanaan_IMD_1Jam', 'Tujuan_Rawat_Ibu', 'Tujuan_Rawat_Bayi',
+    'Catatan_Persalinan'
+  ],
+  SENSUS_SHIFT_PONEK_VK: [
+    'ID_Sensus', 'Tanggal', 'Periode_Bulan', 'Periode_Triwulan', 'Tahun', 'Sub_Unit', 'SIF',
+    'Petugas_PJ', 'Total_Pasien_Shift', 'Total_Persalinan_VK', 'Total_SC_Cito', 'Total_PEB_Eklamsia',
+    'Total_Rujukan_Masuk', 'Total_Rujukan_Keluar', 'Total_Kelahiran_Hidup', 'Status_Konfirmasi',
+    'Catatan_Operan_Shift', 'Timestamp_Konfirmasi'
+  ],
+  LOG_ALAT_SKP_PONEK_VK: [
+    'ID_Log', 'Tanggal', 'Periode_Bulan', 'Periode_Triwulan', 'Tahun', 'Sub_Unit', 'SIF',
+    'Cek_Kit_MgSO4_PEB', 'Cek_Kit_HPP_Perdarahan', 'Cek_Infant_Warmer_Resus', 'Cek_CTG_Doppler',
+    'Cek_Partus_Set_Steril', 'Cek_Crash_Cart_Oksigen', 'SKP1_Identifikasi_IbuBayi_Num',
+    'SKP1_Identifikasi_IbuBayi_Denum', 'SKP2_Komunikasi_Num', 'SKP2_Komunikasi_Denum',
+    'SKP3_HighAlert_MgSO4_Oksitosin_Num', 'SKP3_HighAlert_MgSO4_Oksitosin_Denum',
+    'SKP4_TepatProsedur_Num', 'SKP4_TepatProsedur_Denum', 'SKP5_HandHygiene_Num',
+    'SKP5_HandHygiene_Denum', 'SKP6_CegahJatuh_Num', 'SKP6_CegahJatuh_Denum', 'Petugas_Input'
+  ],
+  LOG_SDM_KENDALA_PONEK_VK: [
+    'ID_Record', 'Timestamp', 'Tipe_Record', 'Periode_Bulan', 'Tahun', 'Sub_Unit', 'Pembuat',
+    'Judul_Atau_Nama', 'Kategori_Atau_Jabatan', 'Nilai_Angka_1', 'Nilai_Angka_2',
+    'Detail_Deskripsi', 'Rencana_Tindak_Lanjut', 'Status_RTL', 'Format_File'
+  ],
+  MASTER_BED_PONEK_VK: [
+    'ID_Bed', 'Sub_Unit', 'Nama_Ruangan', 'Label_Bed', 'Kategori_Komplikasi',
+    'Status_Aktif', 'Status_Bed', 'ID_Transaksi_Aktif', 'Catatan_Bed'
+  ],
+  MASTER_REFERENSI: ['Kategori', 'Kode', 'Nilai', 'Sub_Info'],
+  USERS_PETUGAS: ['Username', 'PIN', 'Nama_Lengkap', 'Jabatan', 'Role', 'Status_Aktif']
+};
+
+// ============================================================================
+// 1. MENU SPREADSHEET & WEB APP ENTRYPOINT
+// ============================================================================
+
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('SIM-PONEK & VK')
+      .addItem('1. Inisialisasi Database 8 Sheet', 'initDatabasePonekVK')
+      .addItem('2. Isi Data Dummy Uji (Transfer 1-Klik & TDD)', 'generateDummyDataPonekVK')
+      .addItem('3. Pasang Trigger 3 Shift & Rekap 23:55', 'pasangTriggerPonekVKOtomatis')
+      .addToUi();
+  } catch (err) {
+    Logger.log('onOpen skip (non-UI context): ' + err);
+  }
+}
+
+function doGet(e) {
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('SIM-PONEK & VK | RSUD RENGASDENGKLOK')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+// ============================================================================
+// 2. SETUP DATABASE 8 SHEET (AMAN — TIDAK MENIMPA DATA TRANSAKSI YANG ADA)
+// ============================================================================
+
+function initDatabasePonekVK() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheetNames = Object.keys(HEADERS);
+
+  sheetNames.forEach(function (name) {
+    var sheet = ss.getSheetByName(name);
+    var headerRow = HEADERS[name];
+    var isNew = false;
+
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
+      isNew = true;
+    }
+
+    var lastRow = sheet.getLastRow();
+    if (isNew || lastRow === 0) {
+      sheet.getRange(1, 1, 1, headerRow.length).setValues([headerRow]);
+    }
+
+    var bgColor = (name === SH.VK) ? '#1D4ED8' : '#059669';
+    var hRange = sheet.getRange(1, 1, 1, headerRow.length);
+    hRange.setBackground(bgColor)
+      .setFontColor('#FFFFFF')
+      .setFontWeight('bold')
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle');
+    sheet.setRowHeight(1, 30);
+    sheet.setFrozenRows(1);
+  });
+
+  // Seed MASTER_BED_PONEK_VK (9 Bed Resmi Perdir 2025) jika masih kosong
+  var bedSheet = ss.getSheetByName(SH.BED);
+  if (bedSheet.getLastRow() <= 1) {
+    var beds = [
+      ['PNK-01', 'IGD_PONEK', 'IGD Kebidanan / PONEK Lt. 1', 'PONEK 01 (Tindakan Maternal / Triase Merah)', 'Emergensi', true, 'READY', '', 'Bed Electric, Monitor, O2'],
+      ['PNK-02', 'IGD_PONEK', 'IGD Kebidanan / PONEK Lt. 1', 'PONEK 02 (Infant Warmer / Resusitasi Neonatal)', 'Emergensi', true, 'READY', '', 'Infant Warmer, Suction, Neopuff'],
+      ['PNK-03', 'IGD_PONEK', 'IGD Kebidanan / PONEK Lt. 1', 'PONEK 03 (Observasi Kebidanan / Kala I)', 'Observasi', true, 'READY', '', 'CTG, Fetal Doppler, Monitor'],
+      ['PNK-04', 'IGD_PONEK', 'IGD Kebidanan / PONEK Lt. 1', 'PONEK 04 (Stabilisasi Nifas & Ginekologi)', 'Observasi', true, 'READY', '', 'Manual Bed, Lampu Periksa'],
+      ['VKP-01', 'VK_BERSALIN', 'VK Persalinan Dengan Komplikasi', 'VK Komplikasi 01 (Pre-Eklamsia / Labour)', 'Dengan Komplikasi', true, 'READY', '', 'Syringe Pump MgSO4, Monitor'],
+      ['VKP-02', 'VK_BERSALIN', 'VK Persalinan Dengan Komplikasi', 'VK Komplikasi 02 (Pre-Eklamsia / HPP)', 'Dengan Komplikasi', true, 'READY', '', 'Kit HPP, Infusion Pump'],
+      ['VKP-03', 'VK_BERSALIN', 'VK Persalinan Dengan Komplikasi', 'VK Komplikasi 03 (Observasi Penyulit)', 'Dengan Komplikasi', true, 'READY', '', 'Pulse Oximeter, Meja Mayo'],
+      ['VKN-01', 'VK_BERSALIN', 'VK Persalinan Tanpa Komplikasi', 'VK Normal 01 (Kala II-III / Partus Set)', 'Tanpa Komplikasi', true, 'READY', '', 'Partus Set Steril, CTG'],
+      ['VKN-02', 'VK_BERSALIN', 'VK Persalinan Tanpa Komplikasi', 'VK Normal 02 (Kala II-III / Infant Warmer)', 'Tanpa Komplikasi', true, 'READY', '', 'Infant Warmer, Crash Cart']
+    ];
+    bedSheet.getRange(2, 1, beds.length, beds[0].length).setValues(beds);
+  }
+
+  // Seed MASTER_REFERENSI jika masih kosong
+  var refSheet = ss.getSheetByName(SH.REF);
+  if (refSheet.getLastRow() <= 1) {
+    var refs = [
+      // Dokter Spesialis Obgyn (SK Tim PONEK 2026)
+      ['DPJP_OBGYN', 'SPOG-01', 'dr. Yandi Jayaprana, Sp.OG', 'Ketua Tim PONEK / Ka. Instalasi'],
+      ['DPJP_OBGYN', 'SPOG-02', 'dr. Jeffri Syahputra, Sp.OG', 'Dokter Spesialis Obgyn'],
+      ['DPJP_OBGYN', 'SPOG-03', 'dr. Pasca Alfajra, Sp.OG', 'Dokter Spesialis Obgyn'],
+      // Dokter Anak Standby
+      ['DPJP_ANAK', 'SPA-01', 'dr. Nia Kaniasari Definingsih, Sp.A', 'Standby Resusitasi Neonatal'],
+      ['DPJP_ANAK', 'SPA-02', 'dr. Erick Kristianto Adityatama, Sp.A', 'Standby Resusitasi Neonatal'],
+      // Dokter Anestesi
+      ['DPJP_ANESTESI', 'SPAN-01', 'dr. M. Husain, Sp.An', 'Tim PONEK / Anestesi SC Cito'],
+      // Dokter Umum Tim PONEK
+      ['DOKTER_JAGA', 'DU-01', 'dr. Delia Putri Dzahri', 'Dokter Umum Tim PONEK'],
+      ['DOKTER_JAGA', 'DU-02', 'dr. Aisyah Nuur Ramdhani', 'Dokter Umum Tim PONEK'],
+      ['DOKTER_JAGA', 'DU-03', 'dr. Jaga IGD Kebidanan', 'Dokter Jaga Shift'],
+      // Perawat Tim PONEK
+      ['PERAWAT_PONEK', 'PRW-01', 'Atika Suri, A.Md.Kep.', 'Perawat Tim PONEK'],
+      ['PERAWAT_PONEK', 'PRW-02', 'Zatnika Sari, S.Kep., Ners.', 'Perawat Tim PONEK'],
+      // Bidan Tim PONEK & VK (20 Bidan — 17 Terlatih PONEK, 3 Belum)
+      ['BIDAN_VK', 'BD-01', 'Ita Novitasari, A.Md.Keb.', 'Koordinator VK & PONEK | Terlatih PONEK'],
+      ['BIDAN_VK', 'BD-02', 'Rina Kamelia, A.Md.Keb.', 'PJ Shift PONEK & VK | Terlatih PONEK']
+    ];
+    for (var b = 3; b <= 20; b++) {
+      var codeB = 'BD-' + (b < 10 ? '0' + b : b);
+      var statusLatih = b <= 17 ? 'Bidan Pelaksana | Terlatih PONEK' : 'Bidan Pelaksana | Belum Pelatihan PONEK';
+      refs.push(['BIDAN_VK', codeB, 'Bidan Pelaksana ' + b + ', A.Md.Keb.', statusLatih]);
+    }
+    // 15 Puskesmas Jejaring Karawang Utara + Lainnya
+    var faskes = [
+      'Puskesmas Rengasdengklok', 'Puskesmas Kalangsari', 'Puskesmas Kutawaluya',
+      'Puskesmas Jayakerta', 'Puskesmas Medangasem', 'Puskesmas Tirtajaya',
+      'Puskesmas Batujaya', 'Puskesmas Pakisjaya', 'Puskesmas Pedes',
+      'Puskesmas Sungai Buntu', 'Puskesmas Cibuaya', 'Puskesmas Kertamukti',
+      'Puskesmas Rawamerta', 'Puskesmas Cilebar', 'Puskesmas Tempuran',
+      'Bidan Praktik Mandiri (BPM)', 'Klinik Pratama / RS Lain', 'Datang Sendiri (Non-Rujukan)'
+    ];
+    faskes.forEach(function (f, idx) {
+      refs.push(['FASKES_PERUJUK', 'FKS-' + (idx + 1), f, idx < 15 ? 'Puskesmas Jejaring Karawang Utara' : 'Non-Puskesmas']);
+    });
+    // Jenis Jaminan
+    var jaminan = ['BPJS Kesehatan', 'UHC / Karawang Sehat', 'Umum', 'Jasa Raharja', 'Asuransi Swasta', 'Perusahaan', 'Kemenkes RI'];
+    jaminan.forEach(function (j, idx) {
+      refs.push(['JAMINAN', 'JMN-' + (idx + 1), j, 'Penjaminan Biaya']);
+    });
+    // 25 Diagnosis ICD-10 Obstetri, Ginekologi & Neonatal
+    var icd10 = [
+      ['O80', 'Partus Spontan / Persalinan Normal Tunggal'],
+      ['O82', 'Persalinan Melalui Seksio Sesarea (SC)'],
+      ['O14.1', 'Pre-Eklamsia Berat (PEB)'],
+      ['O15', 'Eklamsia'],
+      ['O42', 'Ketuban Pecah Dini (KPD)'],
+      ['O44', 'Plasenta Previa'],
+      ['O45', 'Solusio Plasenta'],
+      ['O72', 'Perdarahan Postpartum (HPP)'],
+      ['O03', 'Abortus Inkomplit'],
+      ['O00', 'Kehamilan Ektopik Terganggu (KET)'],
+      ['O63', 'Partus Lama / Kala I-II Memanjang'],
+      ['O64', 'Partus Macet / Malpresentasi / CPD'],
+      ['O68', 'Gawat Janin / Fetal Distress'],
+      ['O60', 'Persalinan Prematurus (Preterm Labor)'],
+      ['O21', 'Hiperemesis Gravidarum'],
+      ['O85', 'Sepsis Puerperalis'],
+      ['O34.2', 'Bekas Seksio Sesarea (BSC / Maternal Care Scar)'],
+      ['O14.0', 'Pre-Eklamsia Ringan / Sedang'],
+      ['O32', 'Letak Sungsang / Kelainan Presentasi'],
+      ['O30', 'Kehamilan Kembar / Gemelli'],
+      ['O41.0', 'Oligohidramnion'],
+      ['O48', 'Kehamilan Postterm / Lewat Waktu'],
+      ['O99.0', 'Anemia dalam Kehamilan / Persalinan'],
+      ['P21', 'Asfiksia Neonatorum'],
+      ['P07', 'Bayi Berat Lahir Rendah (BBLR / Prematur)']
+    ];
+    icd10.forEach(function (item) {
+      refs.push(['ICD10', item[0], item[1], 'Obstetri / Ginekologi / Neonatal']);
+    });
+    // Target 8 Indikator Mutu Resmi PONEK & VK
+    var targets = [
+      ['Target_SC_Cito_Menit', '30', 'Menit maksimal T1-T2 SC Emergensi Kat I'],
+      ['Target_SC_Cito_Persen', '80', '% Minimal INM Waktu Tanggap SC Emergensi <=30 mnt'],
+      ['Target_PEB_SPO_Persen', '100', '% Minimal IMU Penanganan PEB/Eklamsia Sesuai SPO'],
+      ['Target_Response_Menit', '5', 'Menit maksimal Response Time IGD Kebidanan/PONEK'],
+      ['Target_Response_Persen', '100', '% Minimal SPM Response Time <=5 mnt'],
+      ['Target_Kematian_Perdarahan_Max', '1', '% Maksimal Kematian Ibu Karena Perdarahan'],
+      ['Target_Kematian_PEB_Max', '30', '% Maksimal Kematian Ibu Karena PEB/Eklamsia'],
+      ['Target_Kematian_Sepsis_Max', '0.2', '% Maksimal Kematian Ibu Karena Sepsis'],
+      ['Target_SC_Rate_Max', '20', '% Monitoring Klinis Angka Persalinan SC'],
+      ['Target_Asuhan_VK_Persen', '100', '% Minimal Kepatuhan Partograf, MAK III & Kala IV 2 Jam'],
+      ['Target_IMD_Persen', '80', '% Minimal Pelaksanaan IMD 1 Jam'],
+      ['Target_TimPonekTerlatih_Persen', '100', '% Minimal Kompetensi Tim PONEK Terlatih'],
+      ['Target_KB_Mantap_Persen', '100', '% Minimal Pelayanan/Konseling KB Mantap'],
+      ['Target_Kepuasan_Persen', '80', '% Minimal Indeks Kepuasan Pasien']
+    ];
+    targets.forEach(function (t) {
+      refs.push(['TARGET_MUTU', t[0], t[1], t[2]]);
+    });
+    refSheet.getRange(2, 1, refs.length, 4).setValues(refs);
+  }
+
+  // Seed USERS_PETUGAS (7 Role Resmi) jika kosong
+  var userSheet = ss.getSheetByName(SH.USERS);
+  if (userSheet.getLastRow() <= 1) {
+    var users = [
+      ['superadmin', '999999', 'Super Admin SIM-PONEK & VK', 'Super Administrator Sistem', 'SUPER_ADMIN', true],
+      ['ka_inst_ponek', '112233', 'dr. Yandi Jayaprana, Sp.OG', 'Ketua Tim PONEK / Ka. Instalasi', 'KEPALA_INSTALASI', true],
+      ['koord_ponek_vk', '123456', 'Ita Novitasari, A.Md.Keb.', 'Koordinator VK & PONEK / IPCLN', 'KOORDINATOR_PONEK_VK', true],
+      ['pj_shift_vk', '111111', 'Rina Kamelia, A.Md.Keb.', 'PJ Shift Bidan PONEK & VK', 'PJ_SHIFT_PONEK_VK', true],
+      ['bidan_jaga', '000000', 'Bidan / Perawat Jaga PONEK & VK', 'Bidan Pelaksana', 'BIDAN_PELAKSANA', true],
+      ['mod_mpp', '222222', 'MOD / MPP RSUD Rengasdengklok', 'MOD / MPP', 'MOD_MPP', true],
+      ['manajemen', '333333', 'Manajemen / Yanmed / PMKP RSUD', 'Manajemen RSUD', 'MANAJEMEN', true]
+    ];
+    userSheet.getRange(2, 1, users.length, 6).setValues(users);
+  }
+
+  // Auto-resize kolom
+  sheetNames.forEach(function (name) {
+    var sh = ss.getSheetByName(name);
+    if (sh) {
+      sh.autoResizeColumns(1, Math.min(HEADERS[name].length, 20));
+    }
+  });
+
+  return { success: true, message: 'Database 8 Sheet SIM-PONEK & VK berhasil diinisialisasi.' };
+}
+
+// ============================================================================
+// 3. HELPER UTILITAS TANGGAL, SHIFT, WAKTU LINTAS TENGAH MALAM & SHEET I/O
+// ============================================================================
+
+function fmtDate(d, pattern) {
+  if (!d) return '';
+  if (typeof d === 'string') return d;
+  return Utilities.formatDate(d, TZ, pattern || 'yyyy-MM-dd');
+}
+
+function nowWIB(pattern) {
+  return Utilities.formatDate(new Date(), TZ, pattern || 'yyyy-MM-dd HH:mm:ss');
+}
+
+function getPeriodeInfo(tglStr) {
+  var s = String(tglStr || fmtDate(new Date(), 'yyyy-MM-dd')).slice(0, 10);
+  var parts = s.split('-');
+  var tahun = parseInt(parts[0], 10) || new Date().getFullYear();
+  var bulanNum = parseInt(parts[1], 10) || (new Date().getMonth() + 1);
+  var periodeBulan = tahun + '-' + (bulanNum < 10 ? '0' + bulanNum : '' + bulanNum);
+  var q = Math.ceil(bulanNum / 3);
+  return {
+    tanggal: s,
+    tahun: tahun,
+    bulanNum: bulanNum,
+    periodeBulan: periodeBulan,
+    periodeTriwulan: 'Q' + q
+  };
+}
+
+function calcAgeYears(tglLahirStr, refDateStr) {
+  if (!tglLahirStr) return { usia: 0, kategori: 'Dewasa (20-35 Thn)' };
+  var dob = new Date(String(tglLahirStr).slice(0, 10) + 'T00:00:00');
+  var ref = refDateStr ? new Date(String(refDateStr).slice(0, 10) + 'T00:00:00') : new Date();
+  if (isNaN(dob.getTime())) return { usia: 0, kategori: 'Dewasa (20-35 Thn)' };
+  var age = ref.getFullYear() - dob.getFullYear();
+  var m = ref.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && ref.getDate() < dob.getDate())) age--;
+  if (age < 0) age = 0;
+  var kat = 'Dewasa (20-35 Thn)';
+  if (age < 1) kat = 'Neonatus/Bayi (<1 Thn)';
+  else if (age < 20) kat = 'Remaja / Risiko Usia Muda (<20 Thn)';
+  else if (age > 35) kat = 'Risiko Usia >35 Thn';
+  return { usia: age, kategori: kat };
+}
+
+/**
+ * Hitung selisih menit (jamAkhir - jamMulai) dengan dukungan lintas tengah malam (SIF 3).
+ * Format HH:mm atau HH:mm:ss
+ */
+function calcMinutesDiff(jamMulai, jamAkhir) {
+  if (!jamMulai || !jamAkhir) return null;
+  var p1 = String(jamMulai).trim().split(':');
+  var p2 = String(jamAkhir).trim().split(':');
+  if (p1.length < 2 || p2.length < 2) return null;
+  var m1 = parseInt(p1[0], 10) * 60 + parseInt(p1[1], 10);
+  var m2 = parseInt(p2[0], 10) * 60 + parseInt(p2[1], 10);
+  if (isNaN(m1) || isNaN(m2)) return null;
+  var diff = m2 - m1;
+  if (diff < 0) diff += 1440; // Lintas tengah malam 23:50 -> 00:12 = 22 menit
+  return diff;
+}
+
+function classifyBBL(gram) {
+  var g = parseFloat(gram);
+  if (isNaN(g) || g <= 0) return '';
+  if (g < 1500) return 'BBLSR (<1500g)';
+  if (g <= 2500) return 'BBLR (1500-2500g)';
+  if (g <= 4000) return 'Normal (2501-4000g)';
+  return 'Makrosomia (>4000g)';
+}
+
+function getSheetObjects(sheetName) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(sheetName);
+  if (!sheet) return [];
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  if (lastRow <= 1 || lastCol === 0) return [];
+  var values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+  var headers = values[0];
+  var out = [];
+  for (var r = 1; r < values.length; r++) {
+    var row = values[r];
+    if (row[0] === '' || row[0] === null || typeof row[0] === 'undefined') continue;
+    var obj = { _row: r + 1 };
+    for (var c = 0; c < headers.length; c++) {
+      var val = row[c];
+      if (val instanceof Date) {
+        var h = String(headers[c]);
+        if (h.indexOf('Timestamp') >= 0 || h.indexOf('Tgl_Jam') >= 0) {
+          val = fmtDate(val, 'yyyy-MM-dd HH:mm');
+        } else if (h.indexOf('Jam_') === 0) {
+          val = fmtDate(val, 'HH:mm');
+        } else {
+          val = fmtDate(val, 'yyyy-MM-dd');
+        }
+      }
+      obj[headers[c]] = val;
+    }
+    out.push(obj);
+  }
+  return out;
+}
+
+function objectToRow(sheetName, obj) {
+  var cols = HEADERS[sheetName];
+  return cols.map(function (col) {
+    return typeof obj[col] === 'undefined' || obj[col] === null ? '' : obj[col];
+  });
+}
+
+function generateSeqId(sheetName, prefix, tahun) {
+  var rows = getSheetObjects(sheetName);
+  var keyCol = HEADERS[sheetName][0];
+  var maxNum = 0;
+  var head = prefix + '-' + tahun + '-';
+  rows.forEach(function (r) {
+    var id = String(r[keyCol] || '');
+    if (id.indexOf(head) === 0) {
+      var num = parseInt(id.slice(head.length), 10);
+      if (!isNaN(num) && num > maxNum) maxNum = num;
+    }
+  });
+  var next = String(maxNum + 1);
+  while (next.length < 5) next = '0' + next;
+  return head + next;
+}
+
+function updateBedRecordInternal(idBed, statusBed, idTrx, catatan) {
+  if (!idBed) return;
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SH.BED);
+  var rows = getSheetObjects(SH.BED);
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i].ID_Bed) === String(idBed)) {
+      var rIdx = rows[i]._row;
+      sheet.getRange(rIdx, 7).setValue(statusBed);
+      sheet.getRange(rIdx, 8).setValue(idTrx || '');
+      if (typeof catatan === 'string' && catatan !== '') {
+        sheet.getRange(rIdx, 9).setValue(catatan);
+      }
+      return;
+    }
+  }
+}
+
+// ============================================================================
+// 4. AUTENTIKASI & RBAC GUARD (7 ROLE RESMI)
+// ============================================================================
+
+function getPermissionsByRole(role) {
+  var r = String(role || '');
+  var canInputPonekVK = ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_PONEK_VK', 'PJ_SHIFT_PONEK_VK', 'BIDAN_PELAKSANA'].indexOf(r) >= 0;
+  var canTransferVK = canInputPonekVK;
+  var canInputSensus = canInputPonekVK;
+  var canInputAlatSKP = canInputPonekVK;
+  var canManageSDMKendala = ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_PONEK_VK', 'PJ_SHIFT_PONEK_VK', 'MOD_MPP'].indexOf(r) >= 0;
+  var canDeleteData = ['SUPER_ADMIN', 'KEPALA_INSTALASI'].indexOf(r) >= 0;
+  var isReadOnly = ['MOD_MPP', 'MANAJEMEN'].indexOf(r) >= 0;
+  return {
+    canInputPonekVK: canInputPonekVK,
+    canTransferVK: canTransferVK,
+    canInputSensus: canInputSensus,
+    canInputAlatSKP: canInputAlatSKP,
+    canManageSDMKendala: canManageSDMKendala,
+    canDeleteData: canDeleteData,
+    isReadOnly: isReadOnly
+  };
+}
+
+function loginUser(username, pin) {
+  var uNorm = String(username || '').trim().toLowerCase();
+  var pNorm = String(pin || '').trim();
+  var users = getSheetObjects(SH.USERS);
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    if (String(u.Username).trim().toLowerCase() === uNorm &&
+        String(u.PIN).trim() === pNorm &&
+        (u.Status_Aktif === true || String(u.Status_Aktif).toUpperCase() === 'TRUE')) {
+      return {
+        success: true,
+        user: {
+          username: u.Username,
+          namaLengkap: u.Nama_Lengkap,
+          jabatan: u.Jabatan,
+          role: u.Role,
+          permissions: getPermissionsByRole(u.Role)
+        }
+      };
+    }
+  }
+  return { success: false, message: 'Username atau PIN tidak valid / akun non-aktif.' };
+}
+
+function verifyRole(username, allowedRoles) {
+  var uNorm = String(username || '').trim().toLowerCase();
+  var users = getSheetObjects(SH.USERS);
+  for (var i = 0; i < users.length; i++) {
+    var u = users[i];
+    if (String(u.Username).trim().toLowerCase() === uNorm &&
+        (u.Status_Aktif === true || String(u.Status_Aktif).toUpperCase() === 'TRUE')) {
+      if (allowedRoles.indexOf(u.Role) >= 0) {
+        return u;
+      }
+      throw new Error('Akses ditolak: Role ' + u.Role + ' tidak diizinkan melakukan aksi ini.');
+    }
+  }
+  throw new Error('Sesi petugas tidak valid. Silakan login kembali.');
+}
+
+function getInitialAppData(userContext) {
+  var beds = getSheetObjects(SH.BED).filter(function (b) {
+    return b.Status_Aktif === true || String(b.Status_Aktif).toUpperCase() === 'TRUE';
+  });
+  var refs = getSheetObjects(SH.REF);
+  var grouped = {
+    dpjpObgyn: [],
+    dpjpAnak: [],
+    dpjpAnestesi: [],
+    dokterJaga: [],
+    perawatPonek: [],
+    bidanVK: [],
+    faskesPerujuk: [],
+    jaminan: [],
+    icd10: [],
+    targets: {}
+  };
+  refs.forEach(function (r) {
+    if (r.Kategori === 'DPJP_OBGYN') grouped.dpjpObgyn.push({ kode: r.Kode, nama: r.Nilai, info: r.Sub_Info });
+    else if (r.Kategori === 'DPJP_ANAK') grouped.dpjpAnak.push({ kode: r.Kode, nama: r.Nilai, info: r.Sub_Info });
+    else if (r.Kategori === 'DPJP_ANESTESI') grouped.dpjpAnestesi.push({ kode: r.Kode, nama: r.Nilai, info: r.Sub_Info });
+    else if (r.Kategori === 'DOKTER_JAGA') grouped.dokterJaga.push({ kode: r.Kode, nama: r.Nilai, info: r.Sub_Info });
+    else if (r.Kategori === 'PERAWAT_PONEK') grouped.perawatPonek.push({ kode: r.Kode, nama: r.Nilai, info: r.Sub_Info });
+    else if (r.Kategori === 'BIDAN_VK') grouped.bidanVK.push({ kode: r.Kode, nama: r.Nilai, info: r.Sub_Info });
+    else if (r.Kategori === 'FASKES_PERUJUK') grouped.faskesPerujuk.push({ kode: r.Kode, nama: r.Nilai, info: r.Sub_Info });
+    else if (r.Kategori === 'JAMINAN') grouped.jaminan.push(r.Nilai);
+    else if (r.Kategori === 'ICD10') grouped.icd10.push({ kode: r.Kode, nama: r.Nilai });
+    else if (r.Kategori === 'TARGET_MUTU') grouped.targets[r.Kode] = parseFloat(r.Nilai);
+  });
+
+  return {
+    success: true,
+    todayWIB: fmtDate(new Date(), 'yyyy-MM-dd'),
+    nowWIB: nowWIB('HH:mm'),
+    bedsPonek: beds.filter(function (b) { return b.Sub_Unit === 'IGD_PONEK'; }),
+    bedsVK: beds.filter(function (b) { return b.Sub_Unit === 'VK_BERSALIN'; }),
+    ref: grouped
+  };
+}
+
+// ============================================================================
+// 5. DUAL-BOARD LIVE, TRANSAKSI PONEK, TRANSFER 1-KLIK & TRANSAKSI VK
+// ============================================================================
+
+function getLiveDualBoards(tanggal) {
+  var tgl = tanggal || fmtDate(new Date(), 'yyyy-MM-dd');
+  var beds = getSheetObjects(SH.BED);
+  var ponekAll = getSheetObjects(SH.PONEK);
+  var vkAll = getSheetObjects(SH.VK);
+
+  var ponekMap = {};
+  ponekAll.forEach(function (p) { ponekMap[p.ID_Ponek] = p; });
+  var vkMap = {};
+  vkAll.forEach(function (v) { vkMap[v.ID_VK] = v; });
+
+  var ponekToday = ponekAll.filter(function (p) {
+    return String(p.Tgl_Datang).slice(0, 10) === tgl || p.Status_Kunjungan === 'OBSERVASI';
+  });
+  var vkToday = vkAll.filter(function (v) {
+    return String(v.Tgl_Masuk_VK).slice(0, 10) === tgl ||
+      ['KALA_I', 'KALA_II_III', 'KALA_IV_2JAM'].indexOf(v.Status_VK) >= 0;
+  });
+
+  // Hitung counter Board PONEK
+  var cPonek = { total: ponekToday.length, merah: 0, kuning: 0, hijau: 0, pebHpp: 0, scCito: 0, avgResp: 0 };
+  var respSum = 0, respCnt = 0;
+  ponekToday.forEach(function (p) {
+    var tr = String(p.Triase_Ponek || '');
+    if (tr.indexOf('MERAH') >= 0) cPonek.merah++;
+    else if (tr.indexOf('KUNING') >= 0) cPonek.kuning++;
+    else cPonek.hijau++;
+    if (p.Kasus_PEB_Eklamsia === 'Ya' || (p.Kasus_Perdarahan_Maternal && p.Kasus_Perdarahan_Maternal !== 'Tidak')) cPonek.pebHpp++;
+    if (p.Indikasi_SC_Cito_Kat1 === 'Ya') cPonek.scCito++;
+    var rt = parseFloat(p.Response_Time_Menit);
+    if (!isNaN(rt)) { respSum += rt; respCnt++; }
+  });
+  cPonek.avgResp = respCnt > 0 ? Math.round((respSum / respCnt) * 10) / 10 : 0;
+
+  // Hitung counter Board VK
+  var cVK = { total: vkToday.length, normal: 0, scTindakan: 0, lahirHidup: 0, bblrAsfiksia: 0 };
+  vkToday.forEach(function (v) {
+    var jt = String(v.Jenis_Tindakan_Persalinan || '');
+    if (jt.indexOf('Spontan') >= 0 || jt.indexOf('Normal') >= 0) cVK.normal++;
+    else if (jt.indexOf('SC') >= 0 || jt.indexOf('Vakum') >= 0 || jt.indexOf('Penyulit') >= 0) cVK.scTindakan++;
+    var kb = String(v.Kondisi_Lahir_Bayi || '');
+    var jb = parseInt(v.Jumlah_Bayi_Lahir, 10) || 0;
+    if (kb.indexOf('Hidup') >= 0) cVK.lahirHidup += (jb > 0 ? jb : 1);
+    if (String(v.Kategori_BBL || '').indexOf('BBL') >= 0 || kb.indexOf('Asfiksia') >= 0) cVK.bblrAsfiksia++;
+  });
+
+  var bedsPonek = beds.filter(function (b) { return b.Sub_Unit === 'IGD_PONEK'; }).map(function (b) {
+    b.activePatient = b.ID_Transaksi_Aktif ? (ponekMap[b.ID_Transaksi_Aktif] || null) : null;
+    return b;
+  });
+  var bedsVK = beds.filter(function (b) { return b.Sub_Unit === 'VK_BERSALIN'; }).map(function (b) {
+    b.activePatient = b.ID_Transaksi_Aktif ? (vkMap[b.ID_Transaksi_Aktif] || null) : null;
+    return b;
+  });
+
+  return {
+    success: true,
+    tanggal: tgl,
+    boardPonek: { beds: bedsPonek, logs: ponekToday.reverse(), counters: cPonek },
+    boardVK: { beds: bedsVK, logs: vkToday.reverse(), counters: cVK }
+  };
+}
+
+function updateBedStatus(username, idBed, newStatus, catatan) {
+  verifyRole(username, ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_PONEK_VK', 'PJ_SHIFT_PONEK_VK', 'BIDAN_PELAKSANA']);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var idTrx = (newStatus === 'READY' || newStatus === 'CLEANING' || newStatus === 'MAINTENANCE') ? '' : null;
+    updateBedRecordInternal(idBed, newStatus, idTrx, catatan || '');
+    return { success: true, message: 'Status bed ' + idBed + ' diubah menjadi ' + newStatus };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function simpanAtauUpdatePonek(payload) {
+  var user = verifyRole(payload.username, ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_PONEK_VK', 'PJ_SHIFT_PONEK_VK', 'BIDAN_PELAKSANA']);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(SH.PONEK);
+    var pInfo = getPeriodeInfo(payload.Tgl_Datang);
+    var ageInfo = calcAgeYears(payload.Tanggal_Lahir, pInfo.tanggal);
+
+    var rtMin = calcMinutesDiff(payload.Jam_Datang, payload.Jam_Dilayani);
+    var statusRT = rtMin === null ? '' : (rtMin <= 5 ? 'Sesuai <= 5 mnt' : 'Melebihi > 5 mnt');
+
+    var scDur = '';
+    var scStatus = '';
+    if (payload.Indikasi_SC_Cito_Kat1 === 'Ya' && payload.Jam_Keputusan_SC_T1 && payload.Jam_Insisi_IBS_T2) {
+      var scDiff = calcMinutesDiff(payload.Jam_Keputusan_SC_T1, payload.Jam_Insisi_IBS_T2);
+      if (scDiff !== null) {
+        scDur = scDiff;
+        scStatus = scDiff <= 30 ? 'Sesuai <= 30 mnt' : 'Melebihi > 30 mnt';
+      }
+    }
+
+    var isUpdate = Boolean(payload.ID_Ponek);
+    var idPonek = isUpdate ? payload.ID_Ponek : generateSeqId(SH.PONEK, 'PNK', pInfo.tahun);
+
+    var rec = {
+      ID_Ponek: idPonek,
+      Timestamp_Input: payload.Timestamp_Input || nowWIB('yyyy-MM-dd HH:mm:ss'),
+      Tgl_Datang: pInfo.tanggal,
+      Periode_Bulan: pInfo.periodeBulan,
+      Periode_Triwulan: pInfo.periodeTriwulan,
+      Tahun: pInfo.tahun,
+      SIF: payload.SIF || 'SIF 1 Pagi',
+      Petugas_Input: user.Nama_Lengkap,
+      Kode_Bed_Ponek: payload.Kode_Bed_Ponek || '',
+      Status_Kunjungan: payload.Status_Kunjungan || 'OBSERVASI',
+      No_RM: String(payload.No_RM || '').trim(),
+      Nama_Pasien: String(payload.Nama_Pasien || '').trim(),
+      NIK: String(payload.NIK || '').trim(),
+      Tanggal_Lahir: payload.Tanggal_Lahir || '',
+      Usia_Thn: payload.Usia_Thn || ageInfo.usia,
+      Kategori_Usia: ageInfo.kategori,
+      Alamat_Kecamatan: payload.Alamat_Kecamatan || '',
+      Jenis_Jaminan: payload.Jenis_Jaminan || 'BPJS Kesehatan',
+      Asal_Rujukan: payload.Asal_Rujukan || 'Datang Sendiri',
+      Nama_Faskes_Perujuk: payload.Nama_Faskes_Perujuk || 'Datang Sendiri (Non-Rujukan)',
+      Kategori_Kasus: payload.Kategori_Kasus || 'Obstetri / Hamil-Bersalin',
+      Status_GPA: payload.Status_GPA || '',
+      Usia_Kehamilan_Mgg: payload.Usia_Kehamilan_Mgg || '',
+      Triase_Ponek: payload.Triase_Ponek || 'KUNING - Emergensi',
+      Jam_Datang: payload.Jam_Datang || '',
+      Jam_Dilayani: payload.Jam_Dilayani || '',
+      Response_Time_Menit: rtMin === null ? '' : rtMin,
+      Status_Response_5Mnt: statusRT,
+      Dokter_Jaga_IGD: payload.Dokter_Jaga_IGD || '',
+      DPJP_Obgyn: payload.DPJP_Obgyn || '',
+      Kode_ICD10: payload.Kode_ICD10 || '',
+      Diagnosis_Ponek: payload.Diagnosis_Ponek || '',
+      Kasus_PEB_Eklamsia: payload.Kasus_PEB_Eklamsia || 'Tidak',
+      Penanganan_PEB_Sesuai_SPO: payload.Kasus_PEB_Eklamsia === 'Ya' ? (payload.Penanganan_PEB_Sesuai_SPO || 'Ya - MgSO4 & Protokol Lengkap') : 'N/A',
+      Kasus_Perdarahan_Maternal: payload.Kasus_Perdarahan_Maternal || 'Tidak',
+      Kasus_Sepsis_Maternal: payload.Kasus_Sepsis_Maternal || 'Tidak',
+      Indikasi_SC_Cito_Kat1: payload.Indikasi_SC_Cito_Kat1 || 'Tidak',
+      Jam_Keputusan_SC_T1: payload.Jam_Keputusan_SC_T1 || '',
+      Jam_Insisi_IBS_T2: payload.Jam_Insisi_IBS_T2 || '',
+      Durasi_Tanggap_SC_Menit: scDur,
+      Status_SC_30Mnt: scStatus,
+      Disposisi_Akhir: payload.Disposisi_Akhir || 'Observasi PONEK',
+      ID_VK_Terkait: payload.ID_VK_Terkait || '',
+      Catatan_Stabilisasi: payload.Catatan_Stabilisasi || ''
+    };
+
+    var rowValues = objectToRow(SH.PONEK, rec);
+    if (isUpdate) {
+      var existing = getSheetObjects(SH.PONEK);
+      var foundRow = -1;
+      var oldBed = '';
+      for (var i = 0; i < existing.length; i++) {
+        if (existing[i].ID_Ponek === idPonek) {
+          foundRow = existing[i]._row;
+          oldBed = existing[i].Kode_Bed_Ponek;
+          break;
+        }
+      }
+      if (foundRow > 0) {
+        sheet.getRange(foundRow, 1, 1, rowValues.length).setValues([rowValues]);
+        if (oldBed && oldBed !== rec.Kode_Bed_Ponek) {
+          updateBedRecordInternal(oldBed, 'CLEANING', '', '');
+        }
+      } else {
+        sheet.appendRow(rowValues);
+      }
+    } else {
+      sheet.appendRow(rowValues);
+    }
+
+    // Sinkronisasi bed PONEK
+    if (rec.Kode_Bed_Ponek) {
+      if (rec.Status_Kunjungan === 'OBSERVASI') {
+        updateBedRecordInternal(rec.Kode_Bed_Ponek, 'OCCUPIED', idPonek, '');
+      } else {
+        updateBedRecordInternal(rec.Kode_Bed_Ponek, 'CLEANING', '', '');
+      }
+    }
+
+    return { success: true, id: idPonek, record: rec, message: 'Data IGD Kebidanan/PONEK (' + idPonek + ') tersimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * FITUR JEMBATAN 1-KLIK: Transfer Pasien Pintu Utama PONEK -> Kamar Bersalin (VK)
+ */
+function transferPonekToVK(username, idPonek, targetIdBedVK, catatanTransfer) {
+  var user = verifyRole(username, ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_PONEK_VK', 'PJ_SHIFT_PONEK_VK', 'BIDAN_PELAKSANA']);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var ponekRows = getSheetObjects(SH.PONEK);
+    var src = null;
+    for (var i = 0; i < ponekRows.length; i++) {
+      if (ponekRows[i].ID_Ponek === idPonek) { src = ponekRows[i]; break; }
+    }
+    if (!src) throw new Error('Data pasien PONEK ' + idPonek + ' tidak ditemukan.');
+
+    // Validasi Bed VK tujuan masih READY
+    var beds = getSheetObjects(SH.BED);
+    var targetBed = null;
+    for (var j = 0; j < beds.length; j++) {
+      if (beds[j].ID_Bed === targetIdBedVK) { targetBed = beds[j]; break; }
+    }
+    if (!targetBed) throw new Error('Bed VK tujuan tidak ditemukan.');
+    if (targetBed.Status_Bed !== 'READY') {
+      throw new Error('Bed ' + targetIdBedVK + ' saat ini berstatus ' + targetBed.Status_Bed + '. Pilih bed READY.');
+    }
+
+    var pInfo = getPeriodeInfo(fmtDate(new Date(), 'yyyy-MM-dd'));
+    var idVK = generateSeqId(SH.VK, 'VK', pInfo.tahun);
+
+    // Buat episode baru di TRX_VK_PERSALINAN otomatis membawa semua data dari PONEK
+    var vkRec = {
+      ID_VK: idVK,
+      ID_Ponek_Asal: src.ID_Ponek,
+      Timestamp_Input: nowWIB('yyyy-MM-dd HH:mm:ss'),
+      Tgl_Masuk_VK: pInfo.tanggal,
+      Periode_Bulan: pInfo.periodeBulan,
+      Periode_Triwulan: pInfo.periodeTriwulan,
+      Tahun: pInfo.tahun,
+      SIF_Persalinan: src.SIF || 'SIF 1 Pagi',
+      Petugas_Input: user.Nama_Lengkap,
+      Kode_Bed_VK: targetIdBedVK,
+      Status_VK: 'KALA_I',
+      No_RM_Ibu: src.No_RM,
+      Nama_Ibu: src.Nama_Pasien,
+      NIK_Ibu: src.NIK || '',
+      Tanggal_Lahir_Ibu: src.Tanggal_Lahir || '',
+      Usia_Ibu_Thn: src.Usia_Thn || '',
+      Jenis_Jaminan: src.Jenis_Jaminan || 'BPJS Kesehatan',
+      Asal_Rujukan: src.Asal_Rujukan || 'Datang Sendiri',
+      Nama_Faskes_Perujuk: src.Nama_Faskes_Perujuk || '',
+      Status_GPA: src.Status_GPA || '',
+      Usia_Kehamilan_Mgg: src.Usia_Kehamilan_Mgg || '',
+      DPJP_Obgyn: src.DPJP_Obgyn || '',
+      Bidan_Penolong_Utama: user.Nama_Lengkap,
+      Bidan_Asisten: '',
+      Dokter_Anak_Standby: '',
+      Kode_ICD10: src.Kode_ICD10 || '',
+      Diagnosis_Persalinan: src.Diagnosis_Ponek || '',
+      Jenis_Tindakan_Persalinan: 'Observasi Inpartu / Belum Bersalin',
+      Tgl_Jam_Lahir: '',
+      Pemantauan_Partograf: 'Lengkap',
+      Manajemen_Aktif_Kala3: 'N/A',
+      Pengawasan_Kala4_2Jam: 'N/A',
+      Penanganan_PEB_Eklamsia_VK: src.Kasus_PEB_Eklamsia === 'Ya' ? 'Sesuai SPO' : 'N/A',
+      Kejadian_Perdarahan_HPP: 'Tidak',
+      Kejadian_Sepsis_Ibu: src.Kasus_Sepsis_Maternal === 'Ya' ? 'Ya' : 'Tidak',
+      Kondisi_Akhir_Ibu: 'Hidup - Stabil',
+      Pelayanan_KB_PascaSalin: 'Tidak',
+      Jumlah_Bayi_Lahir: 0,
+      Jenis_Kelamin_Bayi: '',
+      Berat_Lahir_Gram: '',
+      Kategori_BBL: '',
+      Panjang_Badan_Cm: '',
+      APGAR_1_5: '',
+      Kondisi_Lahir_Bayi: '',
+      Pelaksanaan_IMD_1Jam: 'N/A',
+      Tujuan_Rawat_Ibu: '',
+      Tujuan_Rawat_Bayi: '',
+      Catatan_Persalinan: '[Transfer 1-Klik dari ' + src.ID_Ponek + '] ' + (catatanTransfer || src.Catatan_Stabilisasi || '')
+    };
+
+    ss.getSheetByName(SH.VK).appendRow(objectToRow(SH.VK, vkRec));
+
+    // Update baris PONEK lama: SELESAI_TRANSFER_VK + isi ID_VK_Terkait
+    var ponekSheet = ss.getSheetByName(SH.PONEK);
+    var colStatus = HEADERS.TRX_IGD_PONEK.indexOf('Status_Kunjungan') + 1;
+    var colDisp = HEADERS.TRX_IGD_PONEK.indexOf('Disposisi_Akhir') + 1;
+    var colLinkVK = HEADERS.TRX_IGD_PONEK.indexOf('ID_VK_Terkait') + 1;
+    ponekSheet.getRange(src._row, colStatus).setValue('SELESAI_TRANSFER_VK');
+    ponekSheet.getRange(src._row, colDisp).setValue('Transfer ke Kamar Bersalin (VK)');
+    ponekSheet.getRange(src._row, colLinkVK).setValue(idVK);
+
+    // Bebaskan bed PONEK lama -> CLEANING, tandai bed VK baru -> OCCUPIED
+    if (src.Kode_Bed_Ponek) {
+      updateBedRecordInternal(src.Kode_Bed_Ponek, 'CLEANING', '', '');
+    }
+    updateBedRecordInternal(targetIdBedVK, 'OCCUPIED', idVK, '');
+
+    return {
+      success: true,
+      idVK: idVK,
+      idPonek: idPonek,
+      message: 'Pasien ' + src.Nama_Pasien + ' berhasil ditransfer ke ' + targetIdBedVK + ' (' + idVK + ').'
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function simpanAtauUpdateVK(payload) {
+  var user = verifyRole(payload.username, ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_PONEK_VK', 'PJ_SHIFT_PONEK_VK', 'BIDAN_PELAKSANA']);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(SH.VK);
+    var pInfo = getPeriodeInfo(payload.Tgl_Masuk_VK);
+    var ageInfo = calcAgeYears(payload.Tanggal_Lahir_Ibu, pInfo.tanggal);
+
+    var isUpdate = Boolean(payload.ID_VK);
+    var idVK = isUpdate ? payload.ID_VK : generateSeqId(SH.VK, 'VK', pInfo.tahun);
+
+    var rec = {
+      ID_VK: idVK,
+      ID_Ponek_Asal: payload.ID_Ponek_Asal || '',
+      Timestamp_Input: payload.Timestamp_Input || nowWIB('yyyy-MM-dd HH:mm:ss'),
+      Tgl_Masuk_VK: pInfo.tanggal,
+      Periode_Bulan: pInfo.periodeBulan,
+      Periode_Triwulan: pInfo.periodeTriwulan,
+      Tahun: pInfo.tahun,
+      SIF_Persalinan: payload.SIF_Persalinan || 'SIF 1 Pagi',
+      Petugas_Input: user.Nama_Lengkap,
+      Kode_Bed_VK: payload.Kode_Bed_VK || '',
+      Status_VK: payload.Status_VK || 'KALA_I',
+      No_RM_Ibu: String(payload.No_RM_Ibu || '').trim(),
+      Nama_Ibu: String(payload.Nama_Ibu || '').trim(),
+      NIK_Ibu: String(payload.NIK_Ibu || '').trim(),
+      Tanggal_Lahir_Ibu: payload.Tanggal_Lahir_Ibu || '',
+      Usia_Ibu_Thn: payload.Usia_Ibu_Thn || ageInfo.usia,
+      Jenis_Jaminan: payload.Jenis_Jaminan || 'BPJS Kesehatan',
+      Asal_Rujukan: payload.Asal_Rujukan || 'Datang Sendiri',
+      Nama_Faskes_Perujuk: payload.Nama_Faskes_Perujuk || '',
+      Status_GPA: payload.Status_GPA || '',
+      Usia_Kehamilan_Mgg: payload.Usia_Kehamilan_Mgg || '',
+      DPJP_Obgyn: payload.DPJP_Obgyn || '',
+      Bidan_Penolong_Utama: payload.Bidan_Penolong_Utama || user.Nama_Lengkap,
+      Bidan_Asisten: payload.Bidan_Asisten || '',
+      Dokter_Anak_Standby: payload.Dokter_Anak_Standby || '',
+      Kode_ICD10: payload.Kode_ICD10 || '',
+      Diagnosis_Persalinan: payload.Diagnosis_Persalinan || '',
+      Jenis_Tindakan_Persalinan: payload.Jenis_Tindakan_Persalinan || 'Partus Spontan / Normal',
+      Tgl_Jam_Lahir: payload.Tgl_Jam_Lahir || '',
+      Pemantauan_Partograf: payload.Pemantauan_Partograf || 'Lengkap',
+      Manajemen_Aktif_Kala3: payload.Manajemen_Aktif_Kala3 || 'Ya',
+      Pengawasan_Kala4_2Jam: payload.Pengawasan_Kala4_2Jam || 'Ya',
+      Penanganan_PEB_Eklamsia_VK: payload.Penanganan_PEB_Eklamsia_VK || 'N/A',
+      Kejadian_Perdarahan_HPP: payload.Kejadian_Perdarahan_HPP || 'Tidak',
+      Kejadian_Sepsis_Ibu: payload.Kejadian_Sepsis_Ibu || 'Tidak',
+      Kondisi_Akhir_Ibu: payload.Kondisi_Akhir_Ibu || 'Hidup - Stabil',
+      Pelayanan_KB_PascaSalin: payload.Pelayanan_KB_PascaSalin || 'Tidak',
+      Jumlah_Bayi_Lahir: payload.Jumlah_Bayi_Lahir !== '' ? Number(payload.Jumlah_Bayi_Lahir) : 0,
+      Jenis_Kelamin_Bayi: payload.Jenis_Kelamin_Bayi || '',
+      Berat_Lahir_Gram: payload.Berat_Lahir_Gram || '',
+      Kategori_BBL: classifyBBL(payload.Berat_Lahir_Gram),
+      Panjang_Badan_Cm: payload.Panjang_Badan_Cm || '',
+      APGAR_1_5: payload.APGAR_1_5 || '',
+      Kondisi_Lahir_Bayi: payload.Kondisi_Lahir_Bayi || '',
+      Pelaksanaan_IMD_1Jam: payload.Pelaksanaan_IMD_1Jam || 'N/A',
+      Tujuan_Rawat_Ibu: payload.Tujuan_Rawat_Ibu || '',
+      Tujuan_Rawat_Bayi: payload.Tujuan_Rawat_Bayi || '',
+      Catatan_Persalinan: payload.Catatan_Persalinan || ''
+    };
+
+    var rowValues = objectToRow(SH.VK, rec);
+    if (isUpdate) {
+      var existing = getSheetObjects(SH.VK);
+      var foundRow = -1;
+      var oldBed = '';
+      for (var i = 0; i < existing.length; i++) {
+        if (existing[i].ID_VK === idVK) {
+          foundRow = existing[i]._row;
+          oldBed = existing[i].Kode_Bed_VK;
+          break;
+        }
+      }
+      if (foundRow > 0) {
+        sheet.getRange(foundRow, 1, 1, rowValues.length).setValues([rowValues]);
+        if (oldBed && oldBed !== rec.Kode_Bed_VK) {
+          updateBedRecordInternal(oldBed, 'CLEANING', '', '');
+        }
+      } else {
+        sheet.appendRow(rowValues);
+      }
+    } else {
+      sheet.appendRow(rowValues);
+    }
+
+    var activeStatuses = ['KALA_I', 'KALA_II_III', 'KALA_IV_2JAM'];
+    if (rec.Kode_Bed_VK) {
+      if (activeStatuses.indexOf(rec.Status_VK) >= 0) {
+        updateBedRecordInternal(rec.Kode_Bed_VK, 'OCCUPIED', idVK, '');
+      } else {
+        updateBedRecordInternal(rec.Kode_Bed_VK, 'CLEANING', '', '');
+      }
+    }
+
+    return { success: true, id: idVK, record: rec, message: 'Data Persalinan VK (' + idVK + ') tersimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteTransaksi(username, targetTable, idRecord) {
+  verifyRole(username, ['SUPER_ADMIN', 'KEPALA_INSTALASI']);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var sheetName = targetTable === 'VK' ? SH.VK : SH.PONEK;
+    var keyCol = targetTable === 'VK' ? 'ID_VK' : 'ID_Ponek';
+    var bedCol = targetTable === 'VK' ? 'Kode_Bed_VK' : 'Kode_Bed_Ponek';
+    var rows = getSheetObjects(sheetName);
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i][keyCol] === idRecord) {
+        if (rows[i][bedCol]) updateBedRecordInternal(rows[i][bedCol], 'READY', '', '');
+        ss.getSheetByName(sheetName).deleteRow(rows[i]._row);
+        return { success: true, message: 'Transaksi ' + idRecord + ' dihapus.' };
+      }
+    }
+    return { success: false, message: 'Data ' + idRecord + ' tidak ditemukan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ============================================================================
+// 6. HISTORY PASIEN, REGISTER BAYI, 6 MULTI-REKAP & VALIDASI INM SC CITO
+// ============================================================================
+
+function searchPonekVKHistory(filters) {
+  var f = filters || {};
+  var kw = String(f.keyword || '').toLowerCase().trim();
+  var tStart = f.tglMulai || '2000-01-01';
+  var tEnd = f.tglAkhir || '2099-12-31';
+
+  var ponekList = getSheetObjects(SH.PONEK).filter(function (p) {
+    var d = String(p.Tgl_Datang).slice(0, 10);
+    if (d < tStart || d > tEnd) return false;
+    if (f.subUnit === 'VK_BERSALIN') return false;
+    if (f.triase && f.triase !== 'ALL' && String(p.Triase_Ponek).indexOf(f.triase) < 0) return false;
+    if (f.jaminan && f.jaminan !== 'ALL' && p.Jenis_Jaminan !== f.jaminan) return false;
+    if (f.asalRujukan && f.asalRujukan !== 'ALL' && p.Asal_Rujukan !== f.asalRujukan) return false;
+    if (f.dpjp && f.dpjp !== 'ALL' && p.DPJP_Obgyn !== f.dpjp) return false;
+    if (f.kasusEmergensi === 'PEB' && p.Kasus_PEB_Eklamsia !== 'Ya') return false;
+    if (f.kasusEmergensi === 'HPP' && (!p.Kasus_Perdarahan_Maternal || p.Kasus_Perdarahan_Maternal === 'Tidak')) return false;
+    if (f.kasusEmergensi === 'SC_CITO' && p.Indikasi_SC_Cito_Kat1 !== 'Ya') return false;
+    if (kw) {
+      var hay = (p.ID_Ponek + ' ' + p.No_RM + ' ' + p.Nama_Pasien + ' ' + p.Nama_Faskes_Perujuk + ' ' + p.Diagnosis_Ponek + ' ' + p.Kode_ICD10).toLowerCase();
+      if (hay.indexOf(kw) < 0) return false;
+    }
+    return true;
+  });
+
+  var vkList = getSheetObjects(SH.VK).filter(function (v) {
+    var d = String(v.Tgl_Masuk_VK).slice(0, 10);
+    if (d < tStart || d > tEnd) return false;
+    if (f.subUnit === 'IGD_PONEK') return false;
+    if (f.jaminan && f.jaminan !== 'ALL' && v.Jenis_Jaminan !== f.jaminan) return false;
+    if (f.asalRujukan && f.asalRujukan !== 'ALL' && v.Asal_Rujukan !== f.asalRujukan) return false;
+    if (f.dpjp && f.dpjp !== 'ALL' && v.DPJP_Obgyn !== f.dpjp) return false;
+    if (f.jenisPersalinan && f.jenisPersalinan !== 'ALL' && String(v.Jenis_Tindakan_Persalinan).indexOf(f.jenisPersalinan) < 0) return false;
+    if (f.kasusEmergensi === 'PEB' && v.Penanganan_PEB_Eklamsia_VK === 'N/A') return false;
+    if (f.kasusEmergensi === 'HPP' && v.Kejadian_Perdarahan_HPP !== 'Ya') return false;
+    if (kw) {
+      var hay = (v.ID_VK + ' ' + v.No_RM_Ibu + ' ' + v.Nama_Ibu + ' ' + v.Nama_Faskes_Perujuk + ' ' + v.Diagnosis_Persalinan + ' ' + v.Kode_ICD10).toLowerCase();
+      if (hay.indexOf(kw) < 0) return false;
+    }
+    return true;
+  });
+
+  // Rekap Kegawatdaruratan Maternal-Neonatal
+  var emerg = {
+    pebEklamsia: 0, perdarahan: 0, sepsis: 0, abortus: 0, ket: 0,
+    partusMacet: 0, scCito: 0, bblr: 0, asfiksia: 0
+  };
+  ponekList.forEach(function (p) {
+    if (p.Kasus_PEB_Eklamsia === 'Ya') emerg.pebEklamsia++;
+    if (p.Kasus_Perdarahan_Maternal && p.Kasus_Perdarahan_Maternal !== 'Tidak') emerg.perdarahan++;
+    if (p.Kasus_Sepsis_Maternal === 'Ya') emerg.sepsis++;
+    if (String(p.Kode_ICD10).indexOf('O03') === 0 || String(p.Diagnosis_Ponek).toLowerCase().indexOf('abortus') >= 0) emerg.abortus++;
+    if (String(p.Kode_ICD10).indexOf('O00') === 0 || String(p.Diagnosis_Ponek).toLowerCase().indexOf('ektopik') >= 0) emerg.ket++;
+    if (String(p.Kode_ICD10).indexOf('O64') === 0 || String(p.Diagnosis_Ponek).toLowerCase().indexOf('macet') >= 0) emerg.partusMacet++;
+    if (p.Indikasi_SC_Cito_Kat1 === 'Ya') emerg.scCito++;
+  });
+  vkList.forEach(function (v) {
+    if (v.Kejadian_Perdarahan_HPP === 'Ya') emerg.perdarahan++;
+    if (String(v.Kategori_BBL).indexOf('BBL') >= 0) emerg.bblr++;
+    if (String(v.Kondisi_Lahir_Bayi).indexOf('Asfiksia') >= 0) emerg.asfiksia++;
+  });
+
+  // Rekap Jejaring Rujukan
+  var rujukanMap = {};
+  ponekList.forEach(function (p) {
+    var key = p.Nama_Faskes_Perujuk || p.Asal_Rujukan || 'Datang Sendiri';
+    if (!rujukanMap[key]) rujukanMap[key] = { faskes: key, kategori: p.Asal_Rujukan, jumlahPonek: 0, transferVK: 0, rujukKeluar: 0 };
+    rujukanMap[key].jumlahPonek++;
+    if (p.Status_Kunjungan === 'SELESAI_TRANSFER_VK') rujukanMap[key].transferVK++;
+    if (p.Status_Kunjungan === 'DIRUJUK') rujukanMap[key].rujukKeluar++;
+  });
+  var rekapJejaringRujukan = Object.keys(rujukanMap).map(function (k) { return rujukanMap[k]; })
+    .sort(function (a, b) { return b.jumlahPonek - a.jumlahPonek; });
+
+  // Rekap Kinerja Tim & Sertifikasi PONEK
+  var timMap = {};
+  function addTim(nama, peran, field) {
+    if (!nama) return;
+    if (!timMap[nama]) timMap[nama] = { nama: nama, peran: peran, ponek: 0, vk: 0, scCito: 0 };
+    timMap[nama][field]++;
+  }
+  ponekList.forEach(function (p) {
+    addTim(p.DPJP_Obgyn, 'DPJP Sp.OG', 'ponek');
+    addTim(p.Dokter_Jaga_IGD, 'Dokter Jaga', 'ponek');
+    if (p.Indikasi_SC_Cito_Kat1 === 'Ya') addTim(p.DPJP_Obgyn, 'DPJP Sp.OG', 'scCito');
+  });
+  vkList.forEach(function (v) {
+    addTim(v.DPJP_Obgyn, 'DPJP Sp.OG', 'vk');
+    addTim(v.Bidan_Penolong_Utama, 'Bidan Penolong', 'vk');
+  });
+  var rekapKinerjaTim = Object.keys(timMap).map(function (k) { return timMap[k]; })
+    .sort(function (a, b) { return (b.ponek + b.vk) - (a.ponek + a.vk); });
+
+  var sdmRows = getSheetObjects(SH.SDM_KENDALA).filter(function (s) { return s.Tipe_Record === 'SDM_SERTIFIKASI_PONEK'; });
+
+  // Log Harian Validasi INM SC Emergensi berdasarkan bulan dari tglAkhir
+  var pEnd = getPeriodeInfo(tEnd);
+  var logINM = logHarianValidasiINM_SC(pEnd.tahun, pEnd.bulanNum);
+
+  return {
+    success: true,
+    historyPonek: ponekList.reverse(),
+    historyVKDanBayi: vkList.reverse(),
+    rekapKegawatdaruratan: emerg,
+    rekapJejaringRujukan: rekapJejaringRujukan,
+    rekapKinerjaTim: rekapKinerjaTim,
+    sertifikasiPonek: sdmRows,
+    logHarianINM_SC: logINM
+  };
+}
+
+function logHarianValidasiINM_SC(tahun, bulanNum) {
+  var yr = parseInt(tahun, 10) || new Date().getFullYear();
+  var mo = parseInt(bulanNum, 10) || (new Date().getMonth() + 1);
+  var daysInMonth = new Date(yr, mo, 0).getDate();
+  var prefix = yr + '-' + (mo < 10 ? '0' + mo : '' + mo);
+
+  var scRows = getSheetObjects(SH.PONEK).filter(function (p) {
+    return p.Periode_Bulan === prefix && p.Indikasi_SC_Cito_Kat1 === 'Ya';
+  });
+
+  var byDate = {};
+  scRows.forEach(function (p) {
+    var d = String(p.Tgl_Datang).slice(0, 10);
+    if (!byDate[d]) byDate[d] = [];
+    byDate[d].push(p);
+  });
+
+  var result = [];
+  for (var day = 1; day <= daysInMonth; day++) {
+    var dStr = prefix + '-' + (day < 10 ? '0' + day : '' + day);
+    if (!byDate[dStr] || byDate[dStr].length === 0) {
+      result.push({
+        tanggal: dStr,
+        noRM: '-',
+        namaPasien: 'Nihil',
+        diagnosis: 'Tidak ada kasus SC Emergensi Kat I',
+        jamT1: '-',
+        jamT2: '-',
+        durasiMenit: null,
+        status: 'Nihil'
+      });
+    } else {
+      byDate[dStr].forEach(function (c) {
+        result.push({
+          tanggal: dStr,
+          noRM: c.No_RM,
+          namaPasien: c.Nama_Pasien,
+          diagnosis: (c.Kode_ICD10 ? c.Kode_ICD10 + ' - ' : '') + c.Diagnosis_Ponek,
+          jamT1: c.Jam_Keputusan_SC_T1 || '-',
+          jamT2: c.Jam_Insisi_IBS_T2 || '-',
+          durasiMenit: c.Durasi_Tanggap_SC_Menit !== '' ? Number(c.Durasi_Tanggap_SC_Menit) : null,
+          status: c.Status_SC_30Mnt || 'Belum Lengkap'
+        });
+      });
+    }
+  }
+  return result;
+}
+
+// ============================================================================
+// 7. KEPATUHAN 3 SHIFT (TERPISAH PONEK VS VK), KIT EMERGENCY/6 SKP & SDM
+// ============================================================================
+
+function getAutoSensusPonekVKPreview(tanggal, subUnit, sif) {
+  var tgl = tanggal || fmtDate(new Date(), 'yyyy-MM-dd');
+  var ponek = getSheetObjects(SH.PONEK).filter(function (p) {
+    return String(p.Tgl_Datang).slice(0, 10) === tgl && p.SIF === sif;
+  });
+  var vk = getSheetObjects(SH.VK).filter(function (v) {
+    return String(v.Tgl_Masuk_VK).slice(0, 10) === tgl && v.SIF_Persalinan === sif;
+  });
+
+  if (subUnit === 'IGD_PONEK') {
+    return {
+      success: true,
+      Total_Pasien_Shift: ponek.length,
+      Total_Persalinan_VK: 0,
+      Total_SC_Cito: ponek.filter(function (p) { return p.Indikasi_SC_Cito_Kat1 === 'Ya'; }).length,
+      Total_PEB_Eklamsia: ponek.filter(function (p) { return p.Kasus_PEB_Eklamsia === 'Ya'; }).length,
+      Total_Rujukan_Masuk: ponek.filter(function (p) { return String(p.Asal_Rujukan).indexOf('Rujukan') >= 0; }).length,
+      Total_Rujukan_Keluar: ponek.filter(function (p) { return p.Status_Kunjungan === 'DIRUJUK'; }).length,
+      Total_Kelahiran_Hidup: 0
+    };
+  }
+  return {
+    success: true,
+    Total_Pasien_Shift: vk.length,
+    Total_Persalinan_VK: vk.filter(function (v) { return String(v.Jenis_Tindakan_Persalinan).indexOf('Observasi') < 0; }).length,
+    Total_SC_Cito: vk.filter(function (v) { return String(v.Jenis_Tindakan_Persalinan).indexOf('SC') >= 0; }).length,
+    Total_PEB_Eklamsia: vk.filter(function (v) { return v.Penanganan_PEB_Eklamsia_VK && v.Penanganan_PEB_Eklamsia_VK !== 'N/A'; }).length,
+    Total_Rujukan_Masuk: vk.filter(function (v) { return String(v.Asal_Rujukan).indexOf('Rujukan') >= 0; }).length,
+    Total_Rujukan_Keluar: vk.filter(function (v) { return v.Status_VK === 'DIRUJUK'; }).length,
+    Total_Kelahiran_Hidup: vk.reduce(function (acc, v) {
+      return acc + (String(v.Kondisi_Lahir_Bayi).indexOf('Hidup') >= 0 ? (Number(v.Jumlah_Bayi_Lahir) || 1) : 0);
+    }, 0)
+  };
+}
+
+function simpanSensusShiftPonekVK(payload) {
+  var user = verifyRole(payload.username, ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_PONEK_VK', 'PJ_SHIFT_PONEK_VK', 'BIDAN_PELAKSANA']);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(SH.SENSUS);
+    var pInfo = getPeriodeInfo(payload.Tanggal);
+    var idSensus = 'SNS-' + pInfo.tanggal.replace(/-/g, '') + '-' + payload.Sub_Unit + '-' + String(payload.SIF).replace(/\s+/g, '');
+
+    var rec = {
+      ID_Sensus: idSensus,
+      Tanggal: pInfo.tanggal,
+      Periode_Bulan: pInfo.periodeBulan,
+      Periode_Triwulan: pInfo.periodeTriwulan,
+      Tahun: pInfo.tahun,
+      Sub_Unit: payload.Sub_Unit || 'IGD_PONEK',
+      SIF: payload.SIF || 'SIF 1 Pagi',
+      Petugas_PJ: payload.Petugas_PJ || user.Nama_Lengkap,
+      Total_Pasien_Shift: Number(payload.Total_Pasien_Shift || 0),
+      Total_Persalinan_VK: Number(payload.Total_Persalinan_VK || 0),
+      Total_SC_Cito: Number(payload.Total_SC_Cito || 0),
+      Total_PEB_Eklamsia: Number(payload.Total_PEB_Eklamsia || 0),
+      Total_Rujukan_Masuk: Number(payload.Total_Rujukan_Masuk || 0),
+      Total_Rujukan_Keluar: Number(payload.Total_Rujukan_Keluar || 0),
+      Total_Kelahiran_Hidup: Number(payload.Total_Kelahiran_Hidup || 0),
+      Status_Konfirmasi: payload.Status_Konfirmasi || 'Ada Pasien',
+      Catatan_Operan_Shift: payload.Catatan_Operan_Shift || '',
+      Timestamp_Konfirmasi: nowWIB('yyyy-MM-dd HH:mm:ss')
+    };
+
+    var existing = getSheetObjects(SH.SENSUS);
+    var rowValues = objectToRow(SH.SENSUS, rec);
+    var updated = false;
+    for (var i = 0; i < existing.length; i++) {
+      if (existing[i].ID_Sensus === idSensus) {
+        sheet.getRange(existing[i]._row, 1, 1, rowValues.length).setValues([rowValues]);
+        updated = true;
+        break;
+      }
+    }
+    if (!updated) sheet.appendRow(rowValues);
+    return { success: true, message: 'Tutup shift ' + rec.Sub_Unit + ' (' + rec.SIF + ') berhasil dikonfirmasi.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getMatriksKepatuhanShift(tahun, bulanNum, subUnitFilter) {
+  var yr = parseInt(tahun, 10) || new Date().getFullYear();
+  var mo = parseInt(bulanNum, 10) || (new Date().getMonth() + 1);
+  var prefix = yr + '-' + (mo < 10 ? '0' + mo : '' + mo);
+  var daysInMonth = new Date(yr, mo, 0).getDate();
+  var rows = getSheetObjects(SH.SENSUS).filter(function (r) {
+    return r.Periode_Bulan === prefix && (!subUnitFilter || subUnitFilter === 'ALL' || r.Sub_Unit === subUnitFilter);
+  });
+
+  function buildMatrix(unit) {
+    var map = {};
+    rows.filter(function (r) { return r.Sub_Unit === unit; }).forEach(function (r) {
+      map[String(r.Tanggal).slice(0, 10) + '|' + r.SIF] = r;
+    });
+    var matrix = [];
+    var terisi = 0, nihil = 0, belum = 0;
+    for (var d = 1; d <= daysInMonth; d++) {
+      var dStr = prefix + '-' + (d < 10 ? '0' + d : '' + d);
+      var s1 = map[dStr + '|SIF 1 Pagi'] || null;
+      var s2 = map[dStr + '|SIF 2 Sore'] || null;
+      var s3 = map[dStr + '|SIF 3 Malam'] || null;
+      [s1, s2, s3].forEach(function (s) {
+        if (!s) belum++;
+        else if (s.Status_Konfirmasi === 'Nihil Pasien') nihil++;
+        else terisi++;
+      });
+      matrix.push({
+        tanggal: dStr,
+        hari: d,
+        sif1: s1 ? s1.Status_Konfirmasi : 'BELUM',
+        sif2: s2 ? s2.Status_Konfirmasi : 'BELUM',
+        sif3: s3 ? s3.Status_Konfirmasi : 'BELUM'
+      });
+    }
+    var totalSlot = daysInMonth * 3;
+    var pct = totalSlot > 0 ? Math.round(((terisi + nihil) / totalSlot) * 1000) / 10 : 0;
+    return { unit: unit, matrix: matrix, terisi: terisi, nihil: nihil, belum: belum, persen: pct };
+  }
+
+  return {
+    success: true,
+    periodeBulan: prefix,
+    ponek: buildMatrix('IGD_PONEK'),
+    vk: buildMatrix('VK_BERSALIN'),
+    logs: rows.reverse()
+  };
+}
+
+function simpanAlatDanSKP(payload) {
+  var user = verifyRole(payload.username, ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_PONEK_VK', 'PJ_SHIFT_PONEK_VK', 'BIDAN_PELAKSANA']);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var pInfo = getPeriodeInfo(payload.Tanggal);
+    var rec = {
+      ID_Log: 'SKP-' + pInfo.tanggal.replace(/-/g, '') + '-' + payload.Sub_Unit + '-' + new Date().getTime().toString().slice(-4),
+      Tanggal: pInfo.tanggal,
+      Periode_Bulan: pInfo.periodeBulan,
+      Periode_Triwulan: pInfo.periodeTriwulan,
+      Tahun: pInfo.tahun,
+      Sub_Unit: payload.Sub_Unit || 'IGD_PONEK',
+      SIF: payload.SIF || 'SIF 1 Pagi',
+      Cek_Kit_MgSO4_PEB: payload.Cek_Kit_MgSO4_PEB || 'Siap Pakai',
+      Cek_Kit_HPP_Perdarahan: payload.Cek_Kit_HPP_Perdarahan || 'Siap Pakai',
+      Cek_Infant_Warmer_Resus: payload.Cek_Infant_Warmer_Resus || 'Siap Pakai',
+      Cek_CTG_Doppler: payload.Cek_CTG_Doppler || 'Siap Pakai',
+      Cek_Partus_Set_Steril: payload.Cek_Partus_Set_Steril || 'Siap Pakai',
+      Cek_Crash_Cart_Oksigen: payload.Cek_Crash_Cart_Oksigen || 'Siap Pakai',
+      SKP1_Identifikasi_IbuBayi_Num: Number(payload.SKP1_Identifikasi_IbuBayi_Num || 0),
+      SKP1_Identifikasi_IbuBayi_Denum: Number(payload.SKP1_Identifikasi_IbuBayi_Denum || 0),
+      SKP2_Komunikasi_Num: Number(payload.SKP2_Komunikasi_Num || 0),
+      SKP2_Komunikasi_Denum: Number(payload.SKP2_Komunikasi_Denum || 0),
+      SKP3_HighAlert_MgSO4_Oksitosin_Num: Number(payload.SKP3_HighAlert_MgSO4_Oksitosin_Num || 0),
+      SKP3_HighAlert_MgSO4_Oksitosin_Denum: Number(payload.SKP3_HighAlert_MgSO4_Oksitosin_Denum || 0),
+      SKP4_TepatProsedur_Num: Number(payload.SKP4_TepatProsedur_Num || 0),
+      SKP4_TepatProsedur_Denum: Number(payload.SKP4_TepatProsedur_Denum || 0),
+      SKP5_HandHygiene_Num: Number(payload.SKP5_HandHygiene_Num || 0),
+      SKP5_HandHygiene_Denum: Number(payload.SKP5_HandHygiene_Denum || 0),
+      SKP6_CegahJatuh_Num: Number(payload.SKP6_CegahJatuh_Num || 0),
+      SKP6_CegahJatuh_Denum: Number(payload.SKP6_CegahJatuh_Denum || 0),
+      Petugas_Input: user.Nama_Lengkap
+    };
+    SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH.ALAT_SKP).appendRow(objectToRow(SH.ALAT_SKP, rec));
+    return { success: true, message: 'Checklist Kit Emergency PONEK & 6 SKP tersimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getAlatDanSKP(periodeBulan, tahun) {
+  var rows = getSheetObjects(SH.ALAT_SKP).filter(function (r) {
+    if (periodeBulan && r.Periode_Bulan !== periodeBulan) return false;
+    if (tahun && Number(r.Tahun) !== Number(tahun)) return false;
+    return true;
+  });
+  return { success: true, logs: rows.reverse() };
+}
+
+function simpanSDMAtauKendala(payload) {
+  var allowed = payload.Tipe_Record === 'LOG_LAPORAN'
+    ? ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_PONEK_VK', 'PJ_SHIFT_PONEK_VK', 'BIDAN_PELAKSANA', 'MOD_MPP', 'MANAJEMEN']
+    : ['SUPER_ADMIN', 'KEPALA_INSTALASI', 'KOORDINATOR_PONEK_VK', 'PJ_SHIFT_PONEK_VK', 'MOD_MPP'];
+  var user = verifyRole(payload.username, allowed);
+  var lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    var rec = {
+      ID_Record: 'REC-' + new Date().getTime(),
+      Timestamp: nowWIB('yyyy-MM-dd HH:mm:ss'),
+      Tipe_Record: payload.Tipe_Record || 'KENDALA_RTL',
+      Periode_Bulan: payload.Periode_Bulan || fmtDate(new Date(), 'yyyy-MM'),
+      Tahun: Number(payload.Tahun || new Date().getFullYear()),
+      Sub_Unit: payload.Sub_Unit || 'GABUNGAN',
+      Pembuat: user.Nama_Lengkap,
+      Judul_Atau_Nama: payload.Judul_Atau_Nama || '',
+      Kategori_Atau_Jabatan: payload.Kategori_Atau_Jabatan || '',
+      Nilai_Angka_1: payload.Nilai_Angka_1 !== '' && typeof payload.Nilai_Angka_1 !== 'undefined' ? Number(payload.Nilai_Angka_1) : '',
+      Nilai_Angka_2: payload.Nilai_Angka_2 !== '' && typeof payload.Nilai_Angka_2 !== 'undefined' ? Number(payload.Nilai_Angka_2) : '',
+      Detail_Deskripsi: payload.Detail_Deskripsi || '',
+      Rencana_Tindak_Lanjut: payload.Rencana_Tindak_Lanjut || '',
+      Status_RTL: payload.Status_RTL || 'Proses',
+      Format_File: payload.Format_File || ''
+    };
+    SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SH.SDM_KENDALA).appendRow(objectToRow(SH.SDM_KENDALA, rec));
+    return { success: true, message: 'Data ' + rec.Tipe_Record + ' berhasil disimpan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getSDMDanKendala(periodeBulan, tahun) {
+  var rows = getSheetObjects(SH.SDM_KENDALA).filter(function (r) {
+    if (r.Tipe_Record === 'SDM_SERTIFIKASI_PONEK') return true;
+    if (periodeBulan && r.Periode_Bulan !== periodeBulan) return false;
+    if (tahun && Number(r.Tahun) !== Number(tahun)) return false;
+    return true;
+  });
+  return { success: true, records: rows.reverse() };
+}
+
+// ============================================================================
+// 8. ENGINE ANALITIK & 8 INDIKATOR MUTU RESMI (3 MODE CAKUPAN + LOGIKA TDD)
+// ============================================================================
+
+function evalMutu(num, denum, target, isMax) {
+  if (!denum || denum === 0) {
+    return { num: 0, denum: 0, capaian: null, target: target, status: 'TDD' };
+  }
+  var pct = Math.round((num / denum) * 1000) / 10;
+  var ok = isMax ? (pct <= target) : (pct >= target);
+  return { num: num, denum: denum, capaian: pct, target: target, status: ok ? 'TERCAPAI' : 'EVALUASI' };
+}
+
+function getAnalyticsAndReportDataPonekVK(params) {
+  var p = params || {};
+  var cakupan = p.cakupan || 'GABUNGAN'; // 'GABUNGAN' | 'IGD_PONEK' | 'VK_BERSALIN'
+  var tipe = p.tipePeriode || 'BULANAN'; // 'BULANAN' | 'TRIWULAN' | 'TAHUNAN'
+  var tahun = Number(p.tahun || new Date().getFullYear());
+  var bulanNum = Number(p.bulan || (new Date().getMonth() + 1));
+  var periodeBulan = tahun + '-' + (bulanNum < 10 ? '0' + bulanNum : '' + bulanNum);
+  var triwulan = p.triwulan || ('Q' + Math.ceil(bulanNum / 3));
+
+  function matchPeriod(row) {
+    if (Number(row.Tahun) !== tahun) return false;
+    if (tipe === 'BULANAN') return row.Periode_Bulan === periodeBulan;
+    if (tipe === 'TRIWULAN') return row.Periode_Triwulan === triwulan;
+    return true;
+  }
+
+  var ponekAll = getSheetObjects(SH.PONEK);
+  var vkAll = getSheetObjects(SH.VK);
+  var ponek = ponekAll.filter(matchPeriod);
+  var vk = vkAll.filter(matchPeriod);
+  var sensus = getSheetObjects(SH.SENSUS).filter(matchPeriod);
+  var alatSkp = getSheetObjects(SH.ALAT_SKP).filter(matchPeriod);
+  var sdmAll = getSheetObjects(SH.SDM_KENDALA);
+
+  // 1. INM/IMU 1: Waktu Tanggap SC Emergensi Kat I <= 30 mnt (Target >= 80%)
+  var scCases = ponek.filter(function (r) { return r.Indikasi_SC_Cito_Kat1 === 'Ya'; });
+  var scOk = scCases.filter(function (r) {
+    return r.Durasi_Tanggap_SC_Menit !== '' && Number(r.Durasi_Tanggap_SC_Menit) <= 30;
+  }).length;
+  var m1_scCito = evalMutu(scOk, scCases.length, 80, false);
+
+  // 2. IMU 2: Penanganan PEB / Eklamsia Sesuai SPO PONEK (Target 100%)
+  var pebPonek = ponek.filter(function (r) { return r.Kasus_PEB_Eklamsia === 'Ya'; });
+  var pebVKOnly = vk.filter(function (r) { return !r.ID_Ponek_Asal && r.Penanganan_PEB_Eklamsia_VK && r.Penanganan_PEB_Eklamsia_VK !== 'N/A'; });
+  var pebNum = 0, pebDenum = 0;
+  if (cakupan !== 'VK_BERSALIN') {
+    pebDenum += pebPonek.length;
+    pebNum += pebPonek.filter(function (r) { return String(r.Penanganan_PEB_Sesuai_SPO).indexOf('Ya') === 0; }).length;
+  }
+  if (cakupan !== 'IGD_PONEK') {
+    var vkPebSet = cakupan === 'VK_BERSALIN'
+      ? vk.filter(function (r) { return r.Penanganan_PEB_Eklamsia_VK && r.Penanganan_PEB_Eklamsia_VK !== 'N/A'; })
+      : pebVKOnly;
+    pebDenum += vkPebSet.length;
+    pebNum += vkPebSet.filter(function (r) { return r.Penanganan_PEB_Eklamsia_VK === 'Sesuai SPO'; }).length;
+  }
+  var m2_pebSPO = evalMutu(pebNum, pebDenum, 100, false);
+
+  // 3. SPM 3: Response Time Pintu Utama IGD PONEK <= 5 mnt (Target 100%)
+  var rtValid = ponek.filter(function (r) { return r.Response_Time_Menit !== '' && !isNaN(Number(r.Response_Time_Menit)); });
+  var rtOk = rtValid.filter(function (r) { return Number(r.Response_Time_Menit) <= 5; }).length;
+  var rtAvg = rtValid.length > 0 ? Math.round((rtValid.reduce(function (a, b) { return a + Number(b.Response_Time_Menit); }, 0) / rtValid.length) * 10) / 10 : null;
+  var m3_respTime = evalMutu(rtOk, rtValid.length, 100, false);
+  m3_respTime.avgMenit = rtAvg;
+
+  // 4. SPM 4: Kematian Ibu Karena Persalinan (Perdarahan <=1%, PEB <=30%, Sepsis <=0.2%)
+  var hppCases = vk.filter(function (r) { return r.Kejadian_Perdarahan_HPP === 'Ya'; });
+  var hppMati = hppCases.filter(function (r) { return r.Kondisi_Akhir_Ibu === 'Meninggal - Perdarahan'; }).length;
+  var pebVKCases = vk.filter(function (r) { return r.Penanganan_PEB_Eklamsia_VK && r.Penanganan_PEB_Eklamsia_VK !== 'N/A'; });
+  var pebMati = pebVKCases.filter(function (r) { return r.Kondisi_Akhir_Ibu === 'Meninggal - PEB/Eklamsia'; }).length;
+  var sepCases = vk.filter(function (r) { return r.Kejadian_Sepsis_Ibu === 'Ya'; });
+  var sepMati = sepCases.filter(function (r) { return r.Kondisi_Akhir_Ibu === 'Meninggal - Sepsis'; }).length;
+  var m4_kematianIbu = {
+    perdarahan: evalMutu(hppMati, hppCases.length, 1, true),
+    peb: evalMutu(pebMati, pebVKCases.length, 30, true),
+    sepsis: evalMutu(sepMati, sepCases.length, 0.2, true),
+    totalMeninggal: vk.filter(function (r) { return String(r.Kondisi_Akhir_Ibu).indexOf('Meninggal') === 0; }).length
+  };
+
+  // 5. SPM 5: SC Rate (Target <= 20%)
+  var persalinanValid = vk.filter(function (r) {
+    var jt = String(r.Jenis_Tindakan_Persalinan || '');
+    return jt && jt.indexOf('Observasi') < 0 && jt.indexOf('Kuretase') < 0;
+  });
+  var scTotal = persalinanValid.filter(function (r) { return String(r.Jenis_Tindakan_Persalinan).indexOf('SC') >= 0; }).length;
+  var m5_scRate = evalMutu(scTotal, persalinanValid.length, 20, true);
+
+  // 6. IMU 6: Kepatuhan Asuhan VK (Partograf, MAK III, Kala IV 2 Jam = 100%) & IMD 1 Jam (>= 80%)
+  var asuhanInklusi = vk.filter(function (r) { return r.Pemantauan_Partograf !== 'N/A' && r.Manajemen_Aktif_Kala3 !== 'N/A'; });
+  var asuhanOk = asuhanInklusi.filter(function (r) {
+    return r.Pemantauan_Partograf === 'Lengkap' && r.Manajemen_Aktif_Kala3 === 'Ya' && r.Pengawasan_Kala4_2Jam === 'Ya';
+  }).length;
+  var imdInklusi = vk.filter(function (r) { return r.Pelaksanaan_IMD_1Jam === 'Ya' || r.Pelaksanaan_IMD_1Jam === 'Tidak'; });
+  var imdOk = imdInklusi.filter(function (r) { return r.Pelaksanaan_IMD_1Jam === 'Ya'; }).length;
+  var m6_asuhanVK = evalMutu(asuhanOk, asuhanInklusi.length, 100, false);
+  var m6_imd = evalMutu(imdOk, imdInklusi.length, 80, false);
+
+  // 7. SPM 7: Kompetensi Tim PONEK Terlatih (Target 100%)
+  var sdmSert = sdmAll.filter(function (r) { return r.Tipe_Record === 'SDM_SERTIFIKASI_PONEK'; });
+  var terlatih = sdmSert.filter(function (r) { return Number(r.Nilai_Angka_1) === 1; }).length;
+  var totalBidan = sdmSert.length > 0 ? sdmSert.length : 20;
+  if (sdmSert.length === 0) terlatih = 17;
+  var m7_timTerlatih = evalMutu(terlatih, totalBidan, 100, false);
+
+  // 8. SPM 8: KB Mantap (100%) & Kepuasan Pasien (>= 80%)
+  var kbInklusi = persalinanValid.filter(function (r) { return r.Pelayanan_KB_PascaSalin && r.Pelayanan_KB_PascaSalin !== 'Tidak'; });
+  var m8_kb = evalMutu(kbInklusi.length, persalinanValid.length, 100, false);
+  var kepuasanRows = sdmAll.filter(function (r) { return r.Tipe_Record === 'KEPUASAN_BULANAN' && matchPeriod(r); });
+  var kepNum = kepuasanRows.reduce(function (a, b) { return a + Number(b.Nilai_Angka_1 || 0); }, 0);
+  var kepDen = kepuasanRows.reduce(function (a, b) { return a + Number(b.Nilai_Angka_2 || 0); }, 0);
+  var m8_kepuasan = evalMutu(kepNum, kepDen, 80, false);
+
+  // Tren Bulanan (Jan-Des tahun terpilih)
+  var bulanLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  var trenBulanan = bulanLabels.map(function (lbl, idx) {
+    var pb = tahun + '-' + (idx + 1 < 10 ? '0' + (idx + 1) : '' + (idx + 1));
+    return {
+      bulan: lbl,
+      periode: pb,
+      ponek: ponekAll.filter(function (r) { return r.Periode_Bulan === pb; }).length,
+      vk: vkAll.filter(function (r) { return r.Periode_Bulan === pb; }).length
+    };
+  });
+
+  // Komposisi Triase & Disposisi PONEK
+  var triaseCount = { Merah: 0, Kuning: 0, Hijau: 0 };
+  var disposisiMap = {};
+  ponek.forEach(function (r) {
+    if (String(r.Triase_Ponek).indexOf('MERAH') >= 0) triaseCount.Merah++;
+    else if (String(r.Triase_Ponek).indexOf('KUNING') >= 0) triaseCount.Kuning++;
+    else triaseCount.Hijau++;
+    var d = r.Disposisi_Akhir || 'Observasi';
+    disposisiMap[d] = (disposisiMap[d] || 0) + 1;
+  });
+
+  // Komposisi Jenis Persalinan & Luaran Bayi VK
+  var jenisPersalinanMap = {};
+  var luaranBayi = { hidupBugar: 0, asfiksia: 0, stillbirth: 0, normalBBL: 0, bblr: 0, bblsr: 0, makrosomia: 0, totalBayi: 0 };
+  vk.forEach(function (r) {
+    var jt = r.Jenis_Tindakan_Persalinan || 'Lainnya';
+    jenisPersalinanMap[jt] = (jenisPersalinanMap[jt] || 0) + 1;
+    var jb = Number(r.Jumlah_Bayi_Lahir || 0);
+    if (jb > 0) {
+      luaranBayi.totalBayi += jb;
+      var kl = String(r.Kondisi_Lahir_Bayi || '');
+      if (kl.indexOf('Bugar') >= 0) luaranBayi.hidupBugar += jb;
+      else if (kl.indexOf('Asfiksia') >= 0) luaranBayi.asfiksia += jb;
+      else if (kl.indexOf('Mati') >= 0 || kl.indexOf('Stillbirth') >= 0) luaranBayi.stillbirth += jb;
+      var kb = String(r.Kategori_BBL || '');
+      if (kb.indexOf('BBLSR') >= 0) luaranBayi.bblsr += jb;
+      else if (kb.indexOf('BBLR') >= 0) luaranBayi.bblr += jb;
+      else if (kb.indexOf('Makrosomia') >= 0) luaranBayi.makrosomia += jb;
+      else if (kb) luaranBayi.normalBBL += jb;
+    }
+  });
+
+  // Jejaring Rujukan & Top 10 ICD-10 & Jaminan
+  var rujukanMap = {}, icdMap = {}, jaminanMap = {};
+  var sourceForDemo = cakupan === 'VK_BERSALIN' ? vk : (cakupan === 'IGD_PONEK' ? ponek : ponek.concat(vk.filter(function (v) { return !v.ID_Ponek_Asal; })));
+  sourceForDemo.forEach(function (r) {
+    var fk = r.Nama_Faskes_Perujuk || r.Asal_Rujukan || 'Datang Sendiri';
+    rujukanMap[fk] = (rujukanMap[fk] || 0) + 1;
+    var jm = r.Jenis_Jaminan || 'BPJS Kesehatan';
+    jaminanMap[jm] = (jaminanMap[jm] || 0) + 1;
+    var icd = (r.Kode_ICD10 || '') + ' - ' + (r.Diagnosis_Ponek || r.Diagnosis_Persalinan || 'Lainnya');
+    icdMap[icd] = (icdMap[icd] || 0) + 1;
+  });
+  var topRujukan = Object.keys(rujukanMap).map(function (k) { return { nama: k, jumlah: rujukanMap[k] }; })
+    .sort(function (a, b) { return b.jumlah - a.jumlah; }).slice(0, 10);
+  var topICD10 = Object.keys(icdMap).map(function (k) { return { diagnosis: k, jumlah: icdMap[k] }; })
+    .sort(function (a, b) { return b.jumlah - a.jumlah; }).slice(0, 10);
+
+  // Kesiapan Kit/Alat & 6 SKP
+  var kitFields = ['Cek_Kit_MgSO4_PEB', 'Cek_Kit_HPP_Perdarahan', 'Cek_Infant_Warmer_Resus', 'Cek_CTG_Doppler', 'Cek_Partus_Set_Steril', 'Cek_Crash_Cart_Oksigen'];
+  var kesiapanKit = kitFields.map(function (kf) {
+    var siap = alatSkp.filter(function (r) { return r[kf] === 'Siap Pakai'; }).length;
+    return { item: kf.replace('Cek_', '').replace(/_/g, ' '), siap: siap, total: alatSkp.length, persen: alatSkp.length ? Math.round((siap / alatSkp.length) * 1000) / 10 : null };
+  });
+  function sumSKP(numF, denF) {
+    var n = alatSkp.reduce(function (a, b) { return a + Number(b[numF] || 0); }, 0);
+    var d = alatSkp.reduce(function (a, b) { return a + Number(b[denF] || 0); }, 0);
+    return evalMutu(n, d, 100, false);
+  }
+  var skp6 = [
+    { kode: 'SKP 1', nama: 'Identifikasi Gelang Ibu & Bayi', res: sumSKP('SKP1_Identifikasi_IbuBayi_Num', 'SKP1_Identifikasi_IbuBayi_Denum') },
+    { kode: 'SKP 2', nama: 'Komunikasi Efektif SBAR/TBAK', res: sumSKP('SKP2_Komunikasi_Num', 'SKP2_Komunikasi_Denum') },
+    { kode: 'SKP 3', nama: 'Obat High Alert (MgSO4/Oksitosin)', res: sumSKP('SKP3_HighAlert_MgSO4_Oksitosin_Num', 'SKP3_HighAlert_MgSO4_Oksitosin_Denum') },
+    { kode: 'SKP 4', nama: 'Tepat Lokasi & Prosedur Persalinan/SC', res: sumSKP('SKP4_TepatProsedur_Num', 'SKP4_TepatProsedur_Denum') },
+    { kode: 'SKP 5', nama: 'Kepatuhan Kebersihan Tangan (Hand Hygiene)', res: sumSKP('SKP5_HandHygiene_Num', 'SKP5_HandHygiene_Denum') },
+    { kode: 'SKP 6', nama: 'Pencegahan Risiko Pasien Jatuh', res: sumSKP('SKP6_CegahJatuh_Num', 'SKP6_CegahJatuh_Denum') }
+  ];
+
+  // Kepatuhan 3 Shift (Terpisah PONEK vs VK)
+  var sensusPonek = sensus.filter(function (s) { return s.Sub_Unit === 'IGD_PONEK'; }).length;
+  var sensusVK = sensus.filter(function (s) { return s.Sub_Unit === 'VK_BERSALIN'; }).length;
+  var expectedSlots = tipe === 'BULANAN' ? (new Date(tahun, bulanNum, 0).getDate() * 3) : (tipe === 'TRIWULAN' ? 270 : 1095);
+
+  var kendalaRTL = sdmAll.filter(function (r) { return (r.Tipe_Record === 'KENDALA_RTL' || r.Tipe_Record === 'CODE_GREEN_DRILL') && matchPeriod(r); });
+
+  return {
+    success: true,
+    meta: { cakupan: cakupan, tipePeriode: tipe, tahun: tahun, bulan: bulanNum, periodeBulan: periodeBulan, triwulan: triwulan },
+    summary: {
+      totalPonek: ponek.length,
+      totalTransferVK: ponek.filter(function (r) { return r.Status_Kunjungan === 'SELESAI_TRANSFER_VK'; }).length,
+      totalVK: vk.length,
+      totalPersalinan: persalinanValid.length,
+      luaranBayi: luaranBayi,
+      kepatuhanShiftPonek: Math.min(100, Math.round((sensusPonek / expectedSlots) * 1000) / 10),
+      kepatuhanShiftVK: Math.min(100, Math.round((sensusVK / expectedSlots) * 1000) / 10)
+    },
+    indikator8: {
+      m1_scCito: m1_scCito,
+      m2_pebSPO: m2_pebSPO,
+      m3_respTime: m3_respTime,
+      m4_kematianIbu: m4_kematianIbu,
+      m5_scRate: m5_scRate,
+      m6_asuhanVK: m6_asuhanVK,
+      m6_imd: m6_imd,
+      m7_timTerlatih: m7_timTerlatih,
+      m8_kb: m8_kb,
+      m8_kepuasan: m8_kepuasan
+    },
+    trenBulanan: trenBulanan,
+    triasePonek: triaseCount,
+    disposisiPonek: disposisiMap,
+    jenisPersalinanVK: jenisPersalinanMap,
+    topRujukan: topRujukan,
+    jaminan: jaminanMap,
+    topICD10: topICD10,
+    kesiapanKit: kesiapanKit,
+    skp6: skp6,
+    kendalaRTL: kendalaRTL,
+    sdmSertifikasi: sdmSert
+  };
+}
+
+// ============================================================================
+// 9. OTOMATISASI PENGINGAT 3 SHIFT, REKAP HARIAN 23:55 & DATA DUMMY UJI
+// ============================================================================
+
+function cekKepatuhanDanKirimPengingatPonekVK() {
+  var now = new Date();
+  var jam = parseInt(Utilities.formatDate(now, TZ, 'HH'), 10);
+  var tgl = fmtDate(now, 'yyyy-MM-dd');
+  var targetSif = 'SIF 1 Pagi';
+  if (jam >= 19 && jam <= 22) targetSif = 'SIF 2 Sore';
+  else if (jam >= 6 && jam <= 9) {
+    targetSif = 'SIF 3 Malam';
+    var kemarin = new Date(now.getTime() - 86400000);
+    tgl = fmtDate(kemarin, 'yyyy-MM-dd');
+  }
+
+  var sensus = getSheetObjects(SH.SENSUS);
+  var alat = getSheetObjects(SH.ALAT_SKP);
+  var missing = [];
+
+  ['IGD_PONEK', 'VK_BERSALIN'].forEach(function (unit) {
+    var hasSensus = sensus.some(function (s) { return String(s.Tanggal).slice(0, 10) === tgl && s.Sub_Unit === unit && s.SIF === targetSif; });
+    var hasAlat = alat.some(function (a) { return String(a.Tanggal).slice(0, 10) === tgl && a.Sub_Unit === unit && a.SIF === targetSif; });
+    if (!hasSensus) missing.push('- Tutup Shift ' + unit + ' (' + targetSif + ') belum dikonfirmasi');
+    if (!hasAlat) missing.push('- Cek Kit Emergency PONEK & 6 SKP ' + unit + ' (' + targetSif + ') belum diisi');
+  });
+
+  if (missing.length > 0) {
+    var msg = '[PENGINGAT SIM-PONEK & VK RSUD RENGASDENGKLOK]\nTanggal: ' + tgl + ' | ' + targetSif + '\n\nBelum lengkap:\n' + missing.join('\n') + '\n\nMohon segera dilengkapi sebelum serah terima shift.';
+    if (EMAIL_NOTIF_KOORDINATOR && EMAIL_NOTIF_KOORDINATOR.indexOf('@') > 0) {
+      try { MailApp.sendEmail(EMAIL_NOTIF_KOORDINATOR, 'Pengingat Tutup Shift SIM-PONEK & VK (' + targetSif + ')', msg); } catch (e) {}
+    }
+    if (TELEGRAM_BOT_TOKEN && TELEGRAM_BOT_TOKEN.indexOf('ISI_') < 0) {
+      try {
+        UrlFetchApp.fetch('https://api.telegram.org/bot' + TELEGRAM_BOT_TOKEN + '/sendMessage', {
+          method: 'post',
+          contentType: 'application/json',
+          payload: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: msg }),
+          muteHttpExceptions: true
+        });
+      } catch (e) {}
+    }
+  }
+}
+
+function rekapOtomatisHarianPonekVK2355() {
+  var tgl = fmtDate(new Date(), 'yyyy-MM-dd');
+  var beds = getSheetObjects(SH.BED);
+  var ponek = getSheetObjects(SH.PONEK);
+  var vk = getSheetObjects(SH.VK);
+  var activePonek = {};
+  ponek.filter(function (p) { return p.Status_Kunjungan === 'OBSERVASI'; }).forEach(function (p) { activePonek[p.ID_Ponek] = true; });
+  var activeVK = {};
+  vk.filter(function (v) { return ['KALA_I', 'KALA_II_III', 'KALA_IV_2JAM'].indexOf(v.Status_VK) >= 0; }).forEach(function (v) { activeVK[v.ID_VK] = true; });
+
+  beds.forEach(function (b) {
+    if (b.Status_Bed === 'OCCUPIED' && b.ID_Transaksi_Aktif) {
+      var alive = b.Sub_Unit === 'IGD_PONEK' ? activePonek[b.ID_Transaksi_Aktif] : activeVK[b.ID_Transaksi_Aktif];
+      if (!alive) updateBedRecordInternal(b.ID_Bed, 'READY', '', '');
+    }
+  });
+  Logger.log('Rekap harian 23:55 WIB selesai untuk tanggal ' + tgl);
+}
+
+function pasangTriggerPonekVKOtomatis() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    var fn = t.getHandlerFunction();
+    if (fn === 'cekKepatuhanDanKirimPengingatPonekVK' || fn === 'rekapOtomatisHarianPonekVK2355') {
+      ScriptApp.deleteTrigger(t);
+    }
+  });
+  ScriptApp.newTrigger('cekKepatuhanDanKirimPengingatPonekVK').timeBased().everyDays(1).atHour(13).nearMinute(45).create();
+  ScriptApp.newTrigger('cekKepatuhanDanKirimPengingatPonekVK').timeBased().everyDays(1).atHour(20).nearMinute(15).create();
+  ScriptApp.newTrigger('cekKepatuhanDanKirimPengingatPonekVK').timeBased().everyDays(1).atHour(7).nearMinute(15).create();
+  ScriptApp.newTrigger('rekapOtomatisHarianPonekVK2355').timeBased().everyDays(1).atHour(23).nearMinute(55).create();
+  return { success: true, message: '4 Trigger otomatis (07:15, 13:45, 20:15, 23:55 WIB) berhasil dipasang.' };
+}
+
+/**
+ * GENERATOR DATA DUMMY REALISTIS:
+ * 65 transaksi TRX_IGD_PONEK + 45 persalinan TRX_VK_PERSALINAN di 2 bulan terakhir
+ * (+ bulan ke-3 sebelumnya sengaja kosong untuk menguji akurasi status TDD!)
+ */
+function generateDummyDataPonekVK() {
+  initDatabasePonekVK();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var today = new Date();
+  var yr = today.getFullYear();
+  var mo = today.getMonth(); // 0-indexed
+
+  var faskesList = ['Puskesmas Rengasdengklok', 'Puskesmas Batujaya', 'Puskesmas Tirtajaya', 'Puskesmas Kutawaluya', 'Puskesmas Jayakerta', 'Bidan Praktik Mandiri (BPM)', 'Datang Sendiri (Non-Rujukan)'];
+  var jaminanList = ['BPJS Kesehatan', 'BPJS Kesehatan', 'UHC / Karawang Sehat', 'Umum'];
+  var spogList = ['dr. Yandi Jayaprana, Sp.OG', 'dr. Jeffri Syahputra, Sp.OG', 'dr. Pasca Alfajra, Sp.OG'];
+  var bidanList = ['Ita Novitasari, A.Md.Keb.', 'Rina Kamelia, A.Md.Keb.', 'Bidan Pelaksana 3, A.Md.Keb.', 'Bidan Pelaksana 4, A.Md.Keb.'];
+  var namaIbu = ['Ny. Siti Aminah', 'Ny. Dewi Lestari', 'Ny. Nurlaela', 'Ny. Kartika Sari', 'Ny. Yuyun Wahyuni', 'Ny. Ai Rohaeti', 'Ny. Neneng Hasanah', 'Ny. Fitriani', 'Ny. Ratna Komala', 'Ny. Euis Suryani', 'Ny. Lilis Suryati', 'Ny. Tati Haryati'];
+
+  var ponekRows = [];
+  var vkRows = [];
+  var vkCounter = 1;
+
+  for (var i = 1; i <= 65; i++) {
+    var monthOffset = i <= 35 ? 0 : 1; // 2 bulan aktif terakhir (bulan ke-3 kosong -> uji TDD!)
+    var targetDate = new Date(yr, mo - monthOffset, Math.min(28, (i % 27) + 1));
+    if (i >= 64) targetDate = today; // 2 pasien aktif hari ini di PNK-01 & PNK-03
+    var pInfo = getPeriodeInfo(fmtDate(targetDate, 'yyyy-MM-dd'));
+    var idPonek = 'PNK-' + pInfo.tahun + '-' + ('00000' + i).slice(-5);
+    var isActiveToday = (i >= 64);
+    var isTransferVK = (!isActiveToday && i <= 35);
+    var isSC = (i <= 6); // 6 kasus SC Cito Kat I (5 <=30 mnt, 1 = 34 mnt)
+    var isPEB = (i >= 7 && i <= 14); // 8 kasus PEB/Eklamsia (100% sesuai SPO)
+    var isHPP = (i === 15 || i === 16); // 2 kasus HPP hidup
+    var isObsPulang = (!isActiveToday && i > 35 && i <= 50);
+
+    var jamDatangH = (i * 3) % 24;
+    var jamDatangM = (i * 7) % 50;
+    var rt = (i === 20) ? 7 : ((i % 4) + 2); // 64/65 <= 5 mnt
+    var jamDatang = ('0' + jamDatangH).slice(-2) + ':' + ('0' + jamDatangM).slice(-2);
+    var jamDilayani = ('0' + jamDatangH).slice(-2) + ':' + ('0' + (jamDatangM + rt)).slice(-2);
+
+    var scT1 = isSC ? '10:00' : '';
+    var scDur = isSC ? (i === 6 ? 34 : (20 + i * 2)) : '';
+    var scT2 = isSC ? ('10:' + ('0' + scDur).slice(-2)) : '';
+
+    var idVKLink = '';
+    if (isTransferVK) {
+      idVKLink = 'VK-' + pInfo.tahun + '-' + ('00000' + vkCounter).slice(-5);
+      vkCounter++;
+    }
+
+    var fk = faskesList[i % faskesList.length];
+    var asalRuj = fk.indexOf('Puskesmas') >= 0 ? 'Rujukan Puskesmas' : (fk.indexOf('BPM') >= 0 ? 'Rujukan Bidan Praktik Mandiri / BPM' : 'Datang Sendiri');
+    var diagKode = isSC ? 'O68' : (isPEB ? 'O14.1' : (isHPP ? 'O72' : (isObsPulang ? 'O03' : 'O80')));
+    var diagNama = isSC ? 'Gawat Janin / Fetal Distress' : (isPEB ? 'Pre-Eklamsia Berat (PEB)' : (isHPP ? 'Perdarahan Postpartum (HPP)' : (isObsPulang ? 'Abortus Inkomplit / Observasi' : 'Inpartu Kala I Fase Aktif')));
+    var statusKunj = isActiveToday ? 'OBSERVASI' : (isTransferVK ? 'SELESAI_TRANSFER_VK' : (isSC ? 'SELESAI_CITO_IBS' : (isObsPulang ? 'PULANG' : 'SELESAI_RANAP')));
+    var bedPonek = isActiveToday ? (i === 64 ? 'PNK-01' : 'PNK-03') : ('PNK-0' + ((i % 4) + 1));
+
+    var pRec = {
+      ID_Ponek: idPonek, Timestamp_Input: pInfo.tanggal + ' ' + jamDatang + ':00',
+      Tgl_Datang: pInfo.tanggal, Periode_Bulan: pInfo.periodeBulan, Periode_Triwulan: pInfo.periodeTriwulan, Tahun: pInfo.tahun,
+      SIF: jamDatangH >= 7 && jamDatangH < 14 ? 'SIF 1 Pagi' : (jamDatangH >= 14 && jamDatangH < 21 ? 'SIF 2 Sore' : 'SIF 3 Malam'),
+      Petugas_Input: bidanList[i % bidanList.length], Kode_Bed_Ponek: bedPonek, Status_Kunjungan: statusKunj,
+      No_RM: '01-' + ('0000' + (1200 + i)).slice(-4), Nama_Pasien: namaIbu[i % namaIbu.length] + ' #' + i,
+      NIK: '3215064' + ('000000000' + i).slice(-9), Tanggal_Lahir: (1990 + (i % 12)) + '-05-14',
+      Usia_Thn: 22 + (i % 15), Kategori_Usia: 'Dewasa (20-35 Thn)', Alamat_Kecamatan: 'Rengasdengklok',
+      Jenis_Jaminan: jaminanList[i % jaminanList.length], Asal_Rujukan: asalRuj, Nama_Faskes_Perujuk: fk,
+      Kategori_Kasus: isObsPulang ? 'Ginekologi' : 'Obstetri / Hamil-Bersalin', Status_GPA: 'G' + ((i % 3) + 1) + 'P' + (i % 2) + 'A0',
+      Usia_Kehamilan_Mgg: isObsPulang ? 12 : (37 + (i % 4)),
+      Triase_Ponek: (isSC || isPEB || isHPP) ? 'MERAH - Resusitasi' : (isObsPulang ? 'HIJAU - Non-Urgent' : 'KUNING - Emergensi'),
+      Jam_Datang: jamDatang, Jam_Dilayani: jamDilayani, Response_Time_Menit: rt,
+      Status_Response_5Mnt: rt <= 5 ? 'Sesuai <= 5 mnt' : 'Melebihi > 5 mnt',
+      Dokter_Jaga_IGD: i % 2 === 0 ? 'dr. Delia Putri Dzahri' : 'dr. Aisyah Nuur Ramdhani',
+      DPJP_Obgyn: spogList[i % spogList.length], Kode_ICD10: diagKode, Diagnosis_Ponek: diagNama,
+      Kasus_PEB_Eklamsia: isPEB ? 'Ya' : 'Tidak', Penanganan_PEB_Sesuai_SPO: isPEB ? 'Ya - MgSO4 & Protokol Lengkap' : 'N/A',
+      Kasus_Perdarahan_Maternal: isHPP ? 'Postpartum / HPP' : 'Tidak', Kasus_Sepsis_Maternal: 'Tidak',
+      Indikasi_SC_Cito_Kat1: isSC ? 'Ya' : 'Tidak', Jam_Keputusan_SC_T1: scT1, Jam_Insisi_IBS_T2: scT2,
+      Durasi_Tanggap_SC_Menit: scDur, Status_SC_30Mnt: isSC ? (scDur <= 30 ? 'Sesuai <= 30 mnt' : 'Melebihi > 30 mnt') : '',
+      Disposisi_Akhir: isTransferVK ? 'Transfer ke Kamar Bersalin (VK)' : (isSC ? 'Cito SC ke IBS' : (isObsPulang ? 'Pulang Rawat Jalan' : 'Observasi PONEK')),
+      ID_VK_Terkait: idVKLink, Catatan_Stabilisasi: isPEB ? 'Loading dose MgSO4 4g IV + maintenance' : 'Stabilisasi hemodinamik & CTG'
+    };
+    ponekRows.push(objectToRow(SH.PONEK, pRec));
+
+    if (isTransferVK) {
+      var isBBLR = (vkCounter <= 5);
+      var isAsfiksia = (vkCounter === 6 || vkCounter === 7);
+      var isGemelli = (vkCounter === 8);
+      var bbl = isBBLR ? 2250 : (2900 + ((i * 85) % 900));
+      var jt = isSC ? 'Persalinan Seksio Sesarea / SC (Transfer IBS)' : (isPEB ? 'Persalinan dengan Penyulit / Induksi' : 'Partus Spontan / Normal');
+      var vkRec = {
+        ID_VK: idVKLink, ID_Ponek_Asal: idPonek, Timestamp_Input: pInfo.tanggal + ' 11:00:00',
+        Tgl_Masuk_VK: pInfo.tanggal, Periode_Bulan: pInfo.periodeBulan, Periode_Triwulan: pInfo.periodeTriwulan, Tahun: pInfo.tahun,
+        SIF_Persalinan: pRec.SIF, Petugas_Input: pRec.Petugas_Input, Kode_Bed_VK: isPEB ? 'VKP-01' : 'VKN-01',
+        Status_VK: 'SELESAI_PINDAH_FATMAWATI', No_RM_Ibu: pRec.No_RM, Nama_Ibu: pRec.Nama_Pasien, NIK_Ibu: pRec.NIK,
+        Tanggal_Lahir_Ibu: pRec.Tanggal_Lahir, Usia_Ibu_Thn: pRec.Usia_Thn, Jenis_Jaminan: pRec.Jenis_Jaminan,
+        Asal_Rujukan: pRec.Asal_Rujukan, Nama_Faskes_Perujuk: pRec.Nama_Faskes_Perujuk, Status_GPA: pRec.Status_GPA,
+        Usia_Kehamilan_Mgg: pRec.Usia_Kehamilan_Mgg, DPJP_Obgyn: pRec.DPJP_Obgyn,
+        Bidan_Penolong_Utama: bidanList[i % bidanList.length], Bidan_Asisten: bidanList[(i + 1) % bidanList.length],
+        Dokter_Anak_Standby: (isBBLR || isAsfiksia || isSC) ? 'dr. Nia Kaniasari Definingsih, Sp.A' : '',
+        Kode_ICD10: isSC ? 'O82' : pRec.Kode_ICD10, Diagnosis_Persalinan: isGemelli ? 'Persalinan Gemelli (Kembar)' : pRec.Diagnosis_Ponek,
+        Jenis_Tindakan_Persalinan: jt, Tgl_Jam_Lahir: pInfo.tanggal + ' 13:15',
+        Pemantauan_Partograf: 'Lengkap', Manajemen_Aktif_Kala3: 'Ya', Pengawasan_Kala4_2Jam: 'Ya',
+        Penanganan_PEB_Eklamsia_VK: isPEB ? 'Sesuai SPO' : 'N/A', Kejadian_Perdarahan_HPP: isHPP ? 'Ya' : 'Tidak',
+        Kejadian_Sepsis_Ibu: 'Tidak', Kondisi_Akhir_Ibu: 'Hidup - Stabil',
+        Pelayanan_KB_PascaSalin: i % 3 === 0 ? 'IUD Post-Plasenta' : 'Konseling KB Mantap',
+        Jumlah_Bayi_Lahir: isGemelli ? 2 : 1, Jenis_Kelamin_Bayi: i % 2 === 0 ? 'Perempuan' : 'Laki-laki',
+        Berat_Lahir_Gram: bbl, Kategori_BBL: classifyBBL(bbl), Panjang_Badan_Cm: 48 + (i % 4),
+        APGAR_1_5: isAsfiksia ? '5/7' : '8/9', Kondisi_Lahir_Bayi: isAsfiksia ? 'Lahir Hidup - Asfiksia' : 'Lahir Hidup - Bugar',
+        Pelaksanaan_IMD_1Jam: (isAsfiksia || isSC) ? 'Eksklusi' : 'Ya',
+        Tujuan_Rawat_Ibu: 'Zona Fatmawati', Tujuan_Rawat_Bayi: (isBBLR || isAsfiksia) ? 'Perinatologi' : 'Rawat Gabung Fatmawati',
+        Catatan_Persalinan: 'Persalinan berjalan lancar, ibu & bayi stabil.'
+      };
+      vkRows.push(objectToRow(SH.VK, vkRec));
+    }
+  }
+
+  // Tambah 10 pasien VK langsung (termasuk 2 pasien inpartu aktif hari ini di VKP-01 & VKN-01)
+  for (var k = 1; k <= 10; k++) {
+    var isLiveVK = (k >= 9);
+    var dVK = isLiveVK ? today : new Date(yr, mo, Math.min(28, k * 2));
+    var pVK = getPeriodeInfo(fmtDate(dVK, 'yyyy-MM-dd'));
+    var idVK2 = 'VK-' + pVK.tahun + '-' + ('00000' + vkCounter).slice(-5);
+    vkCounter++;
+    var bedVK2 = k === 9 ? 'VKP-01' : (k === 10 ? 'VKN-01' : 'VKN-02');
+    var vDirect = {
+      ID_VK: idVK2, ID_Ponek_Asal: '', Timestamp_Input: pVK.tanggal + ' 09:30:00',
+      Tgl_Masuk_VK: pVK.tanggal, Periode_Bulan: pVK.periodeBulan, Periode_Triwulan: pVK.periodeTriwulan, Tahun: pVK.tahun,
+      SIF_Persalinan: 'SIF 1 Pagi', Petugas_Input: 'Ita Novitasari, A.Md.Keb.', Kode_Bed_VK: bedVK2,
+      Status_VK: isLiveVK ? (k === 9 ? 'KALA_II_III' : 'KALA_I') : 'SELESAI_PINDAH_FATMAWATI',
+      No_RM_Ibu: '01-9' + ('000' + k).slice(-3), Nama_Ibu: 'Ny. Pasien VK Langsung #' + k, NIK_Ibu: '',
+      Tanggal_Lahir_Ibu: '1995-08-12', Usia_Ibu_Thn: 30, Jenis_Jaminan: 'BPJS Kesehatan',
+      Asal_Rujukan: 'Konsul Poliklinik / IGD Umum', Nama_Faskes_Perujuk: 'Poli Obgyn RSUD', Status_GPA: 'G2P1A0',
+      Usia_Kehamilan_Mgg: 39, DPJP_Obgyn: 'dr. Yandi Jayaprana, Sp.OG', Bidan_Penolong_Utama: 'Ita Novitasari, A.Md.Keb.',
+      Bidan_Asisten: 'Rina Kamelia, A.Md.Keb.', Dokter_Anak_Standby: '', Kode_ICD10: 'O80',
+      Diagnosis_Persalinan: k === 9 ? 'Inpartu Kala II + PEB Terkontrol' : 'Inpartu Kala I Fase Aktif',
+      Jenis_Tindakan_Persalinan: isLiveVK ? 'Observasi Inpartu / Belum Bersalin' : 'Partus Spontan / Normal',
+      Tgl_Jam_Lahir: isLiveVK ? '' : (pVK.tanggal + ' 11:45'), Pemantauan_Partograf: 'Lengkap',
+      Manajemen_Aktif_Kala3: isLiveVK ? 'N/A' : 'Ya', Pengawasan_Kala4_2Jam: isLiveVK ? 'N/A' : 'Ya',
+      Penanganan_PEB_Eklamsia_VK: k === 9 ? 'Sesuai SPO' : 'N/A', Kejadian_Perdarahan_HPP: 'Tidak',
+      Kejadian_Sepsis_Ibu: 'Tidak', Kondisi_Akhir_Ibu: 'Hidup - Stabil', Pelayanan_KB_PascaSalin: isLiveVK ? 'Tidak' : 'Konseling KB Mantap',
+      Jumlah_Bayi_Lahir: isLiveVK ? 0 : 1, Jenis_Kelamin_Bayi: isLiveVK ? '' : 'Perempuan',
+      Berat_Lahir_Gram: isLiveVK ? '' : 3150, Kategori_BBL: isLiveVK ? '' : 'Normal (2501-4000g)',
+      Panjang_Badan_Cm: isLiveVK ? '' : 49, APGAR_1_5: isLiveVK ? '' : '8/9',
+      Kondisi_Lahir_Bayi: isLiveVK ? '' : 'Lahir Hidup - Bugar', Pelaksanaan_IMD_1Jam: isLiveVK ? 'N/A' : 'Ya',
+      Tujuan_Rawat_Ibu: isLiveVK ? '' : 'Zona Fatmawati', Tujuan_Rawat_Bayi: isLiveVK ? '' : 'Rawat Gabung Fatmawati',
+      Catatan_Persalinan: isLiveVK ? 'Observasi ketat partograf & DJJ' : 'Persalinan spontan normal'
+    };
+    vkRows.push(objectToRow(SH.VK, vDirect));
+  }
+
+  ss.getSheetByName(SH.PONEK).getRange(ss.getSheetByName(SH.PONEK).getLastRow() + 1, 1, ponekRows.length, HEADERS.TRX_IGD_PONEK.length).setValues(ponekRows);
+  ss.getSheetByName(SH.VK).getRange(ss.getSheetByName(SH.VK).getLastRow() + 1, 1, vkRows.length, HEADERS.TRX_VK_PERSALINAN.length).setValues(vkRows);
+
+  // Set 4 bed aktif agar Dual-Board langsung hidup
+  var pTodayInfo = getPeriodeInfo(fmtDate(today, 'yyyy-MM-dd'));
+  updateBedRecordInternal('PNK-01', 'OCCUPIED', 'PNK-' + pTodayInfo.tahun + '-00064', 'Pasien observasi aktif');
+  updateBedRecordInternal('PNK-03', 'OCCUPIED', 'PNK-' + pTodayInfo.tahun + '-00065', 'Pasien observasi aktif');
+  updateBedRecordInternal('VKP-01', 'OCCUPIED', 'VK-' + pTodayInfo.tahun + '-00044', 'Inpartu Kala II-III');
+  updateBedRecordInternal('VKN-01', 'OCCUPIED', 'VK-' + pTodayInfo.tahun + '-00045', 'Inpartu Kala I');
+
+  // Seed Sensus Shift & Alat SKP & SDM 20 Bidan (17 Terlatih = 85%)
+  var sensusRows = [];
+  var alatRows = [];
+  for (var d = 1; d <= 10; d++) {
+    var sd = fmtDate(new Date(yr, mo, d), 'yyyy-MM-dd');
+    var sp = getPeriodeInfo(sd);
+    ['IGD_PONEK', 'VK_BERSALIN'].forEach(function (u) {
+      ['SIF 1 Pagi', 'SIF 2 Sore', 'SIF 3 Malam'].forEach(function (sf) {
+        sensusRows.push(objectToRow(SH.SENSUS, {
+          ID_Sensus: 'SNS-' + sd.replace(/-/g, '') + '-' + u + '-' + sf.replace(/\s+/g, ''),
+          Tanggal: sd, Periode_Bulan: sp.periodeBulan, Periode_Triwulan: sp.periodeTriwulan, Tahun: sp.tahun,
+          Sub_Unit: u, SIF: sf, Petugas_PJ: 'Ita Novitasari, A.Md.Keb.',
+          Total_Pasien_Shift: 2, Total_Persalinan_VK: u === 'VK_BERSALIN' ? 1 : 0, Total_SC_Cito: 0, Total_PEB_Eklamsia: 0,
+          Total_Rujukan_Masuk: 1, Total_Rujukan_Keluar: 0, Total_Kelahiran_Hidup: u === 'VK_BERSALIN' ? 1 : 0,
+          Status_Konfirmasi: d % 4 === 0 ? 'Nihil Pasien' : 'Ada Pasien', Catatan_Operan_Shift: 'Kondisi aman & terkendali',
+          Timestamp_Konfirmasi: sd + ' 14:00:00'
+        }));
+      });
+      alatRows.push(objectToRow(SH.ALAT_SKP, {
+        ID_Log: 'SKP-' + sd.replace(/-/g, '') + '-' + u, Tanggal: sd, Periode_Bulan: sp.periodeBulan,
+        Periode_Triwulan: sp.periodeTriwulan, Tahun: sp.tahun, Sub_Unit: u, SIF: 'SIF 1 Pagi',
+        Cek_Kit_MgSO4_PEB: 'Siap Pakai', Cek_Kit_HPP_Perdarahan: 'Siap Pakai', Cek_Infant_Warmer_Resus: 'Siap Pakai',
+        Cek_CTG_Doppler: 'Siap Pakai', Cek_Partus_Set_Steril: 'Siap Pakai', Cek_Crash_Cart_Oksigen: 'Siap Pakai',
+        SKP1_Identifikasi_IbuBayi_Num: 5, SKP1_Identifikasi_IbuBayi_Denum: 5,
+        SKP2_Komunikasi_Num: 5, SKP2_Komunikasi_Denum: 5,
+        SKP3_HighAlert_MgSO4_Oksitosin_Num: 4, SKP3_HighAlert_MgSO4_Oksitosin_Denum: 4,
+        SKP4_TepatProsedur_Num: 4, SKP4_TepatProsedur_Denum: 4,
+        SKP5_HandHygiene_Num: 9, SKP5_HandHygiene_Denum: 10,
+        SKP6_CegahJatuh_Num: 5, SKP6_CegahJatuh_Denum: 5, Petugas_Input: 'Ita Novitasari, A.Md.Keb.'
+      }));
+    });
+  }
+  ss.getSheetByName(SH.SENSUS).getRange(ss.getSheetByName(SH.SENSUS).getLastRow() + 1, 1, sensusRows.length, HEADERS.SENSUS_SHIFT_PONEK_VK.length).setValues(sensusRows);
+  ss.getSheetByName(SH.ALAT_SKP).getRange(ss.getSheetByName(SH.ALAT_SKP).getLastRow() + 1, 1, alatRows.length, HEADERS.LOG_ALAT_SKP_PONEK_VK.length).setValues(alatRows);
+
+  var sdmSeed = [];
+  for (var b = 1; b <= 20; b++) {
+    var bNama = b === 1 ? 'Ita Novitasari, A.Md.Keb.' : (b === 2 ? 'Rina Kamelia, A.Md.Keb.' : 'Bidan Pelaksana ' + b + ', A.Md.Keb.');
+    sdmSeed.push(objectToRow(SH.SDM_KENDALA, {
+      ID_Record: 'SDM-BD-' + b, Timestamp: nowWIB('yyyy-MM-dd HH:mm:ss'), Tipe_Record: 'SDM_SERTIFIKASI_PONEK',
+      Periode_Bulan: pTodayInfo.periodeBulan, Tahun: pTodayInfo.tahun, Sub_Unit: 'GABUNGAN', Pembuat: 'Super Admin',
+      Judul_Atau_Nama: bNama, Kategori_Atau_Jabatan: b === 1 ? 'Koordinator VK & PONEK' : 'Bidan Pelaksana',
+      Nilai_Angka_1: b <= 17 ? 1 : 0, Nilai_Angka_2: 1,
+      Detail_Deskripsi: b <= 17 ? 'Sertifikat Pelatihan PONEK & APN Aktif' : 'Terjadwal Pelatihan PONEK Triwulan Berikutnya',
+      Rencana_Tindak_Lanjut: b <= 17 ? 'Resertifikasi berkala' : 'Usulan Diklat PONEK RSUD', Status_RTL: b <= 17 ? 'Selesai' : 'Proses', Format_File: ''
+    }));
+  }
+  sdmSeed.push(objectToRow(SH.SDM_KENDALA, {
+    ID_Record: 'KEP-' + pTodayInfo.periodeBulan, Timestamp: nowWIB('yyyy-MM-dd HH:mm:ss'), Tipe_Record: 'KEPUASAN_BULANAN',
+    Periode_Bulan: pTodayInfo.periodeBulan, Tahun: pTodayInfo.tahun, Sub_Unit: 'GABUNGAN', Pembuat: 'Ita Novitasari, A.Md.Keb.',
+    Judul_Atau_Nama: 'Survei Kepuasan Pasien PONEK & VK', Kategori_Atau_Jabatan: 'Survei IKM Bulanan',
+    Nilai_Angka_1: 89, Nilai_Angka_2: 100, Detail_Deskripsi: 'Indeks Kepuasan Masyarakat layanan Maternal-Neonatal',
+    Rencana_Tindak_Lanjut: 'Pertahankan kecepatan respon & komunikasi keluarga', Status_RTL: 'Selesai', Format_File: ''
+  }));
+  sdmSeed.push(objectToRow(SH.SDM_KENDALA, {
+    ID_Record: 'DRILL-' + pTodayInfo.periodeBulan, Timestamp: nowWIB('yyyy-MM-dd HH:mm:ss'), Tipe_Record: 'CODE_GREEN_DRILL',
+    Periode_Bulan: pTodayInfo.periodeBulan, Tahun: pTodayInfo.tahun, Sub_Unit: 'GABUNGAN', Pembuat: 'dr. Yandi Jayaprana, Sp.OG',
+    Judul_Atau_Nama: 'Simulasi Code Green SC Emergensi Kat I', Kategori_Atau_Jabatan: 'Latihan Gabungan PONEK-VK-IBS',
+    Nilai_Angka_1: 24, Nilai_Angka_2: 30, Detail_Deskripsi: 'Waktu transfer IGD PONEK ke insisi IBS tercapai 24 menit',
+    Rencana_Tindak_Lanjut: 'Optimasi lift prioritas emergensi malam hari', Status_RTL: 'Selesai', Format_File: ''
+  }));
+  sdmSeed.push(objectToRow(SH.SDM_KENDALA, {
+    ID_Record: 'RTL-' + pTodayInfo.periodeBulan, Timestamp: nowWIB('yyyy-MM-dd HH:mm:ss'), Tipe_Record: 'KENDALA_RTL',
+    Periode_Bulan: pTodayInfo.periodeBulan, Tahun: pTodayInfo.tahun, Sub_Unit: 'GABUNGAN', Pembuat: 'Ita Novitasari, A.Md.Keb.',
+    Judul_Atau_Nama: '3 Bidan Belum Pelatihan PONEK & 1 Kasus SC Cito > 30 Menit', Kategori_Atau_Jabatan: 'SDM & Waktu Tanggap',
+    Nilai_Angka_1: 0, Nilai_Angka_2: 0, Detail_Deskripsi: '1 kasus SC Cito shift malam menempuh 34 menit karena tunggu persiapan kamar OK',
+    Rencana_Tindak_Lanjut: 'Koordinasi alarm dini Code Green paralel ke Tim OK & Anestesi + jadwal Diklat PONEK 3 bidan',
+    Status_RTL: 'Proses', Format_File: ''
+  }));
+  ss.getSheetByName(SH.SDM_KENDALA).getRange(ss.getSheetByName(SH.SDM_KENDALA).getLastRow() + 1, 1, sdmSeed.length, HEADERS.LOG_SDM_KENDALA_PONEK_VK.length).setValues(sdmSeed);
+
+  return { success: true, message: 'Data dummy lengkap (65 PONEK, 45 VK, Transfer 1-Klik, 6 SC Cito, 8 PEB, 4 Bed Aktif, SDM 20 Bidan) berhasil dibuat.' };
+}

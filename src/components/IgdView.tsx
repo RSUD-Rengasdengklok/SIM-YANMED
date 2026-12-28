@@ -62,6 +62,7 @@ interface IgdViewProps {
   master: MasterDataBundle;
   refreshTick: number;
   onOpenTvDisplay: () => void;
+  onOpenPonekModule?: () => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -86,7 +87,7 @@ function hasPendingSupport(p: IgdPatient): boolean {
   );
 }
 
-export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onToast }: IgdViewProps) {
+export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPonekModule, onToast }: IgdViewProps) {
   const defaultZone = useMemo(() => getIgdDefaultZoneFilter(user), [user]);
   const canWrite = useMemo(() => canWriteIgd(user), [user]);
   const canDelete = useMemo(() => canDeleteIgdPatient(user), [user]);
@@ -375,14 +376,18 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onToast }:
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            IGD &amp; PONEK Command Center
+            IGD Umum Command Center
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-emerald-200/70">
-            Pemantauan alur pasien gawat darurat, maternal-neonatal (PONEK), boarding rawat inap, dan 4 pilar penunjang.
-            {defaultZone === 'PONEK' && (
-              <span className="ml-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
-                (Tampilan default: Zona PONEK)
-              </span>
+            Pemantauan alur pasien gawat darurat umum, boarding rawat inap, dan 4 pilar penunjang. Layanan maternal-neonatal telah dipisahkan ke modul mandiri PONEK &amp; VK.
+            {onOpenPonekModule && (
+              <button
+                type="button"
+                onClick={onOpenPonekModule}
+                className="ml-2 font-bold text-emerald-700 hover:underline dark:text-emerald-300 cursor-pointer"
+              >
+                Buka Modul PONEK &amp; VK →
+              </button>
             )}
           </p>
         </div>

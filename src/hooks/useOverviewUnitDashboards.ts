@@ -12,11 +12,13 @@ import type {
 } from '../shared/types';
 import type { IbsPublicTvPayload } from '../shared/ibs';
 import type { LabPublicTvPayload } from '../shared/lab';
+import type { PonekPublicTvPayload } from '../shared/ponek';
 import type { TvSlideTab } from '../components/UnifiedTvDisplay';
 
 export type UnitModuleTab =
   | 'rajal'
   | 'igd'
+  | 'ponek'
   | 'ranap'
   | 'ipi'
   | 'bdrs'
@@ -52,6 +54,7 @@ export interface UseOverviewUnitDashboardsParams {
   enabled: boolean;
   canAccessRajal: boolean;
   canAccessIgd: boolean;
+  canAccessPonek: boolean;
   canAccessRanap: boolean;
   canAccessIpi: boolean;
   canAccessBdrs: boolean;
@@ -70,6 +73,7 @@ type BdrsApiResponse =
 interface LiveRawState {
   rajal: RajalPublicTvPayload | null;
   igd: IgdPublicTvPayload | null;
+  ponek: PonekPublicTvPayload | null;
   ranap: RanapPublicTvSummary | null;
   ipi: IpiPublicTvPayload | null;
   bdrs: BdrsApiResponse | null;
@@ -81,6 +85,7 @@ interface LiveRawState {
 const EMPTY_RAW: LiveRawState = {
   rajal: null,
   igd: null,
+  ponek: null,
   ranap: null,
   ipi: null,
   bdrs: null,
@@ -111,6 +116,7 @@ export function useOverviewUnitDashboards({
   enabled,
   canAccessRajal,
   canAccessIgd,
+  canAccessPonek,
   canAccessRanap,
   canAccessIpi,
   canAccessBdrs,
@@ -128,9 +134,10 @@ export function useOverviewUnitDashboards({
     if (!enabled) return;
     setLoading(true);
     try {
-      const [rajal, igd, ranap, ipi, bdrs, ibs, lab, rm] = await Promise.allSettled([
+      const [rajal, igd, ponek, ranap, ipi, bdrs, ibs, lab, rm] = await Promise.allSettled([
         canAccessRajal ? apiFetch<RajalPublicTvPayload>('/api/public/rajal-tv') : Promise.resolve(null),
         canAccessIgd ? apiFetch<IgdPublicTvPayload>('/api/public/igd-tv') : Promise.resolve(null),
+        canAccessPonek ? apiFetch<PonekPublicTvPayload>('/api/public/ponek-tv') : Promise.resolve(null),
         canAccessRanap ? apiFetch<RanapPublicTvSummary>('/api/public/ranap-tv') : Promise.resolve(null),
         canAccessIpi ? apiFetch<IpiPublicTvPayload>('/api/public/ipi-tv') : Promise.resolve(null),
         canAccessBdrs ? apiFetch<BdrsApiResponse>('/api/bdrs/bootstrap') : Promise.resolve(null),
@@ -142,6 +149,7 @@ export function useOverviewUnitDashboards({
       setRaw({
         rajal: rajal.status === 'fulfilled' ? rajal.value : null,
         igd: igd.status === 'fulfilled' ? igd.value : null,
+        ponek: ponek.status === 'fulfilled' ? ponek.value : null,
         ranap: ranap.status === 'fulfilled' ? ranap.value : null,
         ipi: ipi.status === 'fulfilled' ? ipi.value : null,
         bdrs: bdrs.status === 'fulfilled' ? bdrs.value : null,
@@ -156,6 +164,7 @@ export function useOverviewUnitDashboards({
     enabled,
     canAccessRajal,
     canAccessIgd,
+    canAccessPonek,
     canAccessRanap,
     canAccessIpi,
     canAccessBdrs,
@@ -217,7 +226,7 @@ export function useOverviewUnitDashboards({
       list.push({
         unitCode: 'IGD',
         tabKey: 'igd',
-        title: 'IGD & PONEK',
+        title: 'IGD Umum',
         shortLabel: 'IGD',
         subtitle: hasData ? `${free} bed kosong dari ${totalBeds} bed` : 'Triase & Emergency',
         primaryLabel: 'Pasien Aktif',
@@ -471,12 +480,45 @@ export function useOverviewUnitDashboards({
       });
     }
 
+    if (canAccessPonek) {
+      const d = raw.ponek;
+      const hasData = Boolean(d);
+      const readyTotal = hasData ? d!.ponek.ready + d!.vk.ready : 0;
+      const bedTotal = hasData ? d!.ponek.totalBeds + d!.vk.totalBeds : 9;
+      const activeTotal = hasData ? d!.ponek.occupied + d!.vk.occupied : 0;
+      const merah = hasData ? d!.ponek.merah : 0;
+      const lahir = hasData ? d!.vk.lahirHidupToday : 0;
+      const scToday = hasData ? d!.vk.scToday + d!.ponek.scCitoToday : 0;
+      const occPct = hasData ? pctOrTdd(activeTotal, bedTotal) : null;
+      list.push({
+        unitCode: 'VK',
+        tabKey: 'ponek',
+        title: 'PONEK & VK',
+        shortLabel: 'PONEK',
+        subtitle: hasData ? `${readyTotal} bed siap dari ${bedTotal} bed` : 'IGD Kebidanan & Bersalin',
+        primaryLabel: 'Pasien Aktif',
+        primaryValue: hasData ? String(activeTotal) : '—',
+        primarySub: hasData ? `PONEK ${d!.ponek.occupied}/4 · VK ${d!.vk.occupied}/5` : 'Memuat status bed',
+        statusText: merah > 0 ? `${merah} Merah` : hasData ? 'Stabil' : '—',
+        statusTone: merah > 0 ? 'rose' : hasData ? 'emerald' : 'neutral',
+        metrics: [
+          { label: 'Bed Kosong', value: hasData ? String(readyTotal) : '—', tone: readyTotal > 0 ? 'emerald' : 'amber' },
+          { label: 'Triase Merah', value: hasData ? String(merah) : '—', tone: merah > 0 ? 'rose' : 'default' },
+          { label: 'Lahir Hari Ini', value: hasData ? `${lahir} · SC ${scToday}` : '—', tone: 'teal' },
+        ],
+        liveVolume: hasData ? d!.ponek.todayCount + d!.vk.todayCount : 0,
+        liveSlaPct: occPct,
+        tvTab: 'ponek',
+      });
+    }
+
     return list;
   }, [
     raw,
     analytics?.byUnit,
     canAccessRajal,
     canAccessIgd,
+    canAccessPonek,
     canAccessRanap,
     canAccessIpi,
     canAccessBdrs,

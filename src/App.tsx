@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
+  Baby,
   BedDouble,
   Bell,
   Check,
@@ -58,6 +59,7 @@ import {
 import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from './shared/unitsData';
 import { RANAP_ZONE_MAP } from './shared/ranap';
 import { canAccessIgdModule } from './shared/igd';
+import { canAccessPonekModule } from './shared/ponek';
 import { canAccessIpiModule } from './shared/ipi';
 import { canAccessRajalModule } from './shared/rajal';
 import { canAccessRadiologiModule } from './shared/radiologi';
@@ -87,6 +89,7 @@ import { SimrsImportModal } from './components/SimrsImportModal';
 import { BdrsView } from './components/BdrsView';
 import { RanapView } from './components/RanapView';
 import { IgdView } from './components/IgdView';
+import { PonekView } from './components/PonekView';
 import { IpiView } from './components/IpiView';
 import { RmView } from './components/RmView';
 import { PmkpView } from './components/PmkpView';
@@ -102,6 +105,7 @@ type NavTab =
   | 'operasional'
   | 'rajal'
   | 'igd'
+  | 'ponek'
   | 'ranap'
   | 'ipi'
   | 'bdrs'
@@ -163,6 +167,7 @@ export default function App() {
   const [bdrsRefreshTick, setBdrsRefreshTick] = useState(0);
   const [ranapRefreshTick, setRanapRefreshTick] = useState(0);
   const [igdRefreshTick, setIgdRefreshTick] = useState(0);
+  const [ponekRefreshTick, setPonekRefreshTick] = useState(0);
   const [ipiRefreshTick, setIpiRefreshTick] = useState(0);
   const [rajalRefreshTick, setRajalRefreshTick] = useState(0);
   const [ibsRefreshTick, setIbsRefreshTick] = useState(0);
@@ -447,6 +452,9 @@ export default function App() {
           } else if (msg.event === 'igd:updated') {
             setIgdRefreshTick((n) => n + 1);
             setPmkpRefreshTick((n) => n + 1);
+          } else if (msg.event === 'ponek:updated') {
+            setPonekRefreshTick((n) => n + 1);
+            setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'ipi:updated') {
             setIpiRefreshTick((n) => n + 1);
             setPmkpRefreshTick((n) => n + 1);
@@ -630,6 +638,7 @@ export default function App() {
   const canRanapSafe = user
     ? user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode)
     : false;
+  const canPonekSafe = user ? canAccessPonekModule(user) : false;
   const canIpiSafe = user ? canAccessIpiModule(user) : false;
   const canBdrsSafe = user ? user.unitCode === 'ALL' || user.unitCode === 'BDR' : false;
   const canRadiologiSafe = user ? canAccessRadiologiModule(user) : false;
@@ -641,6 +650,7 @@ export default function App() {
     bdrsRefreshTick +
     ranapRefreshTick +
     igdRefreshTick +
+    ponekRefreshTick +
     ipiRefreshTick +
     rajalRefreshTick +
     ibsRefreshTick +
@@ -656,6 +666,7 @@ export default function App() {
     enabled: Boolean(user),
     canAccessRajal: canRajalSafe,
     canAccessIgd: canIgdSafe,
+    canAccessPonek: canPonekSafe,
     canAccessRanap: canRanapSafe,
     canAccessIpi: canIpiSafe,
     canAccessBdrs: canBdrsSafe,
@@ -719,6 +730,7 @@ export default function App() {
   }
 
   const canIgd = canAccessIgdModule(user);
+  const canPonek = canAccessPonekModule(user);
   const canRajal = canAccessRajalModule(user);
   const canRanap = user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode);
   const canIpi = canAccessIpiModule(user);
@@ -732,7 +744,8 @@ export default function App() {
     { key: 'ringkasan', label: 'Overview', shortLabel: 'Beranda', icon: LayoutGrid, show: can('dashboard') },
     { key: 'operasional', label: 'Operasional', shortLabel: 'Operasional', icon: ClipboardList, show: can('dashboard') },
     { key: 'rajal', label: 'Rawat Jalan', shortLabel: 'Rawat Jalan', icon: Stethoscope, show: canRajal },
-    { key: 'igd', label: 'IGD & PONEK', shortLabel: 'IGD', icon: Siren, show: canIgd },
+    { key: 'igd', label: 'IGD Umum', shortLabel: 'IGD', icon: Siren, show: canIgd },
+    { key: 'ponek', label: 'PONEK & VK', shortLabel: 'PONEK', icon: Baby, show: canPonek },
     { key: 'ranap', label: 'Rawat Inap', shortLabel: 'Rawat Inap', icon: BedDouble, show: canRanap },
     { key: 'ipi', label: 'Intensif & Perina', shortLabel: 'Intensif', icon: HeartPulse, show: canIpi },
     { key: 'bdrs', label: 'BDRS', shortLabel: 'BDRS', icon: Droplets, show: canBdrs },
@@ -1467,6 +1480,20 @@ export default function App() {
                 master={master}
                 refreshTick={igdRefreshTick}
                 onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'igd' })}
+                onOpenPonekModule={canPonek ? () => setActiveTab('ponek') : undefined}
+                onToast={pushToast}
+              />
+            )}
+
+            {activeTab === 'ponek' && canPonek && (
+              <PonekView
+                user={user}
+                refreshTick={ponekRefreshTick}
+                onDataChanged={() => {
+                  setPonekRefreshTick((n) => n + 1);
+                  setPmkpRefreshTick((n) => n + 1);
+                }}
+                onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ponek' })}
                 onToast={pushToast}
               />
             )}

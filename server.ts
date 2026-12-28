@@ -179,6 +179,7 @@ import {
   createInitialIbsSeed,
   createInitialLabSeed,
   createInitialLabNuhaSeed,
+  createInitialPonekSeed,
   createInitialRanapSeed,
   createInitialRmSeed,
   createInitialSeedState,
@@ -195,6 +196,27 @@ import {
   LAB_MASTER_PERDA_253,
   LAB_MASTER_PERDA_VERSION,
 } from './src/shared/labSeed.ts';
+import {
+  canAccessPonekModule,
+  canDeletePonek,
+  canEditPonekOperational,
+  canManagePonekSdmKendala,
+  classifyBbl,
+  computePonekPmkpSyncMetrics,
+  computePonekPublicTvPayload,
+  generatePonekSeqId,
+  getPonekPeriodeInfo,
+  getPonekWibToday,
+  getVkActiveStatuses,
+  PonekAlatSkpLog,
+  PonekBedStatus,
+  PonekSdmKendalaRecord,
+  PonekSensusShift,
+  PonekStateBundle,
+  PonekTrxRecord,
+  recomputePonekDerived,
+  VkTrxRecord,
+} from './src/shared/ponek.ts';
 import {
   AHRQ_QUESTIONS,
   computeAhrqAnalytics,
@@ -6072,6 +6094,20 @@ function computePmkpAutoMetricsForMonth(month: string): Map<string, PmkpAutoMetr
     }
   }
 
+  // 6b. Auto-sync live PONEK & VK (INM-04, IMPRS-07, IMU-VK-01 SC Cito <=30m; IMU-VK-02 PEB/Eklamsia SPO)
+  if (state.ponek) {
+    const [yStr, mStr] = month.split('-');
+    const pSync = computePonekPmkpSyncMetrics(state.ponek, Number(yStr), Number(mStr));
+    if (pSync.scCito.hasData) {
+      add('INM-04', pSync.scCito.numerator, pSync.scCito.denominator, 'Modul PONEK & VK (SC Cito ≤30 mnt)');
+      add('IMPRS-07', pSync.scCito.numerator, pSync.scCito.denominator, 'Modul PONEK & VK (SC Cito ≤30 mnt)');
+      add('IMU-VK-01', pSync.scCito.numerator, pSync.scCito.denominator, 'Modul PONEK & VK (SC Cito ≤30 mnt)');
+    }
+    if (pSync.pebSpo.hasData) {
+      add('IMU-VK-02', pSync.pebSpo.numerator, pSync.pebSpo.denominator, 'Modul PONEK & VK (PEB/Eklamsia SPO)');
+    }
+  }
+
   // 7. Auto-sync live Laboratorium (INM-08/IMPRS-02/IMU-LAB-01 TBAK <=30m, IMU-LAB-02 TAT, IMU-LAB-03 Zero NSI)
   if (state.lab) {
     const [yStr, mStr] = month.split('-');
@@ -8681,6 +8717,521 @@ app.post('/api/lab/nuha/batches/:batchId/rollback', requireAuth, requireLabAcces
   pushAudit(user, 'DELETE', 'lab_nuha_rollback', batchId, 'LAB', `Rollback batch NUHA ${batchId}`, null, null);
   broadcastEvent('lab:updated', { action: 'nuha_rolled_back', batchId }, 'ALL');
   res.json({ ok: true, nuha });
+});
+
+// ===================== SIM-PONEK & VK (MODUL MANDIRI) =====================
+function ensurePonekState(): PonekStateBundle {
+  if (!state.ponek) {
+    state.ponek = createInitialPonekSeed();
+    saveState(state);
+  }
+  return state.ponek;
+}
+
+function requirePonekAccess(req: AuthedRequest, res: Response, next: NextFunction) {
+  if (!canAccessPonekModule(req.user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki hak akses ke modul PONEK & VK.' });
+    return;
+  }
+  next();
+}
+
+function setPonekBedStatus(pState: PonekStateBundle, idBed: string, status: PonekBedStatus, idTrx: string | null, catatan?: string) {
+  const b = pState.beds.find((x) => x.idBed === idBed);
+  if (!b) return;
+  b.statusBed = status;
+  if (idTrx !== null) b.idTransaksiAktif = idTrx;
+  if (typeof catatan === 'string' && catatan.trim() !== '') b.catatanBed = catatan.trim();
+}
+
+// Public Zero-PII TV endpoint (NO name, NO RM, NO NIK)
+app.get('/api/public/ponek-tv', (_req, res) => {
+  const pState = ensurePonekState();
+  res.json(computePonekPublicTvPayload(pState, getPonekWibToday()));
+});
+
+app.get('/api/ponek/bootstrap', requireAuth, requirePonekAccess, (_req, res) => {
+  const pState = ensurePonekState();
+  res.json({ ...pState, todayWib: getPonekWibToday() });
+});
+
+app.post('/api/ponek/beds/status', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditPonekOperational(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin mengubah status bed PONEK/VK.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const idBed = String(b.idBed || '').trim();
+  const statusBed = String(b.statusBed || 'READY') as PonekBedStatus;
+  if (!pState.beds.some((x) => x.idBed === idBed)) {
+    res.status(404).json({ error: 'Bed tidak ditemukan.' });
+    return;
+  }
+  const idTrx = statusBed === 'READY' || statusBed === 'CLEANING' || statusBed === 'MAINTENANCE' ? '' : null;
+  setPonekBedStatus(pState, idBed, statusBed, idTrx, typeof b.catatanBed === 'string' ? b.catatanBed : undefined);
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ponek_beds', idBed, 'VK', `Ubah status bed ${idBed} -> ${statusBed}`, null, { statusBed });
+  broadcastEvent('ponek:updated', { action: 'bed_status', idBed }, 'ALL');
+  res.json({ success: true, message: `Status bed ${idBed} diubah menjadi ${statusBed}.` });
+});
+
+app.post('/api/ponek/beds/cleanup', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditPonekOperational(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin membersihkan status bed.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const activePonekIds = new Set(pState.ponekTrx.filter((p) => p.statusKunjungan === 'OBSERVASI').map((p) => p.idPonek));
+  const activeVkSet = new Set<string>(getVkActiveStatuses());
+  const activeVkIds = new Set(pState.vkTrx.filter((v) => activeVkSet.has(v.statusVk)).map((v) => v.idVk));
+  let freed = 0;
+  for (const bed of pState.beds) {
+    if (bed.statusBed === 'OCCUPIED' && bed.idTransaksiAktif) {
+      const alive = bed.subUnit === 'IGD_PONEK' ? activePonekIds.has(bed.idTransaksiAktif) : activeVkIds.has(bed.idTransaksiAktif);
+      if (!alive) {
+        bed.statusBed = 'READY';
+        bed.idTransaksiAktif = '';
+        freed += 1;
+      }
+    }
+  }
+  saveState(state);
+  if (freed > 0) broadcastEvent('ponek:updated', { action: 'bed_cleanup', freed }, 'ALL');
+  res.json({
+    success: true,
+    freed,
+    message: freed > 0 ? `${freed} bed orphan berhasil dikembalikan ke Siap Pakai.` : 'Seluruh status bed sudah sinkron.',
+  });
+});
+
+app.post('/api/ponek/patients', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditPonekOperational(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin mencatat pasien IGD PONEK.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const namaPasien = String(b.namaPasien || '').trim();
+  const noRm = String(b.noRm || '').trim();
+  if (!namaPasien || !noRm) {
+    res.status(400).json({ error: 'No. RM dan Nama Pasien wajib diisi.' });
+    return;
+  }
+  const tglDatang = String(b.tglDatang || getPonekWibToday()).slice(0, 10);
+  const pInfo = getPonekPeriodeInfo(tglDatang);
+  const idPonek = String(b.idPonek || '').trim() || generatePonekSeqId(pState.ponekTrx.map((x) => x.idPonek), 'PNK', pInfo.tahun);
+  const existingIdx = pState.ponekTrx.findIndex((x) => x.idPonek === idPonek);
+  const oldBed = existingIdx >= 0 ? pState.ponekTrx[existingIdx].kodeBedPonek : '';
+  const derived = recomputePonekDerived({
+    tglDatang,
+    tanggalLahir: String(b.tanggalLahir || ''),
+    usiaThn: Number(b.usiaThn || 0),
+    jamDatang: String(b.jamDatang || ''),
+    jamDilayani: String(b.jamDilayani || ''),
+    indikasiScCitoKat1: b.indikasiScCitoKat1 === 'Ya' ? 'Ya' : 'Tidak',
+    jamKeputusanScT1: String(b.jamKeputusanScT1 || ''),
+    jamInsisiIbsT2: String(b.jamInsisiIbsT2 || ''),
+  });
+  const kasusPeb: 'Ya' | 'Tidak' = b.kasusPebEklamsia === 'Ya' ? 'Ya' : 'Tidak';
+  const rec: PonekTrxRecord = {
+    idPonek,
+    timestampInput: String(b.timestampInput || new Date().toISOString().replace('T', ' ').slice(0, 19)),
+    tglDatang,
+    periodeBulan: pInfo.periodeBulan,
+    periodeTriwulan: pInfo.periodeTriwulan,
+    tahun: pInfo.tahun,
+    sif: String(b.sif || 'SIF 1 Pagi') as PonekTrxRecord['sif'],
+    petugasInput: user.namaLengkap,
+    kodeBedPonek: String(b.kodeBedPonek || ''),
+    statusKunjungan: String(b.statusKunjungan || 'OBSERVASI') as PonekTrxRecord['statusKunjungan'],
+    noRm,
+    namaPasien,
+    nik: String(b.nik || '').trim(),
+    tanggalLahir: String(b.tanggalLahir || ''),
+    usiaThn: derived.usiaThn,
+    kategoriUsia: derived.kategoriUsia,
+    alamatKecamatan: String(b.alamatKecamatan || ''),
+    jenisJaminan: String(b.jenisJaminan || 'BPJS Kesehatan'),
+    asalRujukan: String(b.asalRujukan || 'Datang Sendiri'),
+    namaFaskesPerujuk: String(b.namaFaskesPerujuk || 'Datang Sendiri (Non-Rujukan)'),
+    kategoriKasus: String(b.kategoriKasus || 'Obstetri / Hamil-Bersalin'),
+    statusGpa: String(b.statusGpa || ''),
+    usiaKehamilanMgg: b.usiaKehamilanMgg === '' ? '' : Number(b.usiaKehamilanMgg || 0),
+    triasePonek: String(b.triasePonek || 'KUNING - Emergensi'),
+    jamDatang: String(b.jamDatang || ''),
+    jamDilayani: String(b.jamDilayani || ''),
+    responseTimeMenit: derived.responseTimeMenit,
+    statusResponse5Mnt: derived.statusResponse5Mnt,
+    dokterJagaIgd: String(b.dokterJagaIgd || ''),
+    dpjpObgyn: String(b.dpjpObgyn || ''),
+    kodeIcd10: String(b.kodeIcd10 || ''),
+    diagnosisPonek: String(b.diagnosisPonek || ''),
+    kasusPebEklamsia: kasusPeb,
+    penangananPebSesuaiSpo: kasusPeb === 'Ya' ? String(b.penangananPebSesuaiSpo || 'Ya - MgSO4 & Protokol Lengkap') : 'N/A',
+    kasusPerdarahanMaternal: String(b.kasusPerdarahanMaternal || 'Tidak'),
+    kasusSepsisMaternal: b.kasusSepsisMaternal === 'Ya' ? 'Ya' : 'Tidak',
+    indikasiScCitoKat1: b.indikasiScCitoKat1 === 'Ya' ? 'Ya' : 'Tidak',
+    jamKeputusanScT1: String(b.jamKeputusanScT1 || ''),
+    jamInsisiIbsT2: String(b.jamInsisiIbsT2 || ''),
+    durasiTanggapScMenit: derived.durasiTanggapScMenit,
+    statusSc30Mnt: derived.statusSc30Mnt,
+    disposisiAkhir: String(b.disposisiAkhir || 'Observasi PONEK'),
+    idVkTerkait: String(b.idVkTerkait || ''),
+    catatanStabilisasi: String(b.catatanStabilisasi || ''),
+  };
+  if (existingIdx >= 0) {
+    pState.ponekTrx[existingIdx] = rec;
+    if (oldBed && oldBed !== rec.kodeBedPonek) setPonekBedStatus(pState, oldBed, 'CLEANING', '');
+  } else {
+    pState.ponekTrx.unshift(rec);
+  }
+  if (rec.kodeBedPonek) {
+    setPonekBedStatus(pState, rec.kodeBedPonek, rec.statusKunjungan === 'OBSERVASI' ? 'OCCUPIED' : 'CLEANING', rec.statusKunjungan === 'OBSERVASI' ? rec.idPonek : '');
+  }
+  saveState(state);
+  pushAudit(user, existingIdx >= 0 ? 'UPDATE' : 'INSERT', 'ponek_trx', rec.idPonek, 'VK', `${existingIdx >= 0 ? 'Memperbarui' : 'Mencatat'} pasien PONEK ${rec.noRm}`, null, { kodeBedPonek: rec.kodeBedPonek, triasePonek: rec.triasePonek });
+  broadcastEvent('ponek:updated', { action: 'patient_saved', id: rec.idPonek }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'ponek_sync', id: rec.idPonek }, 'ALL');
+  res.json({ success: true, record: rec, message: `Data IGD PONEK (${rec.idPonek}) tersimpan.` });
+});
+
+app.post('/api/ponek/transfer-vk', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditPonekOperational(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin mentransfer pasien ke VK.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const idPonek = String(b.idPonek || '').trim();
+  const targetIdBedVk = String(b.targetIdBedVk || '').trim();
+  const catatanTransfer = String(b.catatanTransfer || '').trim();
+  const src = pState.ponekTrx.find((p) => p.idPonek === idPonek);
+  if (!src) {
+    res.status(404).json({ error: `Pasien PONEK ${idPonek} tidak ditemukan.` });
+    return;
+  }
+  const targetBed = pState.beds.find((x) => x.idBed === targetIdBedVk && x.subUnit === 'VK_BERSALIN');
+  if (!targetBed) {
+    res.status(404).json({ error: 'Bed VK tujuan tidak ditemukan.' });
+    return;
+  }
+  if (targetBed.statusBed !== 'READY') {
+    res.status(409).json({ error: `Bed ${targetIdBedVk} sedang ${targetBed.statusBed}. Pilih bed Siap.` });
+    return;
+  }
+  const pInfo = getPonekPeriodeInfo(getPonekWibToday());
+  const idVk = generatePonekSeqId(pState.vkTrx.map((v) => v.idVk), 'VK', pInfo.tahun);
+  const vkRec: VkTrxRecord = {
+    idVk,
+    idPonekAsal: src.idPonek,
+    timestampInput: new Date().toISOString().replace('T', ' ').slice(0, 19),
+    tglMasukVk: pInfo.tanggal,
+    periodeBulan: pInfo.periodeBulan,
+    periodeTriwulan: pInfo.periodeTriwulan,
+    tahun: pInfo.tahun,
+    sifPersalinan: src.sif,
+    petugasInput: user.namaLengkap,
+    kodeBedVk: targetIdBedVk,
+    statusVk: 'KALA_I',
+    noRmIbu: src.noRm,
+    namaIbu: src.namaPasien,
+    nikIbu: src.nik,
+    tanggalLahirIbu: src.tanggalLahir,
+    usiaIbuThn: src.usiaThn,
+    jenisJaminan: src.jenisJaminan,
+    asalRujukan: src.asalRujukan,
+    namaFaskesPerujuk: src.namaFaskesPerujuk,
+    statusGpa: src.statusGpa,
+    usiaKehamilanMgg: src.usiaKehamilanMgg,
+    dpjpObgyn: src.dpjpObgyn,
+    bidanPenolongUtama: user.namaLengkap,
+    bidanAsisten: '',
+    dokterAnakStandby: '',
+    kodeIcd10: src.kodeIcd10,
+    diagnosisPersalinan: src.diagnosisPonek,
+    jenisTindakanPersalinan: 'Observasi Inpartu / Belum Bersalin',
+    tglJamLahir: '',
+    pemantauanPartograf: 'Lengkap',
+    manajemenAktifKala3: 'N/A',
+    pengawasanKala4_2Jam: 'N/A',
+    penangananPebEklamsiaVk: src.kasusPebEklamsia === 'Ya' ? 'Sesuai SPO' : 'N/A',
+    kejadianPerdarahanHpp: 'Tidak',
+    kejadianSepsisIbu: src.kasusSepsisMaternal === 'Ya' ? 'Ya' : 'Tidak',
+    kondisiAkhirIbu: 'Hidup - Stabil',
+    pelayananKbPascaSalin: 'Tidak',
+    jumlahBayiLahir: 0,
+    jenisKelaminBayi: '',
+    beratLahirGram: '',
+    kategoriBbl: '',
+    panjangBadanCm: '',
+    apgar15: '',
+    kondisiLahirBayi: '',
+    pelaksanaanImd1Jam: 'N/A',
+    tujuanRawatIbu: '',
+    tujuanRawatBayi: '',
+    catatanPersalinan: `[Transfer 1-Klik dari ${src.idPonek}] ${catatanTransfer || src.catatanStabilisasi}`,
+  };
+  pState.vkTrx.unshift(vkRec);
+  src.statusKunjungan = 'SELESAI_TRANSFER_VK';
+  src.disposisiAkhir = 'Transfer ke Kamar Bersalin (VK)';
+  src.idVkTerkait = idVk;
+  if (src.kodeBedPonek) setPonekBedStatus(pState, src.kodeBedPonek, 'CLEANING', '');
+  setPonekBedStatus(pState, targetIdBedVk, 'OCCUPIED', idVk, 'Transfer dari PONEK');
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ponek_transfer_vk', idVk, 'VK', `Transfer 1-Klik ${src.idPonek} -> ${idVk} (${targetIdBedVk})`, null, { idPonek, idVk, targetIdBedVk });
+  broadcastEvent('ponek:updated', { action: 'transfer_vk', idPonek, idVk }, 'ALL');
+  res.json({ success: true, idVk, record: vkRec, message: `${src.namaPasien} berhasil ditransfer ke ${targetIdBedVk} (${idVk}).` });
+});
+
+app.post('/api/ponek/vk', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditPonekOperational(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin mencatat persalinan VK.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const namaIbu = String(b.namaIbu || '').trim();
+  const noRmIbu = String(b.noRmIbu || '').trim();
+  if (!namaIbu || !noRmIbu) {
+    res.status(400).json({ error: 'No. RM dan Nama Ibu wajib diisi.' });
+    return;
+  }
+  const tglMasukVk = String(b.tglMasukVk || getPonekWibToday()).slice(0, 10);
+  const pInfo = getPonekPeriodeInfo(tglMasukVk);
+  const idVk = String(b.idVk || '').trim() || generatePonekSeqId(pState.vkTrx.map((v) => v.idVk), 'VK', pInfo.tahun);
+  const existingIdx = pState.vkTrx.findIndex((v) => v.idVk === idVk);
+  const oldBed = existingIdx >= 0 ? pState.vkTrx[existingIdx].kodeBedVk : '';
+  const berat = b.beratLahirGram === '' || b.beratLahirGram === undefined ? '' : Number(b.beratLahirGram);
+  const rec: VkTrxRecord = {
+    idVk,
+    idPonekAsal: String(b.idPonekAsal || ''),
+    timestampInput: String(b.timestampInput || new Date().toISOString().replace('T', ' ').slice(0, 19)),
+    tglMasukVk,
+    periodeBulan: pInfo.periodeBulan,
+    periodeTriwulan: pInfo.periodeTriwulan,
+    tahun: pInfo.tahun,
+    sifPersalinan: String(b.sifPersalinan || 'SIF 1 Pagi') as VkTrxRecord['sifPersalinan'],
+    petugasInput: user.namaLengkap,
+    kodeBedVk: String(b.kodeBedVk || ''),
+    statusVk: String(b.statusVk || 'KALA_I') as VkTrxRecord['statusVk'],
+    noRmIbu,
+    namaIbu,
+    nikIbu: String(b.nikIbu || '').trim(),
+    tanggalLahirIbu: String(b.tanggalLahirIbu || ''),
+    usiaIbuThn: Number(b.usiaIbuThn || 0),
+    jenisJaminan: String(b.jenisJaminan || 'BPJS Kesehatan'),
+    asalRujukan: String(b.asalRujukan || 'Datang Sendiri'),
+    namaFaskesPerujuk: String(b.namaFaskesPerujuk || ''),
+    statusGpa: String(b.statusGpa || ''),
+    usiaKehamilanMgg: b.usiaKehamilanMgg === '' ? '' : Number(b.usiaKehamilanMgg || 0),
+    dpjpObgyn: String(b.dpjpObgyn || ''),
+    bidanPenolongUtama: String(b.bidanPenolongUtama || user.namaLengkap),
+    bidanAsisten: String(b.bidanAsisten || ''),
+    dokterAnakStandby: String(b.dokterAnakStandby || ''),
+    kodeIcd10: String(b.kodeIcd10 || ''),
+    diagnosisPersalinan: String(b.diagnosisPersalinan || ''),
+    jenisTindakanPersalinan: String(b.jenisTindakanPersalinan || 'Partus Spontan / Normal'),
+    tglJamLahir: String(b.tglJamLahir || ''),
+    pemantauanPartograf: String(b.pemantauanPartograf || 'Lengkap') as VkTrxRecord['pemantauanPartograf'],
+    manajemenAktifKala3: String(b.manajemenAktifKala3 || 'Ya') as VkTrxRecord['manajemenAktifKala3'],
+    pengawasanKala4_2Jam: String(b.pengawasanKala4_2Jam || 'Ya') as VkTrxRecord['pengawasanKala4_2Jam'],
+    penangananPebEklamsiaVk: String(b.penangananPebEklamsiaVk || 'N/A') as VkTrxRecord['penangananPebEklamsiaVk'],
+    kejadianPerdarahanHpp: b.kejadianPerdarahanHpp === 'Ya' ? 'Ya' : 'Tidak',
+    kejadianSepsisIbu: b.kejadianSepsisIbu === 'Ya' ? 'Ya' : 'Tidak',
+    kondisiAkhirIbu: String(b.kondisiAkhirIbu || 'Hidup - Stabil'),
+    pelayananKbPascaSalin: String(b.pelayananKbPascaSalin || 'Tidak'),
+    jumlahBayiLahir: Number(b.jumlahBayiLahir || 0),
+    jenisKelaminBayi: String(b.jenisKelaminBayi || ''),
+    beratLahirGram: berat,
+    kategoriBbl: classifyBbl(berat),
+    panjangBadanCm: b.panjangBadanCm === '' || b.panjangBadanCm === undefined ? '' : Number(b.panjangBadanCm),
+    apgar15: String(b.apgar15 || ''),
+    kondisiLahirBayi: String(b.kondisiLahirBayi || ''),
+    pelaksanaanImd1Jam: String(b.pelaksanaanImd1Jam || 'N/A') as VkTrxRecord['pelaksanaanImd1Jam'],
+    tujuanRawatIbu: String(b.tujuanRawatIbu || ''),
+    tujuanRawatBayi: String(b.tujuanRawatBayi || ''),
+    catatanPersalinan: String(b.catatanPersalinan || ''),
+  };
+  if (existingIdx >= 0) {
+    pState.vkTrx[existingIdx] = rec;
+    if (oldBed && oldBed !== rec.kodeBedVk) setPonekBedStatus(pState, oldBed, 'CLEANING', '');
+  } else {
+    pState.vkTrx.unshift(rec);
+  }
+  const activeSet = new Set<string>(getVkActiveStatuses());
+  if (rec.kodeBedVk) {
+    setPonekBedStatus(pState, rec.kodeBedVk, activeSet.has(rec.statusVk) ? 'OCCUPIED' : 'CLEANING', activeSet.has(rec.statusVk) ? rec.idVk : '');
+  }
+  saveState(state);
+  pushAudit(user, existingIdx >= 0 ? 'UPDATE' : 'INSERT', 'ponek_vk_trx', rec.idVk, 'VK', `${existingIdx >= 0 ? 'Memperbarui' : 'Mencatat'} persalinan VK ${rec.noRmIbu}`, null, { kodeBedVk: rec.kodeBedVk, statusVk: rec.statusVk });
+  broadcastEvent('ponek:updated', { action: 'vk_saved', id: rec.idVk }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'ponek_sync', id: rec.idVk }, 'ALL');
+  res.json({ success: true, record: rec, message: `Data Persalinan VK (${rec.idVk}) tersimpan.` });
+});
+
+app.delete('/api/ponek/transaksi/:target/:idRecord', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeletePonek(user)) {
+    res.status(403).json({ error: 'Hanya Super Admin / Ka. Instalasi yang dapat menghapus transaksi.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const target = String(req.params.target || '').toUpperCase();
+  const idRecord = String(req.params.idRecord || '').trim();
+  if (target === 'VK') {
+    const idx = pState.vkTrx.findIndex((v) => v.idVk === idRecord);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Transaksi VK tidak ditemukan.' });
+      return;
+    }
+    const bed = pState.vkTrx[idx].kodeBedVk;
+    pState.vkTrx.splice(idx, 1);
+    if (bed) setPonekBedStatus(pState, bed, 'READY', '');
+  } else {
+    const idx = pState.ponekTrx.findIndex((p) => p.idPonek === idRecord);
+    if (idx < 0) {
+      res.status(404).json({ error: 'Transaksi PONEK tidak ditemukan.' });
+      return;
+    }
+    const bed = pState.ponekTrx[idx].kodeBedPonek;
+    pState.ponekTrx.splice(idx, 1);
+    if (bed) setPonekBedStatus(pState, bed, 'READY', '');
+  }
+  saveState(state);
+  pushAudit(user, 'DELETE', target === 'VK' ? 'ponek_vk_trx' : 'ponek_trx', idRecord, 'VK', `Menghapus transaksi ${idRecord}`, null, null);
+  broadcastEvent('ponek:updated', { action: 'deleted', target, idRecord }, 'ALL');
+  broadcastEvent('pmkp:updated', { action: 'ponek_sync' }, 'ALL');
+  res.json({ success: true, message: `Transaksi ${idRecord} dihapus.` });
+});
+
+app.post('/api/ponek/sensus', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditPonekOperational(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin mengonfirmasi tutup shift.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const tanggal = String(b.tanggal || getPonekWibToday()).slice(0, 10);
+  const pInfo = getPonekPeriodeInfo(tanggal);
+  const subUnit = (b.subUnit === 'VK_BERSALIN' ? 'VK_BERSALIN' : 'IGD_PONEK') as PonekSensusShift['subUnit'];
+  const sif = String(b.sif || 'SIF 1 Pagi') as PonekSensusShift['sif'];
+  const idSensus = `SNS-${pInfo.tanggal.replace(/-/g, '')}-${subUnit}-${sif.replace(/\s+/g, '')}`;
+  const rec: PonekSensusShift = {
+    idSensus,
+    tanggal: pInfo.tanggal,
+    periodeBulan: pInfo.periodeBulan,
+    periodeTriwulan: pInfo.periodeTriwulan,
+    tahun: pInfo.tahun,
+    subUnit,
+    sif,
+    petugasPj: String(b.petugasPj || user.namaLengkap),
+    totalPasienShift: Number(b.totalPasienShift || 0),
+    totalPersalinanVk: Number(b.totalPersalinanVk || 0),
+    totalScCito: Number(b.totalScCito || 0),
+    totalPebEklamsia: Number(b.totalPebEklamsia || 0),
+    totalRujukanMasuk: Number(b.totalRujukanMasuk || 0),
+    totalRujukanKeluar: Number(b.totalRujukanKeluar || 0),
+    totalKelahiranHidup: Number(b.totalKelahiranHidup || 0),
+    statusKonfirmasi: b.statusKonfirmasi === 'Nihil Pasien' ? 'Nihil Pasien' : 'Ada Pasien',
+    catatanOperanShift: String(b.catatanOperanShift || ''),
+    timestampKonfirmasi: new Date().toISOString().replace('T', ' ').slice(0, 19),
+  };
+  const idx = pState.sensusShift.findIndex((x) => x.idSensus === idSensus);
+  if (idx >= 0) pState.sensusShift[idx] = rec;
+  else pState.sensusShift.unshift(rec);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'ponek_sensus', rec.idSensus, 'VK', `Tutup shift ${subUnit} (${sif})`, null, { status: rec.statusKonfirmasi });
+  broadcastEvent('ponek:updated', { action: 'sensus_saved', id: rec.idSensus }, 'ALL');
+  res.json({ success: true, record: rec, message: `Tutup shift ${subUnit === 'IGD_PONEK' ? 'IGD PONEK' : 'VK Bersalin'} (${sif}) terkonfirmasi.` });
+});
+
+app.post('/api/ponek/alat-skp', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditPonekOperational(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin mengisi checklist Kit/SKP.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const tanggal = String(b.tanggal || getPonekWibToday()).slice(0, 10);
+  const pInfo = getPonekPeriodeInfo(tanggal);
+  const subUnit = (b.subUnit === 'VK_BERSALIN' ? 'VK_BERSALIN' : 'IGD_PONEK') as PonekAlatSkpLog['subUnit'];
+  const rec: PonekAlatSkpLog = {
+    idLog: `SKP-${pInfo.tanggal.replace(/-/g, '')}-${subUnit}-${Date.now().toString().slice(-4)}`,
+    tanggal: pInfo.tanggal,
+    periodeBulan: pInfo.periodeBulan,
+    periodeTriwulan: pInfo.periodeTriwulan,
+    tahun: pInfo.tahun,
+    subUnit,
+    sif: String(b.sif || 'SIF 1 Pagi') as PonekAlatSkpLog['sif'],
+    cekKitMgso4Peb: String(b.cekKitMgso4Peb || 'Siap Pakai') as PonekAlatSkpLog['cekKitMgso4Peb'],
+    cekKitHppPerdarahan: String(b.cekKitHppPerdarahan || 'Siap Pakai') as PonekAlatSkpLog['cekKitHppPerdarahan'],
+    cekInfantWarmerResus: String(b.cekInfantWarmerResus || 'Siap Pakai') as PonekAlatSkpLog['cekInfantWarmerResus'],
+    cekCtgDoppler: String(b.cekCtgDoppler || 'Siap Pakai') as PonekAlatSkpLog['cekCtgDoppler'],
+    cekPartusSetSteril: String(b.cekPartusSetSteril || 'Siap Pakai') as PonekAlatSkpLog['cekPartusSetSteril'],
+    cekCrashCartOksigen: String(b.cekCrashCartOksigen || 'Siap Pakai') as PonekAlatSkpLog['cekCrashCartOksigen'],
+    skp1IdentifikasiIbuBayiNum: Number(b.skp1IdentifikasiIbuBayiNum || 0),
+    skp1IdentifikasiIbuBayiDenum: Number(b.skp1IdentifikasiIbuBayiDenum || 0),
+    skp2KomunikasiNum: Number(b.skp2KomunikasiNum || 0),
+    skp2KomunikasiDenum: Number(b.skp2KomunikasiDenum || 0),
+    skp3HighAlertMgso4OksitosinNum: Number(b.skp3HighAlertMgso4OksitosinNum || 0),
+    skp3HighAlertMgso4OksitosinDenum: Number(b.skp3HighAlertMgso4OksitosinDenum || 0),
+    skp4TepatProsedurNum: Number(b.skp4TepatProsedurNum || 0),
+    skp4TepatProsedurDenum: Number(b.skp4TepatProsedurDenum || 0),
+    skp5HandHygieneNum: Number(b.skp5HandHygieneNum || 0),
+    skp5HandHygieneDenum: Number(b.skp5HandHygieneDenum || 0),
+    skp6CegahJatuhNum: Number(b.skp6CegahJatuhNum || 0),
+    skp6CegahJatuhDenum: Number(b.skp6CegahJatuhDenum || 0),
+    petugasInput: user.namaLengkap,
+  };
+  pState.alatSkp.unshift(rec);
+  saveState(state);
+  pushAudit(user, 'INSERT', 'ponek_alat_skp', rec.idLog, 'VK', `Checklist Kit & 6 SKP ${subUnit}`, null, null);
+  broadcastEvent('ponek:updated', { action: 'alat_skp_saved', id: rec.idLog }, 'ALL');
+  res.json({ success: true, record: rec, message: 'Checklist Kit Emergency & 6 SKP tersimpan.' });
+});
+
+app.post('/api/ponek/sdm-kendala', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManagePonekSdmKendala(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin mengelola SDM/IKM/RTL PONEK & VK.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const tipe = String(b.tipeRecord || 'KENDALA_RTL') as PonekSdmKendalaRecord['tipeRecord'];
+  const periodeBulan = String(b.periodeBulan || getPonekWibToday().slice(0, 7));
+  const idRecord = String(b.idRecord || '').trim() || `REC-${Date.now()}`;
+  const rec: PonekSdmKendalaRecord = {
+    idRecord,
+    timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19),
+    tipeRecord: tipe,
+    periodeBulan,
+    tahun: Number(b.tahun || periodeBulan.slice(0, 4)),
+    subUnit: String(b.subUnit || 'GABUNGAN') as PonekSdmKendalaRecord['subUnit'],
+    pembuat: user.namaLengkap,
+    judulAtauNama: String(b.judulAtauNama || '').trim(),
+    kategoriAtauJabatan: String(b.kategoriAtauJabatan || '').trim(),
+    nilaiAngka1: b.nilaiAngka1 === '' || b.nilaiAngka1 === undefined ? '' : Number(b.nilaiAngka1),
+    nilaiAngka2: b.nilaiAngka2 === '' || b.nilaiAngka2 === undefined ? '' : Number(b.nilaiAngka2),
+    detailDeskripsi: String(b.detailDeskripsi || '').trim(),
+    rencanaTindakLanjut: String(b.rencanaTindakLanjut || '').trim(),
+    statusRtl: String(b.statusRtl || 'Proses') as PonekSdmKendalaRecord['statusRtl'],
+  };
+  const idx = pState.sdmKendala.findIndex((r) => r.idRecord === idRecord);
+  if (idx >= 0) pState.sdmKendala[idx] = rec;
+  else pState.sdmKendala.unshift(rec);
+  saveState(state);
+  pushAudit(user, idx >= 0 ? 'UPDATE' : 'INSERT', 'ponek_sdm_kendala', rec.idRecord, 'VK', `Simpan ${tipe}: ${rec.judulAtauNama}`, null, null);
+  broadcastEvent('ponek:updated', { action: 'sdm_kendala_saved', id: rec.idRecord }, 'ALL');
+  res.json({ success: true, record: rec, message: `Data ${tipe} berhasil disimpan.` });
 });
 
 // ===================== AUDIT LOGS =====================

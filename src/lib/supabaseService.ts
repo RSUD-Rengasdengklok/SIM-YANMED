@@ -45,11 +45,12 @@ import { fetchPublicIpiTvSupabase, handleIpiSupabaseRequest } from './ipiSupabas
 import { fetchPublicRajalTvSupabase, handleRajalSupabaseRequest } from './rajalSupabase';
 import { fetchPublicIbsTvSupabase, handleIbsSupabaseRequest } from './ibsSupabase';
 import { fetchPublicLabTvSupabase, handleLabSupabaseRequest } from './labSupabase';
+import { fetchPublicPonekTvSupabase, handlePonekSupabaseRequest } from './ponekSupabase';
 import { handlePmkpSupabaseRequest } from './pmkpSupabase';
 import { handleRmSupabaseRequest } from './rmSupabase';
 import { normalizeRanapZone } from '../shared/ranap';
 
-export { fetchPublicRajalTvSupabase, fetchPublicIbsTvSupabase, fetchPublicLabTvSupabase };
+export { fetchPublicRajalTvSupabase, fetchPublicIbsTvSupabase, fetchPublicLabTvSupabase, fetchPublicPonekTvSupabase };
 
 let cachedProfile: UserProfile | null = null;
 let cachedPermissions: RolePermissionsMap = structuredClone(DEFAULT_ROLE_PERMISSIONS);
@@ -501,6 +502,10 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
 
   if (rawPath === '/api/public/lab-tv' && method === 'GET') {
     return (await fetchPublicLabTvSupabase()) as unknown as T;
+  }
+
+  if (rawPath === '/api/public/ponek-tv' && method === 'GET') {
+    return (await fetchPublicPonekTvSupabase()) as unknown as T;
   }
 
   if (rawPath === '/api/auth/login' && method === 'POST') {
@@ -1398,6 +1403,11 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const labHandled = await handleLabSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
   if (labHandled !== null) {
     return labHandled;
+  }
+
+  const ponekHandled = await handlePonekSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
+  if (ponekHandled !== null) {
+    return ponekHandled;
   }
 
   const pmkpHandled = await handlePmkpSupabaseRequest<T>(

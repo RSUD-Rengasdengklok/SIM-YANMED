@@ -23,6 +23,8 @@ import {
 import { createInitialPmkpSeed } from '../shared/pmkpSeed';
 import { computeRajalPmkpSyncMetrics } from '../shared/rajal';
 import { getCachedRajalStateForPmkp } from './rajalSupabase';
+import { computePonekPmkpSyncMetrics } from '../shared/ponek';
+import { getCachedPonekStateForPmkp } from './ponekSupabase';
 
 const LOCAL_FALLBACK_KEY = 'sim_yanmed_pmkp_local_fallback_v1';
 const SEEDED_SB_KEY = 'sim_yanmed_pmkp_seeded_sb_v1';
@@ -432,6 +434,21 @@ function computePmkpAutoMetricsForMonth(month: string, records: ServiceRecord[])
     if (sync.identifikasi.hasData) {
       add('INM-03', sync.identifikasi.numerator, sync.identifikasi.denominator, 'Survey INM Identifikasi Rajal');
       add('IMPRS-01', sync.identifikasi.numerator, sync.identifikasi.denominator, 'Survey INM Identifikasi Rajal');
+    }
+  }
+
+  // Sync live PONEK & VK data (SC Cito <=30 mnt & PEB/Eklamsia sesuai SPO)
+  const ponekState = getCachedPonekStateForPmkp();
+  if (ponekState) {
+    const [yStr, mStr] = month.split('-');
+    const pSync = computePonekPmkpSyncMetrics(ponekState, Number(yStr), Number(mStr));
+    if (pSync.scCito.hasData) {
+      add('INM-04', pSync.scCito.numerator, pSync.scCito.denominator, 'Modul PONEK & VK (SC Cito ≤30 mnt)');
+      add('IMPRS-07', pSync.scCito.numerator, pSync.scCito.denominator, 'Modul PONEK & VK (SC Cito ≤30 mnt)');
+      add('IMU-VK-01', pSync.scCito.numerator, pSync.scCito.denominator, 'Modul PONEK & VK (SC Cito ≤30 mnt)');
+    }
+    if (pSync.pebSpo.hasData) {
+      add('IMU-VK-02', pSync.pebSpo.numerator, pSync.pebSpo.denominator, 'Modul PONEK & VK (PEB/Eklamsia SPO)');
     }
   }
 

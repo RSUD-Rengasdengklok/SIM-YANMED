@@ -29,6 +29,7 @@ import type {
 } from '../shared/types';
 import type { IbsPublicTvPayload, IbsRoomStatus } from '../shared/ibs';
 import type { LabPublicTvPayload } from '../shared/lab';
+import type { PonekPublicTvPayload } from '../shared/ponek';
 import {
   formatIgdDispositionLabel,
   formatIgdDurationHM,
@@ -44,7 +45,7 @@ import {
 import { apiFetch } from '../lib/api';
 import rsudLogo from '../assets/images/logo-rsud-rengasdengklok.png';
 
-export type TvSlideTab = 'ranap' | 'igd' | 'ipi' | 'rajal' | 'ibs' | 'lab';
+export type TvSlideTab = 'ranap' | 'igd' | 'ponek' | 'ipi' | 'rajal' | 'ibs' | 'lab';
 
 interface UnifiedTvDisplayProps {
   defaultTab?: TvSlideTab;
@@ -101,6 +102,10 @@ export function UnifiedTvDisplay({
   const [labData, setLabData] = useState<LabPublicTvPayload | null>(null);
   const [labError, setLabError] = useState('');
   const [labLoading, setLabLoading] = useState(true);
+
+  const [ponekData, setPonekData] = useState<PonekPublicTvPayload | null>(null);
+  const [ponekError, setPonekError] = useState('');
+  const [ponekLoading, setPonekLoading] = useState(true);
 
   const [syncing, setSyncing] = useState(false);
   const [lastSync, setLastSync] = useState('');
@@ -207,25 +212,41 @@ export function UnifiedTvDisplay({
     }
   }, []);
 
+  const loadPonek = useCallback(async (silent = false) => {
+    if (!silent) setPonekLoading(true);
+    try {
+      const res = await apiFetch<PonekPublicTvPayload>('/api/public/ponek-tv');
+      setPonekData(res);
+      setPonekError('');
+      markSyncTime();
+    } catch (err) {
+      setPonekError(err instanceof Error ? err.message : 'Gagal memuat status PONEK & Kamar Bersalin (VK).');
+    } finally {
+      if (!silent) setPonekLoading(false);
+    }
+  }, []);
+
   const syncAll = useCallback(async () => {
     setSyncing(true);
     try {
-      await Promise.all([loadRanap(true), loadIgd(true), loadIpi(true), loadRajal(true), loadIbs(true), loadLab(true)]);
+      await Promise.all([loadRanap(true), loadIgd(true), loadPonek(true), loadIpi(true), loadRajal(true), loadIbs(true), loadLab(true)]);
     } finally {
       setSyncing(false);
     }
-  }, [loadRanap, loadIgd, loadIpi, loadRajal, loadIbs, loadLab]);
+  }, [loadRanap, loadIgd, loadPonek, loadIpi, loadRajal, loadIbs, loadLab]);
 
-  // Initial load + background polling (Ranap 30s, IGD 15s, IPI 20s, Rajal 20s, IBS 15s, Lab 15s)
+  // Initial load + background polling (Ranap 30s, IGD 15s, PONEK 15s, IPI 20s, Rajal 20s, IBS 15s, Lab 15s)
   useEffect(() => {
     loadRanap(false);
     loadIgd(false);
+    loadPonek(false);
     loadIpi(false);
     loadRajal(false);
     loadIbs(false);
     loadLab(false);
     const ranapPoll = window.setInterval(() => loadRanap(true), 30000);
     const igdPoll = window.setInterval(() => loadIgd(true), 15000);
+    const ponekPoll = window.setInterval(() => loadPonek(true), 15000);
     const ipiPoll = window.setInterval(() => loadIpi(true), 20000);
     const rajalPoll = window.setInterval(() => loadRajal(true), 20000);
     const ibsPoll = window.setInterval(() => loadIbs(true), 15000);
@@ -233,12 +254,13 @@ export function UnifiedTvDisplay({
     return () => {
       window.clearInterval(ranapPoll);
       window.clearInterval(igdPoll);
+      window.clearInterval(ponekPoll);
       window.clearInterval(ipiPoll);
       window.clearInterval(rajalPoll);
       window.clearInterval(ibsPoll);
       window.clearInterval(labPoll);
     };
-  }, [loadRanap, loadIgd, loadIpi, loadRajal, loadIbs, loadLab]);
+  }, [loadRanap, loadIgd, loadPonek, loadIpi, loadRajal, loadIbs, loadLab]);
 
   // Live 1-second clock & LOS timer tick
   useEffect(() => {
@@ -246,7 +268,7 @@ export function UnifiedTvDisplay({
     return () => window.clearInterval(id);
   }, []);
 
-  // Auto-rotation countdown across 6 slides: ranap -> igd -> ipi -> rajal -> ibs -> lab -> ranap
+  // Auto-rotation countdown across 7 slides
   useEffect(() => {
     if (!autoRotate) return;
     const id = window.setInterval(() => {
@@ -256,14 +278,16 @@ export function UnifiedTvDisplay({
             cur === 'ranap'
               ? 'igd'
               : cur === 'igd'
-                ? 'ipi'
-                : cur === 'ipi'
-                  ? 'rajal'
-                  : cur === 'rajal'
-                    ? 'ibs'
-                    : cur === 'ibs'
-                      ? 'lab'
-                      : 'ranap'
+                ? 'ponek'
+                : cur === 'ponek'
+                  ? 'ipi'
+                  : cur === 'ipi'
+                    ? 'rajal'
+                    : cur === 'rajal'
+                      ? 'ibs'
+                      : cur === 'ibs'
+                        ? 'lab'
+                        : 'ranap'
           );
           return 0;
         }
@@ -275,7 +299,7 @@ export function UnifiedTvDisplay({
 
   // Keyboard shortcuts
   useEffect(() => {
-    const order: TvSlideTab[] = ['ranap', 'igd', 'ipi', 'rajal', 'ibs', 'lab'];
+    const order: TvSlideTab[] = ['ranap', 'igd', 'ponek', 'ipi', 'rajal', 'ibs', 'lab'];
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (e.key === 'Escape') {
@@ -468,6 +492,23 @@ export function UnifiedTvDisplay({
               Antrean Lab
               {labData ? (
                 <span className="font-mono tabular-nums opacity-85">({labData.counters.totalHariIni})</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSlide === 'ponek'}
+              onClick={() => switchSlide('ponek')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                activeSlide === 'ponek'
+                  ? 'bg-emerald-500 text-[#052218] shadow-xs'
+                  : 'text-emerald-100/80 hover:text-white'
+              }`}
+            >
+              <Baby className="w-3.5 h-3.5" />
+              PONEK &amp; VK
+              {ponekData ? (
+                <span className="font-mono tabular-nums opacity-85">({ponekData.ponek.ready + ponekData.vk.ready}/{ponekData.ponek.totalBeds + ponekData.vk.totalBeds})</span>
               ) : null}
             </button>
           </div>
@@ -1331,6 +1372,115 @@ export function UnifiedTvDisplay({
                     </table>
                   </div>
                 </div>
+              </>
+            ) : null}
+          </div>
+        )}
+
+        {activeSlide === 'ponek' && (
+          <div className="space-y-5">
+            {ponekLoading && !ponekData ? (
+              <div className="py-20 text-center text-emerald-200/70 text-sm">Memuat status bed PONEK &amp; Kamar Bersalin (VK)...</div>
+            ) : ponekError ? (
+              <div className="rounded-2xl border border-rose-500/40 bg-rose-950/40 p-6 text-center text-sm text-rose-200">
+                {ponekError}
+              </div>
+            ) : ponekData ? (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                  {[
+                    { label: 'Bed Siap (Total)', val: `${ponekData.ponek.ready + ponekData.vk.ready}/${ponekData.ponek.totalBeds + ponekData.vk.totalBeds}`, cls: 'text-emerald-300' },
+                    { label: 'Triase Merah', val: String(ponekData.ponek.merah), cls: 'text-rose-300' },
+                    { label: 'Triase Kuning', val: String(ponekData.ponek.kuning), cls: 'text-amber-300' },
+                    { label: 'Kala I / II-III / IV', val: `${ponekData.vk.kalaI}/${ponekData.vk.kalaII_III}/${ponekData.vk.kalaIV}`, cls: 'text-sky-300' },
+                    { label: 'Lahir Hidup Hari Ini', val: String(ponekData.vk.lahirHidupToday), cls: 'text-emerald-300' },
+                    { label: 'SC Hari Ini', val: String(ponekData.vk.scToday + ponekData.ponek.scCitoToday), cls: 'text-sky-300' },
+                  ].map((c) => (
+                    <div key={c.label} className="rounded-2xl border border-emerald-700/40 bg-[#0A2F23]/90 p-3.5 text-center">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-emerald-200/70">{c.label}</div>
+                      <div className={`mt-1 font-mono text-2xl font-extrabold tabular-nums ${c.cls}`}>{c.val}</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="rounded-2xl border border-emerald-600/50 bg-[#0A2F23]/90 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                        <Baby className="w-4 h-4 text-emerald-300" />
+                        IGD Kebidanan / PONEK (4 Bed — Zero-PII)
+                      </h3>
+                      <span className="text-[11px] font-mono text-emerald-200/80">
+                        Siap: {ponekData.ponek.ready} · Terisi: {ponekData.ponek.occupied}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      {ponekData.ponek.beds.map((b) => (
+                        <div
+                          key={b.idBed}
+                          className={`rounded-xl border p-3 ${
+                            b.statusBed === 'OCCUPIED'
+                              ? 'border-emerald-400/70 bg-emerald-800/45'
+                              : b.statusBed === 'CLEANING'
+                                ? 'border-amber-400/50 bg-amber-900/25'
+                                : 'border-emerald-700/40 bg-[#062017]/80'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono text-xs font-extrabold text-emerald-200">{b.idBed}</span>
+                            <span className="text-[11px] font-bold text-white">
+                              {b.statusBed === 'OCCUPIED' ? 'TERISI' : b.statusBed === 'READY' ? 'SIAP' : b.statusBed}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-[11px] text-emerald-100/80 truncate">{b.labelShort}</div>
+                          <div className="mt-1 text-[11px] text-emerald-200/70">
+                            {b.triase ? `Triase: ${b.triase}` : b.kategori}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-blue-500/50 bg-[#0C213D]/85 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                        <BedDouble className="w-4 h-4 text-blue-300" />
+                        Kamar Bersalin / VK (5 Bed — Zero-PII)
+                      </h3>
+                      <span className="text-[11px] font-mono text-blue-200/80">
+                        Siap: {ponekData.vk.ready} · Terisi: {ponekData.vk.occupied}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {ponekData.vk.beds.map((b) => (
+                        <div
+                          key={b.idBed}
+                          className={`rounded-xl border p-3 ${
+                            b.statusBed === 'OCCUPIED'
+                              ? 'border-blue-400/70 bg-blue-800/45'
+                              : b.statusBed === 'CLEANING'
+                                ? 'border-amber-400/50 bg-amber-900/25'
+                                : 'border-blue-700/40 bg-[#08172B]/80'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono text-xs font-extrabold text-blue-200">{b.idBed}</span>
+                            <span className="text-[11px] font-bold text-white">
+                              {b.statusBed === 'OCCUPIED' ? 'TERISI' : b.statusBed === 'READY' ? 'SIAP' : b.statusBed}
+                            </span>
+                          </div>
+                          <div className="mt-1 text-[11px] text-blue-100/80 truncate">{b.labelShort}</div>
+                          <div className="mt-1 text-[11px] text-blue-200/70">
+                            {b.statusVk ? b.statusVk.replace(/_/g, ' ') : b.kategori}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <p className="text-center text-[11px] text-emerald-200/60">
+                  Layar Informasi Publik Anonim (Zero-PII) — Tanpa Nama Pasien, No. RM, maupun NIK. Avg Response Time PONEK: {ponekData.ponek.avgRespMenit === null ? 'TDD' : `${ponekData.ponek.avgRespMenit} mnt`}.
+                </p>
               </>
             ) : null}
           </div>

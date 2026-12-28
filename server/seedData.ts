@@ -103,7 +103,9 @@ import type { IbsStateBundle } from '../src/shared/ibs.ts';
 import { createInitialIbsSeed } from '../src/shared/ibsSeed.ts';
 import type { LabNuhaArchiveBundle, LabStateBundle } from '../src/shared/lab.ts';
 import { createInitialLabNuhaSeed, createInitialLabSeed } from '../src/shared/labSeed.ts';
-export { createInitialPmkpSeed, createInitialRajalSeed, createInitialIbsSeed, createInitialLabSeed, createInitialLabNuhaSeed };
+import type { PonekStateBundle } from '../src/shared/ponek.ts';
+import { createInitialPonekSeed } from '../src/shared/ponekSeed.ts';
+export { createInitialPmkpSeed, createInitialRajalSeed, createInitialIbsSeed, createInitialLabSeed, createInitialLabNuhaSeed, createInitialPonekSeed };
 
 export interface StoredUser extends UserProfile {
   passwordHash: string;
@@ -152,6 +154,7 @@ export interface PersistedState {
   ibs?: IbsStateBundle;
   lab?: LabStateBundle;
   labNuha?: LabNuhaArchiveBundle;
+  ponek?: PonekStateBundle;
 }
 
 export function createInitialIgdSeed(): IgdStateBundle {

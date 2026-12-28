@@ -1,0 +1,2041 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIM-PONEK &amp; VK | RSUD RENGASDENGKLOK</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+  <style>
+    :root { --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif; --font-mono: 'JetBrains Mono', monospace; }
+    body { font-family: var(--font-sans); background: #F8FAFC; color: #1E293B; }
+    .tabular { font-variant-numeric: tabular-nums; font-family: var(--font-mono); }
+    .nav-active { background: #ECFDF5; color: #059669; font-weight: 700; }
+    .tab-active { background: #FFFFFF; color: #0F172A; box-shadow: 0 1px 2px rgba(15,23,42,0.08); font-weight: 600; }
+    .modal-backdrop { background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(2px); }
+    .scroll-thin::-webkit-scrollbar { width: 6px; height: 6px; }
+    .scroll-thin::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 999px; }
+    @media (max-width: 767px) { .desktop-only { display: none !important; } }
+    @media (min-width: 768px) { .mobile-only { display: none !important; } }
+  </style>
+<script src="/_aistudio-iframe.js?v=b4dec409"></script></head>
+<body class="min-h-screen">
+
+  <!-- GLOBAL LOADING OVERLAY -->
+  <div id="loadingOverlay" class="hidden fixed inset-0 z-[100] modal-backdrop flex items-center justify-center">
+    <div class="bg-white border border-slate-200 rounded-xl px-6 py-4 flex items-center gap-3 shadow-lg">
+      <div class="w-5 h-5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
+      <span id="loadingText" class="text-sm font-semibold text-slate-700">Memproses data...</span>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toastBox" class="fixed top-4 right-4 z-[110] space-y-2 max-w-sm"></div>
+
+  <!-- ==================== 1. LAYAR LOGIN ==================== -->
+  <section id="loginView" class="min-h-screen flex items-center justify-center p-4 bg-slate-50">
+    <div class="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-8 shadow-sm">
+      <div class="flex items-center gap-3 mb-6">
+        <div class="w-12 h-12 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+          <i data-lucide="heart-pulse" class="w-6 h-6"></i>
+        </div>
+        <div>
+          <h1 class="text-xl font-extrabold tracking-tight text-slate-900">SIM-PONEK &amp; VK</h1>
+          <p class="text-xs text-slate-500">IGD Kebidanan (PONEK Lt. 1) &amp; Kamar Bersalin (VK) — RSUD Rengasdengklok</p>
+        </div>
+      </div>
+
+      <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1.5">Username Petugas</label>
+          <input id="loginUsername" type="text" required placeholder="Contoh: koord_ponek_vk"
+            class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1.5">PIN Akses (6 Digit)</label>
+          <input id="loginPin" type="password" required placeholder="••••••"
+            class="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+        <button type="submit"
+          class="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold rounded-lg transition-colors">
+          Masuk ke SIM-PONEK &amp; VK
+        </button>
+      </form>
+
+      <div class="mt-6 pt-5 border-t border-slate-200 space-y-2 text-xs text-slate-600">
+        <div class="font-semibold text-slate-800">Jadwal 3 Shift Resmi RSUD Rengasdengklok</div>
+        <div class="grid grid-cols-3 gap-2 text-[11px] tabular">
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-2">
+            <div class="font-semibold text-slate-800">SIF 1 Pagi</div>
+            <div class="text-slate-500">07:30–14:00</div>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-2">
+            <div class="font-semibold text-slate-800">SIF 2 Sore</div>
+            <div class="text-slate-500">14:00–20:30</div>
+          </div>
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-2">
+            <div class="font-semibold text-slate-800">SIF 3 Malam</div>
+            <div class="text-slate-500">20:30–07:30</div>
+          </div>
+        </div>
+        <p class="text-[11px] text-slate-500 pt-1">Akun default: <span class="tabular">superadmin/999999</span> · <span class="tabular">koord_ponek_vk/123456</span> · <span class="tabular">bidan_jaga/000000</span> · <span class="tabular">manajemen/333333</span></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 2. SHELL APLIKASI UTAMA ==================== -->
+  <div id="appShell" class="hidden min-h-screen flex flex-col md:flex-row">
+    <!-- DESKTOP SIDEBAR -->
+    <aside class="desktop-only w-64 bg-white border-r border-slate-200 flex flex-col shrink-0 sticky top-0 h-screen">
+      <div class="px-5 py-4 border-b border-slate-200">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+            <i data-lucide="heart-pulse" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="text-sm font-extrabold text-slate-900 truncate">SIM-PONEK &amp; VK</div>
+            <div class="text-[11px] text-slate-500 truncate">RSUD Rengasdengklok</div>
+          </div>
+        </div>
+      </div>
+
+      <nav class="flex-1 p-3 space-y-1 overflow-y-auto scroll-thin text-sm">
+        <button onclick="navigate('dashboard')" id="nav-dashboard" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-left">
+          <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
+          <span class="truncate">Dashboard &amp; 8 Mutu</span>
+        </button>
+        <button onclick="navigate('ponek')" id="nav-ponek" class="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-left">
+          <span class="flex items-center gap-2.5 min-w-0"><i data-lucide="siren" class="w-4 h-4 shrink-0 text-emerald-600"></i><span class="truncate">IGD Kebidanan / PONEK</span></span>
+          <span class="text-[11px] font-semibold text-emerald-700 tabular shrink-0">Lt.1 · 4</span>
+        </button>
+        <button onclick="navigate('vk')" id="nav-vk" class="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-left">
+          <span class="flex items-center gap-2.5 min-w-0"><i data-lucide="baby" class="w-4 h-4 shrink-0 text-blue-600"></i><span class="truncate">Kamar Bersalin (VK)</span></span>
+          <span class="text-[11px] font-semibold text-blue-700 tabular shrink-0">VK · 5</span>
+        </button>
+        <button onclick="navigate('history')" id="nav-history" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-left">
+          <i data-lucide="file-search" class="w-4 h-4 shrink-0"></i>
+          <span class="truncate">History, Bayi &amp; 6 Rekap</span>
+        </button>
+        <button onclick="navigate('compliance')" id="nav-compliance" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-left">
+          <i data-lucide="clipboard-check" class="w-4 h-4 shrink-0"></i>
+          <span class="truncate">3 Shift, Kit &amp; 6 SKP</span>
+        </button>
+        <button onclick="navigate('reports')" id="nav-reports" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-slate-700 hover:bg-slate-100 text-left">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4 shrink-0"></i>
+          <span class="truncate">Laporan PDF &amp; PPT</span>
+        </button>
+      </nav>
+
+      <div class="p-4 border-t border-slate-200 text-xs">
+        <div id="sidebarUserName" class="font-bold text-slate-800 truncate">-</div>
+        <div id="sidebarUserRole" class="text-slate-500 truncate mb-3">-</div>
+        <button onclick="handleLogout()" class="w-full py-2 px-3 border border-slate-200 hover:bg-slate-50 rounded-lg text-slate-700 font-semibold flex items-center justify-center gap-2">
+          <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Keluar
+        </button>
+      </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <div class="flex-1 flex flex-col min-w-0 pb-20 md:pb-0">
+      <!-- TOP BAR -->
+      <header class="bg-white border-b border-slate-200 px-4 md:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30">
+        <div class="min-w-0">
+          <h2 id="pageTitle" class="text-base md:text-lg font-bold text-slate-900 truncate">Dashboard &amp; 8 Mutu PONEK–VK</h2>
+          <div class="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
+            <span id="liveShiftLabel" class="font-semibold text-emerald-700">SIF 1 Pagi</span>
+            <span>·</span>
+            <span id="topUserRole" class="text-slate-600">-</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <button id="btnAddPonek" onclick="openPonekModal()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg whitespace-nowrap">+ Pasien IGD Kebidanan</button>
+          <button id="btnAddVK" onclick="openVKModal()" class="px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg whitespace-nowrap">+ Pasien VK</button>
+          <button id="btnQuickShift" onclick="navigate('compliance')" class="px-3 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg whitespace-nowrap">Tutup Shift</button>
+          <button onclick="handleLogout()" class="mobile-only p-2 border border-slate-200 rounded-lg text-slate-600"><i data-lucide="log-out" class="w-4 h-4"></i></button>
+        </div>
+      </header>
+
+      <main class="flex-1 p-4 md:p-6 max-w-[1440px] w-full mx-auto space-y-6">
+
+        <!-- ==================== PAGE 1: DASHBOARD & 8 MUTU ==================== -->
+        <section id="page-dashboard" class="space-y-5">
+          <!-- Filter Bar -->
+          <div class="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-end gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Mode Cakupan</label>
+              <select id="dashCakupan" onchange="loadDashboard()" class="px-3 py-2 text-xs font-semibold border border-slate-300 rounded-lg bg-white">
+                <option value="GABUNGAN">Gabungan Terpadu PONEK &amp; VK</option>
+                <option value="IGD_PONEK">Khusus IGD Kebidanan / PONEK (Lt. 1)</option>
+                <option value="VK_BERSALIN">Khusus Kamar Bersalin (VK)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Tipe Periode</label>
+              <select id="dashTipe" onchange="toggleDashPeriodInputs(); loadDashboard();" class="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                <option value="BULANAN">Bulanan</option>
+                <option value="TRIWULAN">Triwulan (Q1–Q4)</option>
+                <option value="TAHUNAN">Tahunan</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Tahun</label>
+              <input id="dashTahun" type="number" onchange="loadDashboard()" class="w-24 px-3 py-2 text-xs border border-slate-300 rounded-lg tabular" />
+            </div>
+            <div id="dashBulanWrap">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Bulan</label>
+              <select id="dashBulan" onchange="loadDashboard()" class="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                <option value="1">Januari</option><option value="2">Februari</option><option value="3">Maret</option>
+                <option value="4">April</option><option value="5">Mei</option><option value="6">Juni</option>
+                <option value="7">Juli</option><option value="8">Agustus</option><option value="9">September</option>
+                <option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option>
+              </select>
+            </div>
+            <div id="dashTriwulanWrap" class="hidden">
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Triwulan</label>
+              <select id="dashTriwulan" onchange="loadDashboard()" class="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                <option value="Q1">Q1 (Jan–Mar)</option><option value="Q2">Q2 (Apr–Jun)</option>
+                <option value="Q3">Q3 (Jul–Sep)</option><option value="Q4">Q4 (Okt–Des)</option>
+              </select>
+            </div>
+            <button onclick="loadDashboard()" class="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-lg">Muat Ulang</button>
+          </div>
+
+          <!-- 6 KPI Cards -->
+          <div id="dashKpiGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+          <!-- Panel Tabel 8 Indikator Mutu Resmi -->
+          <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-900">Evaluasi 8 Indikator Mutu Resmi PONEK &amp; VK (Logika Anti-Bug TDD)</h3>
+              <span class="text-xs text-slate-500">INM · IMU · SPM RSUD Rengasdengklok</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left">
+                <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th class="px-4 py-2.5">No</th>
+                    <th class="px-4 py-2.5">Indikator Mutu Resmi</th>
+                    <th class="px-4 py-2.5 text-right">Num / Denum</th>
+                    <th class="px-4 py-2.5 text-right">Capaian</th>
+                    <th class="px-4 py-2.5 text-right">Target</th>
+                    <th class="px-4 py-2.5 text-center">Status</th>
+                  </tr>
+                </thead>
+                <tbody id="dashMutuTable" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 4 Grafik Chart.js -->
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+              <h4 class="text-xs font-bold text-slate-800 mb-3">1. Tren Bulanan Kunjungan IGD Kebidanan (PONEK) vs Persalinan VK</h4>
+              <div class="h-64"><canvas id="chartTren"></canvas></div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+              <h4 class="text-xs font-bold text-slate-800 mb-3">2. Komposisi Jenis Persalinan VK &amp; Luaran Bayi</h4>
+              <div class="h-64"><canvas id="chartPersalinan"></canvas></div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+              <h4 class="text-xs font-bold text-slate-800 mb-3">3. Capaian 8 Indikator Mutu Resmi vs Target (%)</h4>
+              <div class="h-64"><canvas id="chartMutu"></canvas></div>
+            </div>
+            <div class="bg-white border border-slate-200 rounded-xl p-4">
+              <h4 class="text-xs font-bold text-slate-800 mb-3">4. Asal Rujukan Jejaring (Puskesmas/BPM) &amp; Top Diagnosis</h4>
+              <div class="h-64"><canvas id="chartRujukan"></canvas></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 2: BOARD IGD KEBIDANAN / PONEK (4 BED) ==================== -->
+        <section id="page-ponek" class="hidden space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Pintu Utama: IGD Kebidanan &amp; Triase PONEK (Lantai 1 — 4 Bed)</h3>
+              <p class="text-xs text-slate-500">Tabel transaksi terpisah TRX_IGD_PONEK dengan tombol Transfer 1-Klik ke Kamar Bersalin (VK)</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="ponekBoardDate" type="date" onchange="loadDualBoards()" class="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white" />
+              <button onclick="loadDualBoards()" class="px-3 py-2 bg-slate-900 text-white text-xs font-semibold rounded-lg">Refresh Board</button>
+            </div>
+          </div>
+
+          <div id="ponekCounters" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3"></div>
+          <div id="ponekBedsGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4"></div>
+
+          <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-200 font-bold text-sm text-slate-900">Log Kunjungan IGD Kebidanan / PONEK Hari Ini</div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left">
+                <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th class="px-3 py-2.5">ID / Bed</th>
+                    <th class="px-3 py-2.5">Pasien &amp; G-P-A</th>
+                    <th class="px-3 py-2.5">Triase &amp; Resp. Time</th>
+                    <th class="px-3 py-2.5">Diagnosis / Kegawatdaruratan</th>
+                    <th class="px-3 py-2.5">Status / Disposisi</th>
+                    <th class="px-3 py-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="ponekTodayTable" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 3: BOARD KAMAR BERSALIN VK (5 BED) ==================== -->
+        <section id="page-vk" class="hidden space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Kamar Bersalin (VK) &amp; Register Kelahiran Bayi (5 Bed)</h3>
+              <p class="text-xs text-slate-500">Tabel transaksi terpisah TRX_VK_PERSALINAN — 3 Bed VK Komplikasi &amp; 2 Bed VK Normal</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <input id="vkBoardDate" type="date" onchange="loadDualBoards()" class="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white" />
+              <button onclick="loadDualBoards()" class="px-3 py-2 bg-slate-900 text-white text-xs font-semibold rounded-lg">Refresh Board</button>
+            </div>
+          </div>
+
+          <div id="vkCounters" class="grid grid-cols-2 sm:grid-cols-5 gap-3"></div>
+
+          <div>
+            <h4 class="text-xs font-bold text-red-700 mb-2.5">VK Persalinan Dengan Komplikasi / Pre-Eklamsia (3 Bed: VKP-01 s/d VKP-03)</h4>
+            <div id="vkKomplikasiGrid" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+          </div>
+          <div>
+            <h4 class="text-xs font-bold text-blue-700 mb-2.5">VK Persalinan Tanpa Komplikasi / Normal Kala II–III (2 Bed: VKN-01 s/d VKN-02)</h4>
+            <div id="vkNormalGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+          </div>
+
+          <div class="bg-white border border-slate-200 rounded-xl overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-200 font-bold text-sm text-slate-900">Log Persalinan VK &amp; Kelahiran Bayi Hari Ini</div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left">
+                <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+                  <tr>
+                    <th class="px-3 py-2.5">ID VK / Link PONEK</th>
+                    <th class="px-3 py-2.5">Ibu &amp; Bed</th>
+                    <th class="px-3 py-2.5">Fase / Tindakan</th>
+                    <th class="px-3 py-2.5">Register Bayi (JK, BBL, APGAR, IMD)</th>
+                    <th class="px-3 py-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="vkTodayTable" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 4: HISTORY & 6 MULTI-REKAP ==================== -->
+        <section id="page-history" class="hidden space-y-4">
+          <div class="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <input id="histKeyword" type="text" placeholder="Cari No. RM / Nama / Faskes / ICD-10..." class="lg:col-span-2 px-3 py-2 text-xs border border-slate-300 rounded-lg" />
+              <input id="histStart" type="date" class="px-3 py-2 text-xs border border-slate-300 rounded-lg" />
+              <input id="histEnd" type="date" class="px-3 py-2 text-xs border border-slate-300 rounded-lg" />
+              <select id="histSubUnit" class="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                <option value="ALL">Semua Sub-Unit</option>
+                <option value="IGD_PONEK">IGD Kebidanan / PONEK</option>
+                <option value="VK_BERSALIN">Kamar Bersalin / VK</option>
+              </select>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap gap-2">
+                <select id="histTriase" class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white">
+                  <option value="ALL">Semua Triase</option><option value="MERAH">MERAH</option><option value="KUNING">KUNING</option><option value="HIJAU">HIJAU</option>
+                </select>
+                <select id="histEmerg" class="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white">
+                  <option value="ALL">Semua Kasus</option><option value="PEB">PEB / Eklamsia</option><option value="HPP">Perdarahan / HPP</option><option value="SC_CITO">SC Cito Kat I</option>
+                </select>
+                <button onclick="setHistQuickRange('month')" class="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg hover:bg-slate-50">Bulan Ini</button>
+                <button onclick="setHistQuickRange('quarter')" class="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg hover:bg-slate-50">Triwulan Ini</button>
+                <button onclick="setHistQuickRange('year')" class="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg hover:bg-slate-50">Tahun Ini</button>
+              </div>
+              <div class="flex gap-2">
+                <button onclick="loadHistory()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg">Tarik Data History</button>
+                <button onclick="exportActiveHistoryCSV()" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">Export CSV/Excel</button>
+                <button onclick="printActiveHistoryPDF()" class="px-3 py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold rounded-lg">Cetak PDF</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-1 p-1 bg-slate-200/70 rounded-xl text-xs">
+            <button onclick="switchHistTab('ponek')" id="htab-ponek" class="px-3 py-2 rounded-lg tab-active">1. History IGD Kebidanan</button>
+            <button onclick="switchHistTab('vk')" id="htab-vk" class="px-3 py-2 rounded-lg text-slate-600">2. Persalinan VK &amp; Bayi</button>
+            <button onclick="switchHistTab('emerg')" id="htab-emerg" class="px-3 py-2 rounded-lg text-slate-600">3. Rekap Kegawatdaruratan</button>
+            <button onclick="switchHistTab('rujukan')" id="htab-rujukan" class="px-3 py-2 rounded-lg text-slate-600">4. Jejaring Rujukan</button>
+            <button onclick="switchHistTab('tim')" id="htab-tim" class="px-3 py-2 rounded-lg text-slate-600">5. Kinerja Tim &amp; PONEK</button>
+            <button onclick="switchHistTab('inm')" id="htab-inm" class="px-3 py-2 rounded-lg text-slate-600">6. Log Validasi INM SC Cito</button>
+          </div>
+
+          <div id="histTabContent" class="bg-white border border-slate-200 rounded-xl overflow-hidden"></div>
+        </section>
+
+        <!-- ==================== PAGE 5: KEPATUHAN 3 SHIFT, KIT & 6 SKP ==================== -->
+        <section id="page-compliance" class="hidden space-y-4">
+          <div class="flex flex-wrap gap-1 p-1 bg-slate-200/70 rounded-xl text-xs w-fit">
+            <button onclick="switchCompTab('shift')" id="ctab-shift" class="px-4 py-2 rounded-lg tab-active">1. Tutup Shift &amp; Matriks Kepatuhan</button>
+            <button onclick="switchCompTab('skp')" id="ctab-skp" class="px-4 py-2 rounded-lg text-slate-600">2. Cek Kit Emergency PONEK &amp; 6 SKP</button>
+            <button onclick="switchCompTab('sdm')" id="ctab-sdm" class="px-4 py-2 rounded-lg text-slate-600">3. SDM Sertifikasi, Kepuasan &amp; RTL</button>
+          </div>
+
+          <!-- Sub-Tab 1: Tutup Shift & Matriks Terpisah -->
+          <div id="comp-shift" class="space-y-4">
+            <div class="bg-white border border-slate-200 rounded-xl p-5">
+              <h3 class="text-sm font-bold text-slate-900 mb-3">Konfirmasi Tutup Shift (Terpisah: IGD Kebidanan vs Kamar Bersalin VK)</h3>
+              <div class="grid grid-cols-1 md:grid-cols-4 gap-3 mb-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Tanggal</label>
+                  <input id="sfTanggal" type="date" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Sub-Unit</label>
+                  <select id="sfSubUnit" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                    <option value="IGD_PONEK">IGD Kebidanan / PONEK (Lt. 1)</option>
+                    <option value="VK_BERSALIN">Kamar Bersalin (VK)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">SIF Dinas</label>
+                  <select id="sfSif" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                    <option value="SIF 1 Pagi">SIF 1 Pagi (07:30–14:00)</option>
+                    <option value="SIF 2 Sore">SIF 2 Sore (14:00–20:30)</option>
+                    <option value="SIF 3 Malam">SIF 3 Malam (20:30–07:30)</option>
+                  </select>
+                </div>
+                <div class="flex items-end">
+                  <button type="button" onclick="pullAutoSensus()" class="w-full py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg">Tarik Angka Otomatis</button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 mb-3">
+                <div><label class="text-[11px] text-slate-500">Pasien Shift</label><input id="sfTotalPasien" type="number" value="0" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg tabular" /></div>
+                <div><label class="text-[11px] text-slate-500">Persalinan VK</label><input id="sfPersalinan" type="number" value="0" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg tabular" /></div>
+                <div><label class="text-[11px] text-slate-500">SC Cito</label><input id="sfSC" type="number" value="0" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg tabular" /></div>
+                <div><label class="text-[11px] text-slate-500">PEB/Eklamsia</label><input id="sfPEB" type="number" value="0" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg tabular" /></div>
+                <div><label class="text-[11px] text-slate-500">Rujukan Masuk</label><input id="sfRujIn" type="number" value="0" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg tabular" /></div>
+                <div><label class="text-[11px] text-slate-500">Rujukan Keluar</label><input id="sfRujOut" type="number" value="0" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg tabular" /></div>
+                <div><label class="text-[11px] text-slate-500">Lahir Hidup</label><input id="sfLahir" type="number" value="0" class="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg tabular" /></div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Status Shift</label>
+                  <select id="sfStatus" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                    <option value="Ada Pasien">Ada Pasien</option>
+                    <option value="Nihil Pasien">Nihil Pasien (Terkonfirmasi)</option>
+                  </select>
+                </div>
+                <div class="md:col-span-2">
+                  <label class="block text-xs font-semibold text-slate-600 mb-1">Catatan Operan Shift</label>
+                  <input id="sfCatatan" type="text" placeholder="Ringkasan pasien observasi, kebutuhan alat/obat, eskalasi..." class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" />
+                </div>
+              </div>
+              <div class="mt-3 flex justify-end">
+                <button id="btnSaveSensus" onclick="submitSensusShift()" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">Konfirmasi Tutup Shift</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4" id="shiftMatrixContainer"></div>
+          </div>
+
+          <!-- Sub-Tab 2: Kit Emergency & 6 SKP -->
+          <div id="comp-skp" class="hidden space-y-4">
+            <div class="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+              <h3 class="text-sm font-bold text-slate-900">Checklist Harian Kit Emergency PONEK, Alat VK &amp; 6 SKP</h3>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <input id="skpTanggal" type="date" class="px-3 py-2 text-xs border border-slate-300 rounded-lg" />
+                <select id="skpSubUnit" class="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                  <option value="IGD_PONEK">IGD Kebidanan / PONEK</option>
+                  <option value="VK_BERSALIN">Kamar Bersalin (VK)</option>
+                </select>
+                <select id="skpSif" class="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white">
+                  <option value="SIF 1 Pagi">SIF 1 Pagi</option><option value="SIF 2 Sore">SIF 2 Sore</option><option value="SIF 3 Malam">SIF 3 Malam</option>
+                </select>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                <div><label class="font-semibold text-slate-700">Kit MgSO4 / PEB</label><select id="kitMgSO4" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Siap Pakai</option><option>Perlu Isi Ulang / Perbaikan</option></select></div>
+                <div><label class="font-semibold text-slate-700">Kit HPP / Perdarahan</label><select id="kitHPP" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Siap Pakai</option><option>Perlu Isi Ulang / Perbaikan</option></select></div>
+                <div><label class="font-semibold text-slate-700">Infant Warmer &amp; Resusitasi</label><select id="kitWarmer" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Siap Pakai</option><option>Perlu Isi Ulang / Perbaikan</option></select></div>
+                <div><label class="font-semibold text-slate-700">CTG &amp; Fetal Doppler</label><select id="kitCTG" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Siap Pakai</option><option>Perlu Isi Ulang / Perbaikan</option></select></div>
+                <div><label class="font-semibold text-slate-700">Partus Set Steril</label><select id="kitPartus" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Siap Pakai</option><option>Perlu Isi Ulang / Perbaikan</option></select></div>
+                <div><label class="font-semibold text-slate-700">Crash Cart &amp; Oksigen</label><select id="kitCrash" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Siap Pakai</option><option>Perlu Isi Ulang / Perbaikan</option></select></div>
+              </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-200">
+                <div class="p-3 bg-slate-50 rounded-lg"><div class="font-semibold mb-1">SKP 1: Gelang Ibu &amp; Bayi (Num / Denum)</div><div class="flex gap-2"><input id="skp1n" type="number" value="5" class="w-1/2 px-2 py-1 border rounded tabular" /><input id="skp1d" type="number" value="5" class="w-1/2 px-2 py-1 border rounded tabular" /></div></div>
+                <div class="p-3 bg-slate-50 rounded-lg"><div class="font-semibold mb-1">SKP 2: Komunikasi SBAR (Num / Denum)</div><div class="flex gap-2"><input id="skp2n" type="number" value="5" class="w-1/2 px-2 py-1 border rounded tabular" /><input id="skp2d" type="number" value="5" class="w-1/2 px-2 py-1 border rounded tabular" /></div></div>
+                <div class="p-3 bg-slate-50 rounded-lg"><div class="font-semibold mb-1">SKP 3: High Alert MgSO4/Oksitosin</div><div class="flex gap-2"><input id="skp3n" type="number" value="4" class="w-1/2 px-2 py-1 border rounded tabular" /><input id="skp3d" type="number" value="4" class="w-1/2 px-2 py-1 border rounded tabular" /></div></div>
+                <div class="p-3 bg-slate-50 rounded-lg"><div class="font-semibold mb-1">SKP 4: Tepat Prosedur Persalinan/SC</div><div class="flex gap-2"><input id="skp4n" type="number" value="4" class="w-1/2 px-2 py-1 border rounded tabular" /><input id="skp4d" type="number" value="4" class="w-1/2 px-2 py-1 border rounded tabular" /></div></div>
+                <div class="p-3 bg-slate-50 rounded-lg"><div class="font-semibold mb-1">SKP 5: Hand Hygiene 5 Momen</div><div class="flex gap-2"><input id="skp5n" type="number" value="9" class="w-1/2 px-2 py-1 border rounded tabular" /><input id="skp5d" type="number" value="10" class="w-1/2 px-2 py-1 border rounded tabular" /></div></div>
+                <div class="p-3 bg-slate-50 rounded-lg"><div class="font-semibold mb-1">SKP 6: Pencegahan Jatuh</div><div class="flex gap-2"><input id="skp6n" type="number" value="5" class="w-1/2 px-2 py-1 border rounded tabular" /><input id="skp6d" type="number" value="5" class="w-1/2 px-2 py-1 border rounded tabular" /></div></div>
+              </div>
+              <div class="flex justify-end">
+                <button id="btnSaveAlatSKP" onclick="submitAlatSKP()" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">Simpan Cek Kit &amp; 6 SKP</button>
+              </div>
+            </div>
+            <div id="alatSkpTableWrap" class="bg-white border border-slate-200 rounded-xl overflow-hidden"></div>
+          </div>
+
+          <!-- Sub-Tab 3: SDM, Kepuasan, Code Green & Kendala/RTL -->
+          <div id="comp-sdm" class="hidden space-y-4">
+            <div class="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+              <h3 class="text-sm font-bold text-slate-900">Catat Sertifikasi PONEK, Survei Kepuasan, Code Green Drill &amp; Kendala/RTL</h3>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div>
+                  <label class="font-semibold text-slate-700">Tipe Catatan</label>
+                  <select id="sdmTipe" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                    <option value="KENDALA_RTL">Kendala Layanan &amp; RTL PDSA</option>
+                    <option value="KEPUASAN_BULANAN">Survei Kepuasan Pasien Bulanan (%)</option>
+                    <option value="CODE_GREEN_DRILL">Simulasi Code Green Drill</option>
+                    <option value="SDM_SERTIFIKASI_PONEK">Sertifikasi Pelatihan PONEK Bidan</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700">Judul / Nama Bidan</label>
+                  <input id="sdmJudul" type="text" placeholder="Contoh: Simulasi Code Green Malam / Nama Bidan" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" />
+                </div>
+                <div>
+                  <label class="font-semibold text-slate-700">Nilai Angka (Skor / 1=Terlatih / Menit)</label>
+                  <div class="flex gap-2 mt-1">
+                    <input id="sdmVal1" type="number" placeholder="Num / Nilai" class="w-1/2 px-2.5 py-2 border border-slate-300 rounded-lg tabular" />
+                    <input id="sdmVal2" type="number" placeholder="Denum / Target" class="w-1/2 px-2.5 py-2 border border-slate-300 rounded-lg tabular" />
+                  </div>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <textarea id="sdmDetail" rows="2" placeholder="Detail deskripsi kendala / hasil simulasi / status sertifikat..." class="px-3 py-2 border border-slate-300 rounded-lg"></textarea>
+                <textarea id="sdmRTL" rows="2" placeholder="Rencana Tindak Lanjut (RTL PDSA)..." class="px-3 py-2 border border-slate-300 rounded-lg"></textarea>
+              </div>
+              <div class="flex justify-end">
+                <button id="btnSaveSDM" onclick="submitSDMKendala()" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg">Simpan Catatan SDM / RTL</button>
+              </div>
+            </div>
+            <div id="sdmListWrap" class="bg-white border border-slate-200 rounded-xl overflow-hidden"></div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 6: GENERATOR LAPORAN PDF & PPT 12 SLIDE ==================== -->
+        <section id="page-reports" class="hidden space-y-5">
+          <div class="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">Generator Laporan Resmi (PDF Berkop RSUD &amp; PPT 12 Slide — 3 Mode Cakupan)</h3>
+              <p class="text-xs text-slate-500">Pilih cakupan terpisah (IGD Kebidanan/PONEK saja atau VK saja) maupun Gabungan Terpadu PROGNAS.</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <label class="border border-slate-200 rounded-xl p-3.5 cursor-pointer hover:border-emerald-500 flex gap-2.5 items-start">
+                <input type="radio" name="repCakupan" value="GABUNGAN" checked class="mt-0.5" />
+                <span><strong class="block text-slate-900">Gabungan Terpadu PONEK &amp; VK</strong><span class="text-slate-500">Laporan PROGNAS / Manajemen RSUD</span></span>
+              </label>
+              <label class="border border-slate-200 rounded-xl p-3.5 cursor-pointer hover:border-emerald-500 flex gap-2.5 items-start">
+                <input type="radio" name="repCakupan" value="IGD_PONEK" class="mt-0.5" />
+                <span><strong class="block text-slate-900">Khusus IGD Kebidanan / PONEK</strong><span class="text-slate-500">Pintu Utama Lt. 1, Triase &amp; Stabilisasi</span></span>
+              </label>
+              <label class="border border-slate-200 rounded-xl p-3.5 cursor-pointer hover:border-blue-500 flex gap-2.5 items-start">
+                <input type="radio" name="repCakupan" value="VK_BERSALIN" class="mt-0.5" />
+                <span><strong class="block text-slate-900">Khusus Kamar Bersalin (VK)</strong><span class="text-slate-500">Persalinan, SC Rate &amp; Register Bayi</span></span>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Periode</label>
+                <select id="repTipe" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                  <option value="BULANAN">Bulanan</option><option value="TRIWULAN">Triwulan (Q1–Q4)</option><option value="TAHUNAN">Tahunan</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Tahun</label>
+                <input id="repTahun" type="number" class="w-full px-3 py-2 border border-slate-300 rounded-lg tabular" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Bulan</label>
+                <select id="repBulan" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                  <option value="1">Januari</option><option value="2">Februari</option><option value="3">Maret</option>
+                  <option value="4">April</option><option value="5">Mei</option><option value="6">Juni</option>
+                  <option value="7">Juli</option><option value="8">Agustus</option><option value="9">September</option>
+                  <option value="10">Oktober</option><option value="11">November</option><option value="12">Desember</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Triwulan</label>
+                <select id="repTriwulan" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+                  <option value="Q1">Q1</option><option value="Q2">Q2</option><option value="Q3">Q3</option><option value="Q4">Q4</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Ketua Tim PONEK / Ka. Instalasi</label>
+                <input id="repSignKetua" type="text" value="dr. Yandi Jayaprana, Sp.OG" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Koordinator VK &amp; PONEK</label>
+                <input id="repSignKoord" type="text" value="Ita Novitasari, A.Md.Keb." class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              </div>
+              <div>
+                <label class="block font-semibold text-slate-700 mb-1">Mengetahui (Kabid Yankes)</label>
+                <input id="repSignKabid" type="text" value="Kepala Bidang Pelayanan Kesehatan" class="w-full px-3 py-2 border border-slate-300 rounded-lg" />
+              </div>
+            </div>
+
+            <div class="text-xs">
+              <label class="block font-semibold text-slate-700 mb-1">Catatan Evaluasi &amp; RTL PDSA (Muncul di PDF &amp; Slide 12 PPT)</label>
+              <textarea id="repCatatanRTL" rows="3" class="w-full px-3 py-2 border border-slate-300 rounded-lg">1. Optimalisasi aktivasi alarm Code Green paralel ke IBS &amp; Anestesi pada shift malam.
+2. Pengusulan Diklat PONEK bagi 3 bidan pelaksana untuk mencapai target 100% Tim PONEK terlatih.
+3. Audit kepatuhan tutup shift 3x/hari secara terpisah untuk IGD Kebidanan (PONEK) dan Kamar Bersalin (VK).</textarea>
+            </div>
+
+            <div class="flex flex-wrap gap-3 pt-2">
+              <button onclick="generateOfficialPDF()" class="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg flex items-center gap-2">
+                <i data-lucide="file-text" class="w-4 h-4"></i> Download Laporan PDF Resmi (.pdf)
+              </button>
+              <button onclick="generateOfficialPPT12()" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg flex items-center gap-2">
+                <i data-lucide="presentation" class="w-4 h-4"></i> Download Presentasi PPT 12 Slide (.pptx)
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- MOBILE BOTTOM NAVIGATION -->
+    <nav class="mobile-only fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-40 grid grid-cols-6 text-[10px] font-semibold">
+      <button onclick="navigate('dashboard')" class="py-2 flex flex-col items-center gap-0.5 text-slate-600"><i data-lucide="layout-dashboard" class="w-4 h-4"></i>Mutu</button>
+      <button onclick="navigate('ponek')" class="py-2 flex flex-col items-center gap-0.5 text-emerald-700"><i data-lucide="siren" class="w-4 h-4"></i>PONEK</button>
+      <button onclick="navigate('vk')" class="py-2 flex flex-col items-center gap-0.5 text-blue-700"><i data-lucide="baby" class="w-4 h-4"></i>VK</button>
+      <button onclick="navigate('history')" class="py-2 flex flex-col items-center gap-0.5 text-slate-600"><i data-lucide="file-search" class="w-4 h-4"></i>History</button>
+      <button onclick="navigate('compliance')" class="py-2 flex flex-col items-center gap-0.5 text-slate-600"><i data-lucide="clipboard-check" class="w-4 h-4"></i>Shift</button>
+      <button onclick="navigate('reports')" class="py-2 flex flex-col items-center gap-0.5 text-slate-600"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i>PDF/PPT</button>
+    </nav>
+  </div>
+
+  <!-- ==================== MODAL 1: INPUT / UPDATE PINTU UTAMA IGD KEBIDANAN (PONEK) ==================== -->
+  <div id="modalPonek" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-emerald-50">
+        <div>
+          <h3 id="modalPonekTitle" class="text-sm font-extrabold text-emerald-900">+ Input Pasien Pintu Utama (IGD Kebidanan / PONEK Lt. 1)</h3>
+          <p class="text-[11px] text-emerald-700">Disimpan ke tabel terpisah TRX_IGD_PONEK</p>
+        </div>
+        <button onclick="closeModal('modalPonek')" class="p-1.5 hover:bg-emerald-100 rounded-lg"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="formPonek" onsubmit="submitFormPonek(event)" class="p-5 overflow-y-auto scroll-thin space-y-5 text-xs">
+        <input type="hidden" id="p_ID_Ponek" />
+        <input type="hidden" id="p_ID_VK_Terkait" />
+
+        <!-- Seksi 1 -->
+        <div class="space-y-3">
+          <div class="font-bold text-slate-900 border-b border-slate-200 pb-1">1. Triase, Shift &amp; Waktu Tanggap (&le; 5 Menit)</div>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div><label class="font-semibold text-slate-600">Tanggal Datang</label><input id="p_Tgl_Datang" type="date" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+            <div><label class="font-semibold text-slate-600">SIF</label><select id="p_SIF" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>SIF 1 Pagi</option><option>SIF 2 Sore</option><option>SIF 3 Malam</option></select></div>
+            <div><label class="font-semibold text-slate-600">Bed PONEK Lt. 1</label><select id="p_Kode_Bed_Ponek" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select></div>
+            <div><label class="font-semibold text-slate-600">Triase PONEK</label><select id="p_Triase_Ponek" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold"><option value="MERAH - Resusitasi">MERAH - Resusitasi</option><option value="KUNING - Emergensi" selected>KUNING - Emergensi</option><option value="HIJAU - Non-Urgent">HIJAU - Non-Urgent</option></select></div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+            <div>
+              <label class="font-semibold text-slate-600">Jam Datang (WIB)</label>
+              <div class="flex gap-1.5 mt-1"><input id="p_Jam_Datang" type="time" required oninput="updateLiveResponseTime()" class="w-full px-3 py-2 border border-slate-300 rounded-lg tabular" /><button type="button" onclick="setNowTime('p_Jam_Datang'); updateLiveResponseTime();" class="px-2.5 bg-slate-100 border border-slate-300 rounded-lg font-semibold">Now</button></div>
+            </div>
+            <div>
+              <label class="font-semibold text-slate-600">Jam Dilayani Petugas/Dokter</label>
+              <div class="flex gap-1.5 mt-1"><input id="p_Jam_Dilayani" type="time" required oninput="updateLiveResponseTime()" class="w-full px-3 py-2 border border-slate-300 rounded-lg tabular" /><button type="button" onclick="setNowTime('p_Jam_Dilayani'); updateLiveResponseTime();" class="px-2.5 bg-slate-100 border border-slate-300 rounded-lg font-semibold">Now</button></div>
+            </div>
+            <div id="liveRespBadge" class="px-3 py-2 rounded-lg bg-slate-100 text-slate-600 font-semibold text-center tabular">Response Time: -</div>
+          </div>
+        </div>
+
+        <!-- Seksi 2 -->
+        <div class="space-y-3">
+          <div class="font-bold text-slate-900 border-b border-slate-200 pb-1">2. Identitas Ibu, Jejaring Rujukan &amp; Status Obstetri</div>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div><label class="font-semibold text-slate-600">No. RM *</label><input id="p_No_RM" type="text" required placeholder="01-xxxx" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg tabular" /></div>
+            <div class="sm:col-span-2"><label class="font-semibold text-slate-600">Nama Pasien *</label><input id="p_Nama_Pasien" type="text" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+            <div><label class="font-semibold text-slate-600">NIK (Opsional)</label><input id="p_NIK" type="text" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg tabular" /></div>
+            <div><label class="font-semibold text-slate-600">Tgl Lahir</label><input id="p_Tanggal_Lahir" type="date" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+            <div><label class="font-semibold text-slate-600">Alamat / Kecamatan</label><input id="p_Alamat_Kecamatan" type="text" value="Rengasdengklok" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+            <div><label class="font-semibold text-slate-600">Jenis Jaminan</label><select id="p_Jenis_Jaminan" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select></div>
+            <div><label class="font-semibold text-slate-600">Asal Rujukan</label><select id="p_Asal_Rujukan" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Datang Sendiri</option><option>Rujukan Puskesmas</option><option>Rujukan Bidan Praktik Mandiri / BPM</option><option>Rujukan Klinik / RS Lain</option><option>Konsul Poliklinik / IGD Umum</option></select></div>
+            <div class="sm:col-span-2"><label class="font-semibold text-slate-600">Nama Faskes Perujuk</label><select id="p_Nama_Faskes_Perujuk" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select></div>
+            <div><label class="font-semibold text-slate-600">Kategori Kasus</label><select id="p_Kategori_Kasus" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Obstetri / Hamil-Bersalin</option><option>Nifas Emergensi</option><option>Ginekologi</option><option>Neonatal Emergensi</option></select></div>
+            <div class="flex gap-2">
+              <div class="w-1/2"><label class="font-semibold text-slate-600">G-P-A</label><input id="p_Status_GPA" type="text" placeholder="G2P1A0" class="mt-1 w-full px-2.5 py-2 border border-slate-300 rounded-lg" /></div>
+              <div class="w-1/2"><label class="font-semibold text-slate-600">UK (Mgg)</label><input id="p_Usia_Kehamilan_Mgg" type="number" placeholder="38" class="mt-1 w-full px-2.5 py-2 border border-slate-300 rounded-lg tabular" /></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Seksi 3 -->
+        <div class="space-y-3">
+          <div class="font-bold text-slate-900 border-b border-slate-200 pb-1">3. Klinis Kegawatdaruratan PONEK &amp; Protokol Mutu</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><label class="font-semibold text-slate-600">Dokter Jaga IGD</label><select id="p_Dokter_Jaga_IGD" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select></div>
+            <div><label class="font-semibold text-slate-600">DPJP Obgyn</label><select id="p_DPJP_Obgyn" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select></div>
+            <div><label class="font-semibold text-slate-600">Diagnosis ICD-10</label><select id="p_ICD10_Select" onchange="syncICD('p')" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select></div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><label class="font-semibold text-slate-600">Kode ICD-10</label><input id="p_Kode_ICD10" type="text" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg tabular" /></div>
+            <div class="sm:col-span-2"><label class="font-semibold text-slate-600">Diagnosis PONEK</label><input id="p_Diagnosis_Ponek" type="text" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+            <div>
+              <label class="font-semibold text-red-700">Kasus PEB / Eklamsia?</label>
+              <select id="p_Kasus_PEB_Eklamsia" onchange="togglePEBField()" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option value="Tidak">Tidak</option><option value="Ya">Ya</option></select>
+            </div>
+            <div id="p_pebSpoWrap" class="hidden">
+              <label class="font-semibold text-emerald-700">Penanganan PEB Sesuai SPO?</label>
+              <select id="p_Penanganan_PEB_Sesuai_SPO" class="mt-1 w-full px-3 py-2 border border-emerald-400 rounded-lg bg-white"><option value="Ya - MgSO4 & Protokol Lengkap">Ya - MgSO4 &amp; Protokol Lengkap</option><option value="Tidak">Tidak</option></select>
+            </div>
+            <div>
+              <label class="font-semibold text-slate-700">Perdarahan Maternal</label>
+              <select id="p_Kasus_Perdarahan_Maternal" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option value="Tidak">Tidak</option><option value="Antepartum">Antepartum</option><option value="Postpartum / HPP">Postpartum / HPP</option></select>
+            </div>
+            <div>
+              <label class="font-semibold text-slate-700">Sepsis Maternal</label>
+              <select id="p_Kasus_Sepsis_Maternal" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option value="Tidak">Tidak</option><option value="Ya">Ya</option></select>
+            </div>
+          </div>
+
+          <!-- CODE GREEN SC CITO -->
+          <div class="p-3.5 bg-red-50 border border-red-200 rounded-xl space-y-3">
+            <label class="flex items-center gap-2 font-bold text-red-700 cursor-pointer">
+              <input id="p_Indikasi_SC_Cito_Kat1" type="checkbox" onchange="toggleSCCitoFields()" class="w-4 h-4 accent-red-600" />
+              <span>Indikasi SC Emergensi Kategori I (CODE GREEN &le; 30 Menit)</span>
+            </label>
+            <div id="p_scFieldsWrap" class="hidden grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <div><label class="font-semibold text-red-800">Jam Keputusan SC (T1)</label><input id="p_Jam_Keputusan_SC_T1" type="time" oninput="updateLiveSC()" class="mt-1 w-full px-3 py-2 border border-red-300 rounded-lg bg-white tabular" /></div>
+              <div><label class="font-semibold text-red-800">Jam Insisi di IBS (T2)</label><input id="p_Jam_Insisi_IBS_T2" type="time" oninput="updateLiveSC()" class="mt-1 w-full px-3 py-2 border border-red-300 rounded-lg bg-white tabular" /></div>
+              <div id="liveSCBadge" class="px-3 py-2 rounded-lg bg-white border border-red-200 font-bold text-center tabular text-red-700">Durasi SC: -</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><label class="font-semibold text-slate-600">Status Kunjungan</label><select id="p_Status_Kunjungan" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option value="OBSERVASI">OBSERVASI (Di Bed PONEK)</option><option value="SELESAI_TRANSFER_VK">SELESAI_TRANSFER_VK</option><option value="SELESAI_CITO_IBS">SELESAI_CITO_IBS</option><option value="SELESAI_RANAP">SELESAI_RANAP</option><option value="PULANG">PULANG</option><option value="DIRUJUK">DIRUJUK</option><option value="APS">APS</option><option value="MENINGGAL">MENINGGAL</option></select></div>
+            <div><label class="font-semibold text-slate-600">Disposisi Akhir</label><input id="p_Disposisi_Akhir" type="text" value="Observasi PONEK" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+            <div><label class="font-semibold text-slate-600">Catatan Stabilisasi</label><input id="p_Catatan_Stabilisasi" type="text" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-200 flex justify-end gap-2">
+          <button type="button" onclick="closeModal('modalPonek')" class="px-4 py-2 border border-slate-300 rounded-lg font-semibold">Batal</button>
+          <button type="submit" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg">Simpan Data PONEK</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 2: TRANSFER 1-KLIK PONEK -> VK ==================== -->
+  <div id="modalTransferVK" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl border border-slate-200 w-full max-w-lg overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 bg-blue-50 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-extrabold text-blue-900">Transfer ke Kamar Bersalin (VK) — 1 Klik</h3>
+          <p class="text-[11px] text-blue-700">Seluruh data ibu &amp; obstetri dipindahkan otomatis tanpa input ganda</p>
+        </div>
+        <button onclick="closeModal('modalTransferVK')" class="p-1.5 hover:bg-blue-100 rounded-lg"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-4 text-xs">
+        <input type="hidden" id="tr_idPonek" />
+        <div id="tr_patientSummary" class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1"></div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Pilih Bed VK Tujuan (Hanya Bed READY)</label>
+          <select id="tr_targetBedVK" class="w-full px-3 py-2.5 border border-slate-300 rounded-lg bg-white font-semibold"></select>
+        </div>
+        <div>
+          <label class="block font-semibold text-slate-700 mb-1">Catatan Serah Terima PONEK &rarr; VK</label>
+          <textarea id="tr_catatan" rows="2" placeholder="Contoh: Pembukaan 6 cm, DJJ 144x/mnt, terpasang infus RL..." class="w-full px-3 py-2 border border-slate-300 rounded-lg"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="closeModal('modalTransferVK')" class="px-4 py-2 border border-slate-300 rounded-lg font-semibold">Batal</button>
+          <button type="button" onclick="confirmTransferToVK()" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg">Konfirmasi Transfer ke VK</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 3: FORM PERSALINAN VK & REGISTER BAYI ==================== -->
+  <div id="modalVK" class="hidden fixed inset-0 z-50 modal-backdrop flex items-center justify-center p-3">
+    <div class="bg-white rounded-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 border-b border-slate-200 bg-blue-50 flex items-center justify-between">
+        <div>
+          <h3 id="modalVKTitle" class="text-sm font-extrabold text-blue-900">+ Registrasi / Update Persalinan VK &amp; Register Bayi</h3>
+          <p class="text-[11px] text-blue-700">Disimpan ke tabel terpisah TRX_VK_PERSALINAN</p>
+        </div>
+        <button onclick="closeModal('modalVK')" class="p-1.5 hover:bg-blue-100 rounded-lg"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="formVK" onsubmit="submitFormVK(event)" class="p-5 overflow-y-auto scroll-thin space-y-5 text-xs">
+        <input type="hidden" id="v_ID_VK" />
+        <input type="hidden" id="v_ID_Ponek_Asal" />
+
+        <!-- Seksi 1 -->
+        <div class="space-y-3">
+          <div class="font-bold text-slate-900 border-b border-slate-200 pb-1">1. Ruang VK, Fase Persalinan &amp; Identitas Ibu</div>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div><label class="font-semibold text-slate-600">Bed VK</label><select id="v_Kode_Bed_VK" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select></div>
+            <div><label class="font-semibold text-slate-600">Tgl Masuk VK</label><input id="v_Tgl_Masuk_VK" type="date" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+            <div><label class="font-semibold text-slate-600">SIF Persalinan</label><select id="v_SIF_Persalinan" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>SIF 1 Pagi</option><option>SIF 2 Sore</option><option>SIF 3 Malam</option></select></div>
+            <div><label class="font-semibold text-slate-600">Status / Fase VK</label><select id="v_Status_VK" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white font-semibold"><option value="KALA_I">KALA_I (Aktif)</option><option value="KALA_II_III">KALA_II_III (Persalinan)</option><option value="KALA_IV_2JAM">KALA_IV_2JAM (Observasi)</option><option value="SELESAI_PINDAH_FATMAWATI">SELESAI_PINDAH_FATMAWATI</option><option value="PINDAH_IBS_SC">PINDAH_IBS_SC</option><option value="PINDAH_ICU">PINDAH_ICU</option><option value="PULANG">PULANG</option><option value="DIRUJUK">DIRUJUK</option><option value="MENINGGAL">MENINGGAL</option></select></div>
+            <div><label class="font-semibold text-slate-600">No. RM Ibu *</label><input id="v_No_RM_Ibu" type="text" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg tabular" /></div>
+            <div class="sm:col-span-2"><label class="font-semibold text-slate-600">Nama Ibu *</label><input id="v_Nama_Ibu" type="text" required class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+            <div class="flex gap-2">
+              <div class="w-1/2"><label class="font-semibold text-slate-600">G-P-A</label><input id="v_Status_GPA" type="text" class="mt-1 w-full px-2 py-2 border border-slate-300 rounded-lg" /></div>
+              <div class="w-1/2"><label class="font-semibold text-slate-600">UK</label><input id="v_Usia_Kehamilan_Mgg" type="number" class="mt-1 w-full px-2 py-2 border border-slate-300 rounded-lg tabular" /></div>
+            </div>
+            <div><label class="font-semibold text-slate-600">Jenis Jaminan</label><select id="v_Jenis_Jaminan" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select></div>
+            <div><label class="font-semibold text-slate-600">DPJP Obgyn</label><select id="v_DPJP_Obgyn" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select></div>
+            <div><label class="font-semibold text-slate-600">Bidan Penolong Utama</label><select id="v_Bidan_Penolong_Utama" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select></div>
+            <div><label class="font-semibold text-slate-600">Dokter Anak Standby</label><select id="v_Dokter_Anak_Standby" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"></select></div>
+          </div>
+        </div>
+
+        <!-- Seksi 2 -->
+        <div class="space-y-3">
+          <div class="font-bold text-slate-900 border-b border-slate-200 pb-1">2. Asuhan Intranatal, Mutu VK &amp; Kondisi Akhir Ibu</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><label class="font-semibold text-slate-600">Jenis Tindakan Persalinan</label><select id="v_Jenis_Tindakan_Persalinan" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Partus Spontan / Normal</option><option>Persalinan dengan Penyulit / Induksi</option><option>Ekstraksi Vakum / Forceps</option><option>Persalinan Seksio Sesarea / SC (Transfer IBS)</option><option>Kuretase / Evakuasi</option><option>Observasi Inpartu / Belum Bersalin</option></select></div>
+            <div><label class="font-semibold text-slate-600">Tgl &amp; Jam Lahir</label><input id="v_Tgl_Jam_Lahir" type="datetime-local" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg tabular" /></div>
+            <div><label class="font-semibold text-slate-600">Diagnosis Persalinan</label><input id="v_Diagnosis_Persalinan" type="text" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+            <div><label class="font-semibold text-slate-700">Partograf</label><select id="v_Pemantauan_Partograf" class="mt-1 w-full px-2.5 py-1.5 border rounded-lg bg-white"><option>Lengkap</option><option>Tidak</option><option>N/A</option></select></div>
+            <div><label class="font-semibold text-slate-700">MAK Kala III</label><select id="v_Manajemen_Aktif_Kala3" class="mt-1 w-full px-2.5 py-1.5 border rounded-lg bg-white"><option>Ya</option><option>Tidak</option><option>N/A</option></select></div>
+            <div><label class="font-semibold text-slate-700">Kala IV 2 Jam</label><select id="v_Pengawasan_Kala4_2Jam" class="mt-1 w-full px-2.5 py-1.5 border rounded-lg bg-white"><option>Ya</option><option>Tidak</option><option>N/A</option></select></div>
+            <div><label class="font-semibold text-slate-700">PEB/Eklamsia VK</label><select id="v_Penanganan_PEB_Eklamsia_VK" class="mt-1 w-full px-2.5 py-1.5 border rounded-lg bg-white"><option>N/A</option><option>Sesuai SPO</option><option>Tidak</option></select></div>
+            <div><label class="font-semibold text-slate-700">Kejadian HPP</label><select id="v_Kejadian_Perdarahan_HPP" class="mt-1 w-full px-2.5 py-1.5 border rounded-lg bg-white"><option>Tidak</option><option>Ya</option></select></div>
+            <div><label class="font-semibold text-slate-700">Kejadian Sepsis</label><select id="v_Kejadian_Sepsis_Ibu" class="mt-1 w-full px-2.5 py-1.5 border rounded-lg bg-white"><option>Tidak</option><option>Ya</option></select></div>
+            <div><label class="font-semibold text-slate-700">Kondisi Akhir Ibu</label><select id="v_Kondisi_Akhir_Ibu" class="mt-1 w-full px-2.5 py-1.5 border rounded-lg bg-white"><option>Hidup - Stabil</option><option>Hidup - Perlu ICU</option><option>Meninggal - Perdarahan</option><option>Meninggal - PEB/Eklamsia</option><option>Meninggal - Sepsis</option><option>Meninggal - Penyebab Lain</option></select></div>
+            <div><label class="font-semibold text-slate-700">KB Pasca Salin</label><select id="v_Pelayanan_KB_PascaSalin" class="mt-1 w-full px-2.5 py-1.5 border rounded-lg bg-white"><option>Konseling KB Mantap</option><option>IUD Post-Plasenta</option><option>MOW / Tubektomi</option><option>Implan / Suntik</option><option>Tidak</option></select></div>
+          </div>
+        </div>
+
+        <!-- Seksi 3 -->
+        <div class="space-y-3">
+          <div class="font-bold text-slate-900 border-b border-slate-200 pb-1">3. Register Bayi Baru Lahir</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div><label class="font-semibold text-slate-600">Jumlah Bayi</label><select id="v_Jumlah_Bayi_Lahir" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option value="1">1 (Tunggal)</option><option value="2">2 (Gemelli / Kembar)</option><option value="0">0 (Belum Lahir)</option></select></div>
+            <div><label class="font-semibold text-slate-600">Jenis Kelamin</label><select id="v_Jenis_Kelamin_Bayi" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Laki-laki</option><option>Perempuan</option><option>Kembar (L/P)</option><option value="">-</option></select></div>
+            <div>
+              <label class="font-semibold text-slate-600">Berat Lahir (gram)</label>
+              <input id="v_Berat_Lahir_Gram" type="number" oninput="updateLiveBBL()" placeholder="3100" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg tabular" />
+              <div id="liveBBLBadge" class="text-[11px] font-semibold text-slate-500 mt-1">Kategori: -</div>
+            </div>
+            <div><label class="font-semibold text-slate-600">Panjang (cm) &amp; APGAR</label><div class="flex gap-1.5 mt-1"><input id="v_Panjang_Badan_Cm" type="number" placeholder="49" class="w-1/2 px-2 py-2 border border-slate-300 rounded-lg tabular" /><input id="v_APGAR_1_5" type="text" placeholder="8/9" class="w-1/2 px-2 py-2 border border-slate-300 rounded-lg tabular" /></div></div>
+            <div><label class="font-semibold text-slate-600">Kondisi Lahir Bayi</label><select id="v_Kondisi_Lahir_Bayi" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Lahir Hidup - Bugar</option><option>Lahir Hidup - Asfiksia</option><option>Lahir Mati / Stillbirth / IUFD</option><option value="">-</option></select></div>
+            <div><label class="font-semibold text-slate-600">IMD 1 Jam</label><select id="v_Pelaksanaan_IMD_1Jam" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Ya</option><option>Tidak</option><option>Eksklusi</option><option>N/A</option></select></div>
+            <div><label class="font-semibold text-slate-600">Tujuan Rawat Ibu</label><select id="v_Tujuan_Rawat_Ibu" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Zona Fatmawati</option><option>ICU</option><option>Pulang</option><option>Rujuk</option><option value="">-</option></select></div>
+            <div><label class="font-semibold text-slate-600">Tujuan Rawat Bayi</label><select id="v_Tujuan_Rawat_Bayi" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option>Rawat Gabung Fatmawati</option><option>Perinatologi</option><option>NICU</option><option>Rujuk</option><option>Kamar Jenazah</option><option value="">-</option></select></div>
+          </div>
+          <div><label class="font-semibold text-slate-600">Catatan Persalinan</label><input id="v_Catatan_Persalinan" type="text" class="mt-1 w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-200 flex justify-end gap-2">
+          <button type="button" onclick="closeModal('modalVK')" class="px-4 py-2 border border-slate-300 rounded-lg font-semibold">Batal</button>
+          <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg">Simpan Persalinan &amp; Bayi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== JAVASCRIPT CONTROLLER LENGKAP ==================== -->
+  <script>
+    var STATE = {
+      user: null,
+      initData: null,
+      boards: null,
+      analytics: null,
+      historyData: null,
+      activePage: 'dashboard',
+      activeHistTab: 'ponek',
+      charts: {}
+    };
+
+    function runGas(fnName) {
+      var args = Array.prototype.slice.call(arguments, 1);
+      return new Promise(function (resolve, reject) {
+        if (typeof google === 'undefined' || !google.script || !google.script.run) {
+          reject(new Error('Google Apps Script runtime tidak terdeteksi. Deploy file ini pada Google Apps Script Web App.'));
+          return;
+        }
+        var runner = google.script.run
+          .withSuccessHandler(function (res) { resolve(res); })
+          .withFailureHandler(function (err) { reject(err); });
+        runner[fnName].apply(runner, args);
+      });
+    }
+
+    function showLoading(text) {
+      document.getElementById('loadingText').textContent = text || 'Memproses data...';
+      document.getElementById('loadingOverlay').classList.remove('hidden');
+    }
+    function hideLoading() { document.getElementById('loadingOverlay').classList.add('hidden'); }
+
+    function toast(msg, type) {
+      var box = document.getElementById('toastBox');
+      var el = document.createElement('div');
+      var cls = type === 'error' ? 'bg-red-600 text-white' : (type === 'warn' ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white');
+      el.className = cls + ' px-4 py-3 rounded-xl shadow-md text-xs font-semibold transition-opacity';
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(function () { el.style.opacity = '0'; setTimeout(function () { el.remove(); }, 300); }, 3500);
+    }
+
+    function detectCurrentShift() {
+      var now = new Date();
+      var mins = now.getHours() * 60 + now.getMinutes();
+      if (mins >= 450 && mins < 840) return 'SIF 1 Pagi';
+      if (mins >= 840 && mins < 1230) return 'SIF 2 Sore';
+      return 'SIF 3 Malam';
+    }
+
+    function setNowTime(inputId) {
+      var d = new Date();
+      document.getElementById(inputId).value = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    }
+
+    function calcMinsClient(t1, t2) {
+      if (!t1 || !t2) return null;
+      var a = t1.split(':'), b = t2.split(':');
+      var m1 = parseInt(a[0], 10) * 60 + parseInt(a[1], 10);
+      var m2 = parseInt(b[0], 10) * 60 + parseInt(b[1], 10);
+      var diff = m2 - m1;
+      if (diff < 0) diff += 1440;
+      return diff;
+    }
+
+    function handleLogin(e) {
+      e.preventDefault();
+      var u = document.getElementById('loginUsername').value.trim();
+      var p = document.getElementById('loginPin').value.trim();
+      showLoading('Memverifikasi kredensial petugas...');
+      runGas('loginUser', u, p).then(function (res) {
+        if (!res.success) { hideLoading(); toast(res.message, 'error'); return; }
+        STATE.user = res.user;
+        return runGas('getInitialAppData', res.user);
+      }).then(function (initRes) {
+        hideLoading();
+        if (!initRes) return;
+        STATE.initData = initRes;
+        bootAppShell();
+      }).catch(function (err) {
+        hideLoading();
+        toast(err.message || String(err), 'error');
+      });
+    }
+
+    function bootAppShell() {
+      document.getElementById('loginView').classList.add('hidden');
+      document.getElementById('appShell').classList.remove('hidden');
+      document.getElementById('sidebarUserName').textContent = STATE.user.namaLengkap;
+      document.getElementById('sidebarUserRole').textContent = STATE.user.jabatan + ' (' + STATE.user.role + ')';
+      document.getElementById('topUserRole').textContent = STATE.user.namaLengkap + ' · ' + STATE.user.role;
+      document.getElementById('liveShiftLabel').textContent = detectCurrentShift();
+
+      // RBAC Visibility
+      var perm = STATE.user.permissions;
+      document.getElementById('btnAddPonek').style.display = perm.canInputPonekVK ? '' : 'none';
+      document.getElementById('btnAddVK').style.display = perm.canInputPonekVK ? '' : 'none';
+      document.getElementById('btnSaveSensus').style.display = perm.canInputSensus ? '' : 'none';
+      document.getElementById('btnSaveAlatSKP').style.display = perm.canInputAlatSKP ? '' : 'none';
+      document.getElementById('btnSaveSDM').style.display = perm.canManageSDMKendala ? '' : 'none';
+
+      // Set default dates
+      var today = STATE.initData.todayWIB;
+      var yr = parseInt(today.slice(0, 4), 10);
+      var mo = parseInt(today.slice(5, 7), 10);
+      ['ponekBoardDate', 'vkBoardDate', 'sfTanggal', 'skpTanggal'].forEach(function (id) { document.getElementById(id).value = today; });
+      document.getElementById('dashTahun').value = yr;
+      document.getElementById('dashBulan').value = mo;
+      document.getElementById('repTahun').value = yr;
+      document.getElementById('repBulan').value = mo;
+      setHistQuickRange('month');
+      populateMasterDropdowns();
+      lucide.createIcons();
+      navigate('dashboard');
+    }
+
+    function handleLogout() {
+      STATE.user = null;
+      document.getElementById('appShell').classList.add('hidden');
+      document.getElementById('loginView').classList.remove('hidden');
+      document.getElementById('loginPin').value = '';
+    }
+
+    function populateMasterDropdowns() {
+      var ref = STATE.initData.ref;
+      function fill(id, items, valFn, txtFn, includeEmpty) {
+        var sel = document.getElementById(id);
+        if (!sel) return;
+        sel.innerHTML = includeEmpty ? '<option value="">-- Tidak dipilih --</option>' : '';
+        items.forEach(function (it) {
+          var opt = document.createElement('option');
+          opt.value = valFn(it);
+          opt.textContent = txtFn(it);
+          sel.appendChild(opt);
+        });
+      }
+      fill('p_Jenis_Jaminan', ref.jaminan, function (x) { return x; }, function (x) { return x; });
+      fill('v_Jenis_Jaminan', ref.jaminan, function (x) { return x; }, function (x) { return x; });
+      fill('p_Nama_Faskes_Perujuk', ref.faskesPerujuk, function (x) { return x.nama; }, function (x) { return x.nama; });
+      fill('p_Dokter_Jaga_IGD', ref.dokterJaga, function (x) { return x.nama; }, function (x) { return x.nama; });
+      fill('p_DPJP_Obgyn', ref.dpjpObgyn, function (x) { return x.nama; }, function (x) { return x.nama; });
+      fill('v_DPJP_Obgyn', ref.dpjpObgyn, function (x) { return x.nama; }, function (x) { return x.nama; });
+      fill('v_Bidan_Penolong_Utama', ref.bidanVK, function (x) { return x.nama; }, function (x) { return x.nama; });
+      fill('v_Dokter_Anak_Standby', ref.dpjpAnak, function (x) { return x.nama; }, function (x) { return x.nama; }, true);
+      fill('p_ICD10_Select', ref.icd10, function (x) { return x.kode + '|' + x.nama; }, function (x) { return x.kode + ' - ' + x.nama; }, true);
+    }
+
+    function syncICD(prefix) {
+      var val = document.getElementById(prefix + '_ICD10_Select').value;
+      if (!val) return;
+      var pts = val.split('|');
+      document.getElementById(prefix + '_Kode_ICD10').value = pts[0];
+      document.getElementById(prefix + '_Diagnosis_Ponek').value = pts[1];
+    }
+
+    function navigate(page) {
+      STATE.activePage = page;
+      var titles = {
+        dashboard: 'Dashboard & 8 Mutu PONEK–VK',
+        ponek: 'Pintu Utama: IGD Kebidanan / PONEK (Lt. 1)',
+        vk: 'Kamar Bersalin (VK) & Register Bayi',
+        history: 'History Pasien, Register Bayi & 6 Rekap',
+        compliance: 'Kepatuhan 3 Shift, Kit PONEK & 6 SKP',
+        reports: 'Generator Laporan (PDF & PPT — 3 Mode)'
+      };
+      document.getElementById('pageTitle').textContent = titles[page] || '';
+      ['dashboard', 'ponek', 'vk', 'history', 'compliance', 'reports'].forEach(function (p) {
+        document.getElementById('page-' + p).classList.toggle('hidden', p !== page);
+        var nav = document.getElementById('nav-' + p);
+        if (nav) nav.classList.toggle('nav-active', p === page);
+      });
+      if (page === 'dashboard') loadDashboard();
+      if (page === 'ponek' || page === 'vk') loadDualBoards();
+      if (page === 'history') loadHistory();
+      if (page === 'compliance') loadComplianceData();
+      lucide.createIcons();
+    }
+
+    // ==================== DASHBOARD & 8 MUTU ====================
+    function toggleDashPeriodInputs() {
+      var t = document.getElementById('dashTipe').value;
+      document.getElementById('dashBulanWrap').classList.toggle('hidden', t !== 'BULANAN');
+      document.getElementById('dashTriwulanWrap').classList.toggle('hidden', t !== 'TRIWULAN');
+    }
+
+    function badgeStatusHtml(st) {
+      if (st === 'TDD') return '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[11px]">TDD</span>';
+      if (st === 'TERCAPAI') return '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[11px]">TERCAPAI</span>';
+      return '<span class="px-2 py-0.5 rounded bg-red-100 text-red-700 font-bold text-[11px]">EVALUASI</span>';
+    }
+
+    function fmtPct(m) { return m.status === 'TDD' ? 'TDD' : (m.capaian + '%'); }
+
+    function loadDashboard() {
+      var params = {
+        cakupan: document.getElementById('dashCakupan').value,
+        tipePeriode: document.getElementById('dashTipe').value,
+        tahun: Number(document.getElementById('dashTahun').value),
+        bulan: Number(document.getElementById('dashBulan').value),
+        triwulan: document.getElementById('dashTriwulan').value
+      };
+      showLoading('Menghitung 8 Indikator Mutu...');
+      runGas('getAnalyticsAndReportDataPonekVK', params).then(function (res) {
+        hideLoading();
+        STATE.analytics = res;
+        renderDashboard(res);
+      }).catch(function (err) { hideLoading(); toast(err.message, 'error'); });
+    }
+
+    function renderDashboard(d) {
+      var ind = d.indikator8;
+      var s = d.summary;
+      var kpis = [
+        { label: 'Kunjungan PONEK / Persalinan VK', val: s.totalPonek + ' / ' + s.totalPersalinan, sub: 'Transfer VK: ' + s.totalTransferVK + ' · Bayi Lahir: ' + s.luaranBayi.totalBayi + ' (BBLR ' + (s.luaranBayi.bblr + s.luaranBayi.bblsr) + ')', badge: '' },
+        { label: 'INM 1: Waktu Tanggap SC Cito <= 30 Mnt', val: fmtPct(ind.m1_scCito), sub: ind.m1_scCito.num + '/' + ind.m1_scCito.denum + ' kasus · Target >= 80%', badge: badgeStatusHtml(ind.m1_scCito.status) },
+        { label: 'IMU 2: PEB / Eklamsia Sesuai SPO', val: fmtPct(ind.m2_pebSPO), sub: ind.m2_pebSPO.num + '/' + ind.m2_pebSPO.denum + ' kasus · Target 100%', badge: badgeStatusHtml(ind.m2_pebSPO.status) },
+        { label: 'SPM 3: Response Time PONEK <= 5 Mnt', val: fmtPct(ind.m3_respTime), sub: 'Rata-rata: ' + (ind.m3_respTime.avgMenit !== null ? ind.m3_respTime.avgMenit + ' mnt' : 'TDD') + ' · Target 100%', badge: badgeStatusHtml(ind.m3_respTime.status) },
+        { label: 'SPM 4 & 5: Kematian Ibu / SC Rate', val: ind.m4_kematianIbu.totalMeninggal + ' / ' + fmtPct(ind.m5_scRate), sub: 'SC Rate Target <= 20% (' + ind.m5_scRate.num + '/' + ind.m5_scRate.denum + ')', badge: badgeStatusHtml(ind.m5_scRate.status) },
+        { label: 'IMU 6–8: Asuhan VK / SDM PONEK / Shift', val: fmtPct(ind.m6_asuhanVK) + ' · ' + fmtPct(ind.m7_timTerlatih), sub: 'IMD: ' + fmtPct(ind.m6_imd) + ' · Shift PONEK ' + s.kepatuhanShiftPonek + '% / VK ' + s.kepatuhanShiftVK + '%', badge: badgeStatusHtml(ind.m7_timTerlatih.status) }
+      ];
+      document.getElementById('dashKpiGrid').innerHTML = kpis.map(function (k) {
+        return '<div class="bg-white border border-slate-200 rounded-xl p-4"><div class="flex items-center justify-between gap-2 mb-1"><span class="text-xs font-semibold text-slate-600">' + k.label + '</span>' + k.badge + '</div><div class="text-2xl font-extrabold text-slate-900 tabular">' + k.val + '</div><div class="text-[11px] text-slate-500 mt-1">' + k.sub + '</div></div>';
+      }).join('');
+
+      var rows = [
+        ['1', 'INM / IMU 1 — Waktu Tanggap SC Emergensi Kat I <= 30 Mnt', ind.m1_scCito, '>= 80%'],
+        ['2', 'IMU 2 — Penanganan Pre-Eklamsia / Eklamsia Sesuai SPO PONEK', ind.m2_pebSPO, '100%'],
+        ['3', 'SPM 3 — Response Time IGD Kebidanan/PONEK <= 5 Menit', ind.m3_respTime, '100%'],
+        ['4a', 'SPM 4a — Kematian Ibu Karena Perdarahan', ind.m4_kematianIbu.perdarahan, '<= 1%'],
+        ['4b', 'SPM 4b — Kematian Ibu Karena PEB/Eklamsia', ind.m4_kematianIbu.peb, '<= 30%'],
+        ['4c', 'SPM 4c — Kematian Ibu Karena Sepsis', ind.m4_kematianIbu.sepsis, '<= 0.2%'],
+        ['5', 'SPM 5 — Angka Persalinan Seksio Sesarea (SC Rate)', ind.m5_scRate, '<= 20%'],
+        ['6a', 'IMU 6a — Kepatuhan Asuhan Persalinan (Partograf, MAK III, Kala IV)', ind.m6_asuhanVK, '100%'],
+        ['6b', 'IMU 6b — Pelaksanaan Inisiasi Menyusu Dini (IMD 1 Jam)', ind.m6_imd, '>= 80%'],
+        ['7', 'SPM 7 — Kompetensi Tim PONEK Terlatih', ind.m7_timTerlatih, '100%'],
+        ['8a', 'SPM 8a — Pelayanan / Konseling KB Pasca Salin', ind.m8_kb, '100%'],
+        ['8b', 'SPM 8b — Indeks Kepuasan Pasien PONEK–VK', ind.m8_kepuasan, '>= 80%']
+      ];
+      document.getElementById('dashMutuTable').innerHTML = rows.map(function (r) {
+        return '<tr class="hover:bg-slate-50"><td class="px-4 py-2.5 tabular font-semibold">' + r[0] + '</td><td class="px-4 py-2.5 font-medium text-slate-800">' + r[1] + '</td><td class="px-4 py-2.5 text-right tabular">' + r[2].num + ' / ' + r[2].denum + '</td><td class="px-4 py-2.5 text-right tabular font-bold">' + fmtPct(r[2]) + '</td><td class="px-4 py-2.5 text-right tabular text-slate-500">' + r[3] + '</td><td class="px-4 py-2.5 text-center">' + badgeStatusHtml(r[2].status) + '</td></tr>';
+      }).join('');
+
+      renderDashboardCharts(d);
+    }
+
+    function destroyChart(id) { if (STATE.charts[id]) { STATE.charts[id].destroy(); STATE.charts[id] = null; } }
+
+    function renderDashboardCharts(d) {
+      destroyChart('tren');
+      STATE.charts.tren = new Chart(document.getElementById('chartTren'), {
+        type: 'bar',
+        data: {
+          labels: d.trenBulanan.map(function (x) { return x.bulan; }),
+          datasets: [
+            { label: 'IGD Kebidanan (PONEK)', data: d.trenBulanan.map(function (x) { return x.ponek; }), backgroundColor: '#10B981', borderRadius: 4 },
+            { label: 'Persalinan VK', data: d.trenBulanan.map(function (x) { return x.vk; }), backgroundColor: '#2563EB', borderRadius: 4 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+      });
+
+      destroyChart('persalinan');
+      var jpKeys = Object.keys(d.jenisPersalinanVK);
+      STATE.charts.persalinan = new Chart(document.getElementById('chartPersalinan'), {
+        type: 'doughnut',
+        data: {
+          labels: jpKeys.length ? jpKeys : ['Belum Ada Data'],
+          datasets: [{ data: jpKeys.length ? jpKeys.map(function (k) { return d.jenisPersalinanVK[k]; }) : [1], backgroundColor: ['#10B981', '#2563EB', '#F59E0B', '#EF4444', '#64748B'] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right' } } }
+      });
+
+      destroyChart('mutu');
+      var ind = d.indikator8;
+      var mItems = [
+        { l: 'SC <=30m', v: ind.m1_scCito.capaian || 0, t: 80 },
+        { l: 'PEB SPO', v: ind.m2_pebSPO.capaian || 0, t: 100 },
+        { l: 'Resp <=5m', v: ind.m3_respTime.capaian || 0, t: 100 },
+        { l: 'SC Rate', v: ind.m5_scRate.capaian || 0, t: 20 },
+        { l: 'Asuhan VK', v: ind.m6_asuhanVK.capaian || 0, t: 100 },
+        { l: 'IMD 1J', v: ind.m6_imd.capaian || 0, t: 80 },
+        { l: 'Tim PONEK', v: ind.m7_timTerlatih.capaian || 0, t: 100 },
+        { l: 'Kepuasan', v: ind.m8_kepuasan.capaian || 0, t: 80 }
+      ];
+      STATE.charts.mutu = new Chart(document.getElementById('chartMutu'), {
+        type: 'bar',
+        data: {
+          labels: mItems.map(function (x) { return x.l; }),
+          datasets: [
+            { label: 'Capaian (%)', data: mItems.map(function (x) { return x.v; }), backgroundColor: '#2563EB', borderRadius: 4 },
+            { label: 'Target (%)', data: mItems.map(function (x) { return x.t; }), backgroundColor: '#CBD5E1', borderRadius: 4 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { max: 100 } }, plugins: { legend: { position: 'bottom' } } }
+      });
+
+      destroyChart('rujukan');
+      STATE.charts.rujukan = new Chart(document.getElementById('chartRujukan'), {
+        type: 'bar',
+        data: {
+          labels: d.topRujukan.slice(0, 7).map(function (x) { return x.nama; }),
+          datasets: [{ label: 'Jumlah Pasien', data: d.topRujukan.slice(0, 7).map(function (x) { return x.jumlah; }), backgroundColor: '#059669', borderRadius: 4 }]
+        },
+        options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+    }
+
+    // ==================== DUAL-BOARD (PONEK 4 BED & VK 5 BED) ====================
+    function loadDualBoards() {
+      var tgl = STATE.activePage === 'vk' ? document.getElementById('vkBoardDate').value : document.getElementById('ponekBoardDate').value;
+      document.getElementById('ponekBoardDate').value = tgl;
+      document.getElementById('vkBoardDate').value = tgl;
+      showLoading('Memuat Dual-Board Real-Time...');
+      runGas('getLiveDualBoards', tgl).then(function (res) {
+        hideLoading();
+        STATE.boards = res;
+        renderPonekBoard(res.boardPonek);
+        renderVKBoard(res.boardVK);
+      }).catch(function (err) { hideLoading(); toast(err.message, 'error'); });
+    }
+
+    function renderPonekBoard(bp) {
+      var canEdit = STATE.user.permissions.canInputPonekVK;
+      var c = bp.counters;
+      document.getElementById('ponekCounters').innerHTML = [
+        ['Total Hari Ini', c.total, 'text-slate-900'], ['Triase Merah', c.merah, 'text-red-600'],
+        ['Triase Kuning', c.kuning, 'text-amber-600'], ['Triase Hijau', c.hijau, 'text-emerald-600'],
+        ['Rata2 Resp Time', c.avgResp + ' mnt', 'text-blue-700'], ['PEB/HPP · SC Cito', c.pebHpp + ' · ' + c.scCito, 'text-red-700']
+      ].map(function (x) {
+        return '<div class="bg-white border border-slate-200 rounded-xl p-3"><div class="text-[11px] text-slate-500">' + x[0] + '</div><div class="text-lg font-extrabold tabular ' + x[2] + '">' + x[1] + '</div></div>';
+      }).join('');
+
+      document.getElementById('ponekBedsGrid').innerHTML = bp.beds.map(function (b) {
+        var st = b.Status_Bed;
+        var p = b.activePatient;
+        var isRed = p && String(p.Triase_Ponek).indexOf('MERAH') >= 0;
+        var borderCls = st === 'READY' ? 'border-emerald-300 bg-emerald-50/40' : (st === 'CLEANING' ? 'border-amber-300 bg-amber-50/40' : (isRed ? 'border-red-300 bg-red-50/40' : 'border-blue-300 bg-blue-50/40'));
+        var html = '<div class="border rounded-xl p-4 flex flex-col justify-between gap-3 ' + borderCls + '">';
+        html += '<div><div class="flex items-center justify-between gap-2"><span class="text-sm font-extrabold text-slate-900 tabular">' + b.ID_Bed + '</span><span class="text-[11px] font-bold">' + st + '</span></div>';
+        html += '<div class="text-[11px] text-slate-600 mt-0.5">' + b.Label_Bed + '</div>';
+        if (st === 'OCCUPIED' && p) {
+          html += '<div class="mt-3 pt-3 border-t border-slate-200/80 space-y-1 text-xs">';
+          html += '<div class="font-bold text-slate-900">' + p.Nama_Pasien + '</div>';
+          html += '<div class="text-slate-600 tabular">' + p.No_RM + ' · ' + (p.Status_GPA || '-') + ' · RT ' + p.Response_Time_Menit + ' mnt</div>';
+          html += '<div class="text-[11px] font-semibold ' + (isRed ? 'text-red-700' : 'text-blue-700') + '">' + p.Triase_Ponek + '</div>';
+          if (p.Kasus_PEB_Eklamsia === 'Ya') html += '<div class="text-[11px] font-bold text-red-600">PEB / EKLAMSIA</div>';
+          if (p.Indikasi_SC_Cito_Kat1 === 'Ya') html += '<div class="text-[11px] font-bold text-red-700">CODE GREEN SC CITO <= 30 MNT</div>';
+          html += '</div>';
+        } else if (st === 'READY') {
+          html += '<div class="mt-4 text-xs text-emerald-700 font-medium">Siap menerima pasien baru pintu utama.</div>';
+        } else {
+          html += '<div class="mt-4 text-xs text-amber-700 font-medium">Sedang proses sterilisasi / cleaning bed.</div>';
+        }
+        html += '</div>';
+
+        if (canEdit) {
+          if (st === 'READY') {
+            html += '<button onclick="openPonekModal(null, \'' + b.ID_Bed + '\')" class="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg">+ Terima Pasien di ' + b.ID_Bed + '</button>';
+          } else if (st === 'CLEANING') {
+            html += '<button onclick="markBedReady(\'' + b.ID_Bed + '\')" class="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg">Tandai Bed READY</button>';
+          } else if (st === 'OCCUPIED' && p) {
+            html += '<div class="grid grid-cols-2 gap-2"><button onclick="openPonekModalById(\'' + p.ID_Ponek + '\')" class="py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-[11px] font-bold rounded-lg">Update / Pulang</button><button onclick="openTransferModal(\'' + p.ID_Ponek + '\')" class="py-2 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-lg">Transfer VK (1 Klik)</button></div>';
+          }
+        }
+        html += '</div>';
+        return html;
+      }).join('');
+
+      document.getElementById('ponekTodayTable').innerHTML = bp.logs.length ? bp.logs.map(function (p) {
+        return '<tr class="hover:bg-slate-50"><td class="px-3 py-2.5 tabular font-semibold">' + p.ID_Ponek + '<div class="text-[11px] text-slate-500">' + (p.Kode_Bed_Ponek || '-') + '</div></td>' +
+          '<td class="px-3 py-2.5"><div class="font-bold text-slate-900">' + p.Nama_Pasien + '</div><div class="text-[11px] text-slate-500 tabular">' + p.No_RM + ' · ' + (p.Status_GPA || '-') + ' · ' + p.Jenis_Jaminan + '</div></td>' +
+          '<td class="px-3 py-2.5"><div class="font-semibold">' + p.Triase_Ponek + '</div><div class="text-[11px] tabular">' + p.Response_Time_Menit + ' mnt (' + p.Status_Response_5Mnt + ')</div></td>' +
+          '<td class="px-3 py-2.5"><div>' + (p.Kode_ICD10 ? p.Kode_ICD10 + ' - ' : '') + p.Diagnosis_Ponek + '</div><div class="text-[11px] text-red-600 font-semibold">' + (p.Kasus_PEB_Eklamsia === 'Ya' ? 'PEB/Eklamsia ' : '') + (p.Indikasi_SC_Cito_Kat1 === 'Ya' ? 'SC Cito (' + (p.Durasi_Tanggap_SC_Menit || '-') + ' mnt)' : '') + '</div></td>' +
+          '<td class="px-3 py-2.5"><div class="font-semibold">' + p.Status_Kunjungan + '</div><div class="text-[11px] text-slate-500">' + p.Disposisi_Akhir + (p.ID_VK_Terkait ? ' (' + p.ID_VK_Terkait + ')' : '') + '</div></td>' +
+          '<td class="px-3 py-2.5 text-right whitespace-nowrap">' + (canEdit ? '<button onclick="openPonekModalById(\'' + p.ID_Ponek + '\')" class="text-blue-600 font-semibold mr-2">Edit</button>' + (p.Status_Kunjungan === 'OBSERVASI' ? '<button onclick="openTransferModal(\'' + p.ID_Ponek + '\')" class="text-emerald-700 font-bold">Transfer VK</button>' : '') : '-') + '</td></tr>';
+      }).join('') : '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Belum ada kunjungan IGD Kebidanan pada tanggal ini.</td></tr>';
+    }
+
+    function renderVKBoard(bv) {
+      var canEdit = STATE.user.permissions.canInputPonekVK;
+      var c = bv.counters;
+      document.getElementById('vkCounters').innerHTML = [
+        ['Total VK Hari Ini', c.total, 'text-slate-900'], ['Partus Normal', c.normal, 'text-emerald-700'],
+        ['SC / Tindakan', c.scTindakan, 'text-blue-700'], ['Kelahiran Hidup', c.lahirHidup, 'text-emerald-600'],
+        ['BBLR / Asfiksia', c.bblrAsfiksia, 'text-red-600']
+      ].map(function (x) {
+        return '<div class="bg-white border border-slate-200 rounded-xl p-3"><div class="text-[11px] text-slate-500">' + x[0] + '</div><div class="text-lg font-extrabold tabular ' + x[2] + '">' + x[1] + '</div></div>';
+      }).join('');
+
+      function cardHtml(b) {
+        var st = b.Status_Bed, v = b.activePatient;
+        var cls = st === 'READY' ? 'border-emerald-300 bg-emerald-50/40' : (st === 'CLEANING' ? 'border-amber-300 bg-amber-50/40' : 'border-blue-300 bg-blue-50/40');
+        var h = '<div class="border rounded-xl p-4 flex flex-col justify-between gap-3 ' + cls + '"><div>';
+        h += '<div class="flex items-center justify-between"><span class="text-sm font-extrabold tabular">' + b.ID_Bed + '</span><span class="text-[11px] font-bold">' + st + '</span></div>';
+        h += '<div class="text-[11px] text-slate-600">' + b.Label_Bed + '</div>';
+        if (st === 'OCCUPIED' && v) {
+          h += '<div class="mt-3 pt-3 border-t border-slate-200/80 space-y-1 text-xs">';
+          h += '<div class="font-bold text-slate-900">' + v.Nama_Ibu + '</div>';
+          h += '<div class="text-slate-600 tabular">' + v.No_RM_Ibu + ' · ' + (v.Status_GPA || '-') + (v.ID_Ponek_Asal ? ' · Asal ' + v.ID_Ponek_Asal : '') + '</div>';
+          h += '<div class="font-semibold text-blue-700">Fase: ' + v.Status_VK + ' · Partograf: ' + v.Pemantauan_Partograf + '</div>';
+          h += '</div>';
+        } else if (st === 'READY') {
+          h += '<div class="mt-4 text-xs text-emerald-700">Siap menerima pasien persalinan / Transfer VK.</div>';
+        } else {
+          h += '<div class="mt-4 text-xs text-amber-700">Proses sterilisasi kamar bersalin.</div>';
+        }
+        h += '</div>';
+        if (canEdit) {
+          if (st === 'READY') h += '<button onclick="openVKModal(null, \'' + b.ID_Bed + '\')" class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg">+ Registrasi VK di ' + b.ID_Bed + '</button>';
+          else if (st === 'CLEANING') h += '<button onclick="markBedReady(\'' + b.ID_Bed + '\')" class="w-full py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-lg">Tandai Bed READY</button>';
+          else if (v) h += '<button onclick="openVKModalById(\'' + v.ID_VK + '\')" class="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg">Update Persalinan &amp; Data Bayi</button>';
+        }
+        return h + '</div>';
+      }
+
+      document.getElementById('vkKomplikasiGrid').innerHTML = bv.beds.filter(function (b) { return b.ID_Bed.indexOf('VKP') === 0; }).map(cardHtml).join('');
+      document.getElementById('vkNormalGrid').innerHTML = bv.beds.filter(function (b) { return b.ID_Bed.indexOf('VKN') === 0; }).map(cardHtml).join('');
+
+      document.getElementById('vkTodayTable').innerHTML = bv.logs.length ? bv.logs.map(function (v) {
+        return '<tr class="hover:bg-slate-50"><td class="px-3 py-2.5 tabular font-semibold">' + v.ID_VK + '<div class="text-[11px] text-emerald-700">' + (v.ID_Ponek_Asal ? 'Transfer: ' + v.ID_Ponek_Asal : 'Registrasi Langsung') + '</div></td>' +
+          '<td class="px-3 py-2.5"><div class="font-bold text-slate-900">' + v.Nama_Ibu + '</div><div class="text-[11px] text-slate-500 tabular">' + v.No_RM_Ibu + ' · Bed ' + (v.Kode_Bed_VK || '-') + ' · ' + (v.Status_GPA || '-') + '</div></td>' +
+          '<td class="px-3 py-2.5"><div class="font-semibold">' + v.Status_VK + '</div><div class="text-[11px] text-slate-600">' + v.Jenis_Tindakan_Persalinan + '</div></td>' +
+          '<td class="px-3 py-2.5 text-[11px]">' + (Number(v.Jumlah_Bayi_Lahir) > 0 ? ('<b>' + v.Jenis_Kelamin_Bayi + '</b> · ' + v.Berat_Lahir_Gram + 'g (' + v.Kategori_BBL + ') · APGAR ' + v.APGAR_1_5 + ' · IMD: ' + v.Pelaksanaan_IMD_1Jam) : 'Belum lahir / Observasi') + '</td>' +
+          '<td class="px-3 py-2.5 text-right">' + (canEdit ? '<button onclick="openVKModalById(\'' + v.ID_VK + '\')" class="text-blue-600 font-bold">Update</button>' : '-') + '</td></tr>';
+      }).join('') : '<tr><td colspan="5" class="px-4 py-8 text-center text-slate-400">Belum ada pasien VK pada tanggal ini.</td></tr>';
+    }
+
+    function markBedReady(idBed) {
+      showLoading('Mengubah status bed...');
+      runGas('updateBedStatus', STATE.user.username, idBed, 'READY', 'Bed steril & siap pakai').then(function (r) {
+        hideLoading(); toast(r.message); loadDualBoards();
+      }).catch(function (e) { hideLoading(); toast(e.message, 'error'); });
+    }
+
+    // ==================== MODALS: PONEK, TRANSFER 1-KLIK & VK ====================
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+    function openPonekModal(rec, preselectBed) {
+      document.getElementById('formPonek').reset();
+      var bedSel = document.getElementById('p_Kode_Bed_Ponek');
+      var beds = STATE.boards ? STATE.boards.boardPonek.beds : STATE.initData.bedsPonek;
+      bedSel.innerHTML = '<option value="">-- Tanpa Bed / Observasi Singkat --</option>';
+      beds.forEach(function (b) {
+        if (b.Status_Bed === 'READY' || (rec && rec.Kode_Bed_Ponek === b.ID_Bed) || preselectBed === b.ID_Bed) {
+          var o = document.createElement('option'); o.value = b.ID_Bed; o.textContent = b.ID_Bed + ' - ' + b.Label_Bed + ' (' + b.Status_Bed + ')'; bedSel.appendChild(o);
+        }
+      });
+
+      document.getElementById('p_ID_Ponek').value = rec ? rec.ID_Ponek : '';
+      document.getElementById('p_ID_VK_Terkait').value = rec ? (rec.ID_VK_Terkait || '') : '';
+      document.getElementById('modalPonekTitle').textContent = rec ? ('Update Pasien IGD Kebidanan (' + rec.ID_Ponek + ')') : '+ Input Pasien Pintu Utama (IGD Kebidanan / PONEK Lt. 1)';
+      document.getElementById('p_Tgl_Datang').value = rec ? rec.Tgl_Datang : STATE.initData.todayWIB;
+      document.getElementById('p_SIF').value = rec ? rec.SIF : detectCurrentShift();
+      document.getElementById('p_Kode_Bed_Ponek').value = rec ? (rec.Kode_Bed_Ponek || '') : (preselectBed || '');
+      document.getElementById('p_Triase_Ponek').value = rec ? rec.Triase_Ponek : 'KUNING - Emergensi';
+      document.getElementById('p_Jam_Datang').value = rec ? rec.Jam_Datang : STATE.initData.nowWIB;
+      document.getElementById('p_Jam_Dilayani').value = rec ? rec.Jam_Dilayani : STATE.initData.nowWIB;
+      document.getElementById('p_No_RM').value = rec ? rec.No_RM : '';
+      document.getElementById('p_Nama_Pasien').value = rec ? rec.Nama_Pasien : '';
+      document.getElementById('p_NIK').value = rec ? (rec.NIK || '') : '';
+      document.getElementById('p_Tanggal_Lahir').value = rec ? (rec.Tanggal_Lahir || '') : '';
+      document.getElementById('p_Alamat_Kecamatan').value = rec ? (rec.Alamat_Kecamatan || 'Rengasdengklok') : 'Rengasdengklok';
+      document.getElementById('p_Jenis_Jaminan').value = rec ? rec.Jenis_Jaminan : 'BPJS Kesehatan';
+      document.getElementById('p_Asal_Rujukan').value = rec ? rec.Asal_Rujukan : 'Datang Sendiri';
+      document.getElementById('p_Nama_Faskes_Perujuk').value = rec ? rec.Nama_Faskes_Perujuk : 'Datang Sendiri (Non-Rujukan)';
+      document.getElementById('p_Kategori_Kasus').value = rec ? rec.Kategori_Kasus : 'Obstetri / Hamil-Bersalin';
+      document.getElementById('p_Status_GPA').value = rec ? (rec.Status_GPA || '') : '';
+      document.getElementById('p_Usia_Kehamilan_Mgg').value = rec ? (rec.Usia_Kehamilan_Mgg || '') : '';
+      document.getElementById('p_Kode_ICD10').value = rec ? (rec.Kode_ICD10 || '') : '';
+      document.getElementById('p_Diagnosis_Ponek').value = rec ? (rec.Diagnosis_Ponek || '') : '';
+      document.getElementById('p_Kasus_PEB_Eklamsia').value = rec ? (rec.Kasus_PEB_Eklamsia || 'Tidak') : 'Tidak';
+      document.getElementById('p_Penanganan_PEB_Sesuai_SPO').value = rec && rec.Penanganan_PEB_Sesuai_SPO !== 'N/A' ? rec.Penanganan_PEB_Sesuai_SPO : 'Ya - MgSO4 & Protokol Lengkap';
+      document.getElementById('p_Kasus_Perdarahan_Maternal').value = rec ? (rec.Kasus_Perdarahan_Maternal || 'Tidak') : 'Tidak';
+      document.getElementById('p_Kasus_Sepsis_Maternal').value = rec ? (rec.Kasus_Sepsis_Maternal || 'Tidak') : 'Tidak';
+      document.getElementById('p_Indikasi_SC_Cito_Kat1').checked = rec && rec.Indikasi_SC_Cito_Kat1 === 'Ya';
+      document.getElementById('p_Jam_Keputusan_SC_T1').value = rec ? (rec.Jam_Keputusan_SC_T1 || '') : '';
+      document.getElementById('p_Jam_Insisi_IBS_T2').value = rec ? (rec.Jam_Insisi_IBS_T2 || '') : '';
+      document.getElementById('p_Status_Kunjungan').value = rec ? rec.Status_Kunjungan : 'OBSERVASI';
+      document.getElementById('p_Disposisi_Akhir').value = rec ? (rec.Disposisi_Akhir || 'Observasi PONEK') : 'Observasi PONEK';
+      document.getElementById('p_Catatan_Stabilisasi').value = rec ? (rec.Catatan_Stabilisasi || '') : '';
+      togglePEBField(); toggleSCCitoFields(); updateLiveResponseTime(); updateLiveSC();
+      document.getElementById('modalPonek').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function openPonekModalById(idPonek) {
+      var list = STATE.boards ? STATE.boards.boardPonek.logs : [];
+      var found = list.find(function (x) { return x.ID_Ponek === idPonek; });
+      if (found) openPonekModal(found);
+    }
+
+    function togglePEBField() {
+      document.getElementById('p_pebSpoWrap').classList.toggle('hidden', document.getElementById('p_Kasus_PEB_Eklamsia').value !== 'Ya');
+    }
+    function toggleSCCitoFields() {
+      document.getElementById('p_scFieldsWrap').classList.toggle('hidden', !document.getElementById('p_Indikasi_SC_Cito_Kat1').checked);
+    }
+    function updateLiveResponseTime() {
+      var diff = calcMinsClient(document.getElementById('p_Jam_Datang').value, document.getElementById('p_Jam_Dilayani').value);
+      var el = document.getElementById('liveRespBadge');
+      if (diff === null) { el.className = 'px-3 py-2 rounded-lg bg-slate-100 text-slate-600 font-semibold text-center tabular'; el.textContent = 'Response Time: -'; return; }
+      if (diff <= 5) { el.className = 'px-3 py-2 rounded-lg bg-emerald-100 text-emerald-800 font-bold text-center tabular'; el.textContent = diff + ' Mnt (<= 5 Mnt TERCAPAI)'; }
+      else { el.className = 'px-3 py-2 rounded-lg bg-red-100 text-red-700 font-bold text-center tabular'; el.textContent = diff + ' Mnt (> 5 Mnt EVALUASI)'; }
+    }
+    function updateLiveSC() {
+      var diff = calcMinsClient(document.getElementById('p_Jam_Keputusan_SC_T1').value, document.getElementById('p_Jam_Insisi_IBS_T2').value);
+      var el = document.getElementById('liveSCBadge');
+      if (diff === null) { el.textContent = 'Durasi SC: -'; return; }
+      el.textContent = diff <= 30 ? (diff + ' Mnt (<= 30 Mnt TERCAPAI)') : (diff + ' Mnt (> 30 Mnt EVALUASI)');
+      el.className = diff <= 30 ? 'px-3 py-2 rounded-lg bg-emerald-100 text-emerald-800 font-bold text-center tabular' : 'px-3 py-2 rounded-lg bg-red-600 text-white font-bold text-center tabular';
+    }
+
+    function submitFormPonek(e) {
+      e.preventDefault();
+      var payload = {
+        username: STATE.user.username,
+        ID_Ponek: document.getElementById('p_ID_Ponek').value,
+        ID_VK_Terkait: document.getElementById('p_ID_VK_Terkait').value,
+        Tgl_Datang: document.getElementById('p_Tgl_Datang').value,
+        SIF: document.getElementById('p_SIF').value,
+        Kode_Bed_Ponek: document.getElementById('p_Kode_Bed_Ponek').value,
+        Triase_Ponek: document.getElementById('p_Triase_Ponek').value,
+        Jam_Datang: document.getElementById('p_Jam_Datang').value,
+        Jam_Dilayani: document.getElementById('p_Jam_Dilayani').value,
+        No_RM: document.getElementById('p_No_RM').value,
+        Nama_Pasien: document.getElementById('p_Nama_Pasien').value,
+        NIK: document.getElementById('p_NIK').value,
+        Tanggal_Lahir: document.getElementById('p_Tanggal_Lahir').value,
+        Alamat_Kecamatan: document.getElementById('p_Alamat_Kecamatan').value,
+        Jenis_Jaminan: document.getElementById('p_Jenis_Jaminan').value,
+        Asal_Rujukan: document.getElementById('p_Asal_Rujukan').value,
+        Nama_Faskes_Perujuk: document.getElementById('p_Nama_Faskes_Perujuk').value,
+        Kategori_Kasus: document.getElementById('p_Kategori_Kasus').value,
+        Status_GPA: document.getElementById('p_Status_GPA').value,
+        Usia_Kehamilan_Mgg: document.getElementById('p_Usia_Kehamilan_Mgg').value,
+        Dokter_Jaga_IGD: document.getElementById('p_Dokter_Jaga_IGD').value,
+        DPJP_Obgyn: document.getElementById('p_DPJP_Obgyn').value,
+        Kode_ICD10: document.getElementById('p_Kode_ICD10').value,
+        Diagnosis_Ponek: document.getElementById('p_Diagnosis_Ponek').value,
+        Kasus_PEB_Eklamsia: document.getElementById('p_Kasus_PEB_Eklamsia').value,
+        Penanganan_PEB_Sesuai_SPO: document.getElementById('p_Penanganan_PEB_Sesuai_SPO').value,
+        Kasus_Perdarahan_Maternal: document.getElementById('p_Kasus_Perdarahan_Maternal').value,
+        Kasus_Sepsis_Maternal: document.getElementById('p_Kasus_Sepsis_Maternal').value,
+        Indikasi_SC_Cito_Kat1: document.getElementById('p_Indikasi_SC_Cito_Kat1').checked ? 'Ya' : 'Tidak',
+        Jam_Keputusan_SC_T1: document.getElementById('p_Jam_Keputusan_SC_T1').value,
+        Jam_Insisi_IBS_T2: document.getElementById('p_Jam_Insisi_IBS_T2').value,
+        Status_Kunjungan: document.getElementById('p_Status_Kunjungan').value,
+        Disposisi_Akhir: document.getElementById('p_Disposisi_Akhir').value,
+        Catatan_Stabilisasi: document.getElementById('p_Catatan_Stabilisasi').value
+      };
+      showLoading('Menyimpan ke TRX_IGD_PONEK...');
+      runGas('simpanAtauUpdatePonek', payload).then(function (r) {
+        hideLoading(); closeModal('modalPonek'); toast(r.message); loadDualBoards();
+      }).catch(function (err) { hideLoading(); toast(err.message, 'error'); });
+    }
+
+    function openTransferModal(idPonek) {
+      var p = STATE.boards.boardPonek.logs.find(function (x) { return x.ID_Ponek === idPonek; });
+      if (!p) return;
+      document.getElementById('tr_idPonek').value = p.ID_Ponek;
+      document.getElementById('tr_patientSummary').innerHTML =
+        '<div class="font-bold text-slate-900">' + p.Nama_Pasien + ' (' + p.No_RM + ')</div>' +
+        '<div class="text-slate-600">' + (p.Status_GPA || '-') + ' · UK ' + (p.Usia_Kehamilan_Mgg || '-') + ' mgg · ' + p.Diagnosis_Ponek + '</div>' +
+        '<div class="text-[11px] text-emerald-700 font-semibold">Bed Asal: ' + (p.Kode_Bed_Ponek || '-') + (p.Kasus_PEB_Eklamsia === 'Ya' ? ' · PEB/EKLAMSIA (Disarankan Bed VKP)' : '') + '</div>';
+      var sel = document.getElementById('tr_targetBedVK');
+      sel.innerHTML = '';
+      var readyVK = STATE.boards.boardVK.beds.filter(function (b) { return b.Status_Bed === 'READY'; });
+      if (!readyVK.length) {
+        sel.innerHTML = '<option value="">Tidak ada bed VK READY</option>';
+      } else {
+        readyVK.forEach(function (b) {
+          var o = document.createElement('option'); o.value = b.ID_Bed; o.textContent = b.ID_Bed + ' — ' + b.Label_Bed; sel.appendChild(o);
+        });
+      }
+      document.getElementById('tr_catatan').value = '';
+      document.getElementById('modalTransferVK').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function confirmTransferToVK() {
+      var idPonek = document.getElementById('tr_idPonek').value;
+      var targetBed = document.getElementById('tr_targetBedVK').value;
+      var cat = document.getElementById('tr_catatan').value;
+      if (!targetBed) { toast('Pilih bed VK tujuan yang READY terlebih dahulu.', 'error'); return; }
+      showLoading('Mentransfer pasien 1-Klik ke VK...');
+      runGas('transferPonekToVK', STATE.user.username, idPonek, targetBed, cat).then(function (r) {
+        hideLoading(); closeModal('modalTransferVK'); toast(r.message); loadDualBoards();
+      }).catch(function (err) { hideLoading(); toast(err.message, 'error'); });
+    }
+
+    function openVKModal(rec, preselectBed) {
+      document.getElementById('formVK').reset();
+      var bedSel = document.getElementById('v_Kode_Bed_VK');
+      var beds = STATE.boards ? STATE.boards.boardVK.beds : STATE.initData.bedsVK;
+      bedSel.innerHTML = '';
+      beds.forEach(function (b) {
+        if (b.Status_Bed === 'READY' || (rec && rec.Kode_Bed_VK === b.ID_Bed) || preselectBed === b.ID_Bed) {
+          var o = document.createElement('option'); o.value = b.ID_Bed; o.textContent = b.ID_Bed + ' - ' + b.Label_Bed + ' (' + b.Status_Bed + ')'; bedSel.appendChild(o);
+        }
+      });
+      document.getElementById('v_ID_VK').value = rec ? rec.ID_VK : '';
+      document.getElementById('v_ID_Ponek_Asal').value = rec ? (rec.ID_Ponek_Asal || '') : '';
+      document.getElementById('modalVKTitle').textContent = rec ? ('Update Persalinan VK & Bayi (' + rec.ID_VK + ')') : '+ Registrasi Persalinan VK & Register Bayi';
+      document.getElementById('v_Kode_Bed_VK').value = rec ? (rec.Kode_Bed_VK || '') : (preselectBed || '');
+      document.getElementById('v_Tgl_Masuk_VK').value = rec ? rec.Tgl_Masuk_VK : STATE.initData.todayWIB;
+      document.getElementById('v_SIF_Persalinan').value = rec ? rec.SIF_Persalinan : detectCurrentShift();
+      document.getElementById('v_Status_VK').value = rec ? rec.Status_VK : 'KALA_I';
+      document.getElementById('v_No_RM_Ibu').value = rec ? rec.No_RM_Ibu : '';
+      document.getElementById('v_Nama_Ibu').value = rec ? rec.Nama_Ibu : '';
+      document.getElementById('v_Status_GPA').value = rec ? (rec.Status_GPA || '') : '';
+      document.getElementById('v_Usia_Kehamilan_Mgg').value = rec ? (rec.Usia_Kehamilan_Mgg || '') : '';
+      document.getElementById('v_Jenis_Jaminan').value = rec ? rec.Jenis_Jaminan : 'BPJS Kesehatan';
+      document.getElementById('v_DPJP_Obgyn').value = rec ? rec.DPJP_Obgyn : '';
+      document.getElementById('v_Bidan_Penolong_Utama').value = rec ? rec.Bidan_Penolong_Utama : '';
+      document.getElementById('v_Dokter_Anak_Standby').value = rec ? (rec.Dokter_Anak_Standby || '') : '';
+      document.getElementById('v_Jenis_Tindakan_Persalinan').value = rec ? rec.Jenis_Tindakan_Persalinan : 'Partus Spontan / Normal';
+      document.getElementById('v_Tgl_Jam_Lahir').value = rec && rec.Tgl_Jam_Lahir ? String(rec.Tgl_Jam_Lahir).replace(' ', 'T').slice(0, 16) : '';
+      document.getElementById('v_Diagnosis_Persalinan').value = rec ? (rec.Diagnosis_Persalinan || '') : '';
+      document.getElementById('v_Pemantauan_Partograf').value = rec ? rec.Pemantauan_Partograf : 'Lengkap';
+      document.getElementById('v_Manajemen_Aktif_Kala3').value = rec ? rec.Manajemen_Aktif_Kala3 : 'Ya';
+      document.getElementById('v_Pengawasan_Kala4_2Jam').value = rec ? rec.Pengawasan_Kala4_2Jam : 'Ya';
+      document.getElementById('v_Penanganan_PEB_Eklamsia_VK').value = rec ? rec.Penanganan_PEB_Eklamsia_VK : 'N/A';
+      document.getElementById('v_Kejadian_Perdarahan_HPP').value = rec ? rec.Kejadian_Perdarahan_HPP : 'Tidak';
+      document.getElementById('v_Kejadian_Sepsis_Ibu').value = rec ? rec.Kejadian_Sepsis_Ibu : 'Tidak';
+      document.getElementById('v_Kondisi_Akhir_Ibu').value = rec ? rec.Kondisi_Akhir_Ibu : 'Hidup - Stabil';
+      document.getElementById('v_Pelayanan_KB_PascaSalin').value = rec ? rec.Pelayanan_KB_PascaSalin : 'Konseling KB Mantap';
+      document.getElementById('v_Jumlah_Bayi_Lahir').value = rec ? String(rec.Jumlah_Bayi_Lahir) : '1';
+      document.getElementById('v_Jenis_Kelamin_Bayi').value = rec ? (rec.Jenis_Kelamin_Bayi || '') : 'Laki-laki';
+      document.getElementById('v_Berat_Lahir_Gram').value = rec ? (rec.Berat_Lahir_Gram || '') : '';
+      document.getElementById('v_Panjang_Badan_Cm').value = rec ? (rec.Panjang_Badan_Cm || '') : '';
+      document.getElementById('v_APGAR_1_5').value = rec ? (rec.APGAR_1_5 || '') : '';
+      document.getElementById('v_Kondisi_Lahir_Bayi').value = rec ? (rec.Kondisi_Lahir_Bayi || '') : 'Lahir Hidup - Bugar';
+      document.getElementById('v_Pelaksanaan_IMD_1Jam').value = rec ? rec.Pelaksanaan_IMD_1Jam : 'Ya';
+      document.getElementById('v_Tujuan_Rawat_Ibu').value = rec ? (rec.Tujuan_Rawat_Ibu || '') : 'Zona Fatmawati';
+      document.getElementById('v_Tujuan_Rawat_Bayi').value = rec ? (rec.Tujuan_Rawat_Bayi || '') : 'Rawat Gabung Fatmawati';
+      document.getElementById('v_Catatan_Persalinan').value = rec ? (rec.Catatan_Persalinan || '') : '';
+      updateLiveBBL();
+      document.getElementById('modalVK').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function openVKModalById(idVK) {
+      var found = STATE.boards.boardVK.logs.find(function (x) { return x.ID_VK === idVK; });
+      if (found) openVKModal(found);
+    }
+
+    function updateLiveBBL() {
+      var g = parseFloat(document.getElementById('v_Berat_Lahir_Gram').value);
+      var el = document.getElementById('liveBBLBadge');
+      if (isNaN(g) || g <= 0) { el.textContent = 'Kategori: -'; return; }
+      if (g < 1500) el.textContent = 'Kategori: BBLSR (<1500g)';
+      else if (g <= 2500) el.textContent = 'Kategori: BBLR (1500–2500g)';
+      else if (g <= 4000) el.textContent = 'Kategori: Normal (2501–4000g)';
+      else el.textContent = 'Kategori: Makrosomia (>4000g)';
+    }
+
+    function submitFormVK(e) {
+      e.preventDefault();
+      var payload = {
+        username: STATE.user.username,
+        ID_VK: document.getElementById('v_ID_VK').value,
+        ID_Ponek_Asal: document.getElementById('v_ID_Ponek_Asal').value,
+        Kode_Bed_VK: document.getElementById('v_Kode_Bed_VK').value,
+        Tgl_Masuk_VK: document.getElementById('v_Tgl_Masuk_VK').value,
+        SIF_Persalinan: document.getElementById('v_SIF_Persalinan').value,
+        Status_VK: document.getElementById('v_Status_VK').value,
+        No_RM_Ibu: document.getElementById('v_No_RM_Ibu').value,
+        Nama_Ibu: document.getElementById('v_Nama_Ibu').value,
+        Status_GPA: document.getElementById('v_Status_GPA').value,
+        Usia_Kehamilan_Mgg: document.getElementById('v_Usia_Kehamilan_Mgg').value,
+        Jenis_Jaminan: document.getElementById('v_Jenis_Jaminan').value,
+        DPJP_Obgyn: document.getElementById('v_DPJP_Obgyn').value,
+        Bidan_Penolong_Utama: document.getElementById('v_Bidan_Penolong_Utama').value,
+        Dokter_Anak_Standby: document.getElementById('v_Dokter_Anak_Standby').value,
+        Jenis_Tindakan_Persalinan: document.getElementById('v_Jenis_Tindakan_Persalinan').value,
+        Tgl_Jam_Lahir: document.getElementById('v_Tgl_Jam_Lahir').value.replace('T', ' '),
+        Diagnosis_Persalinan: document.getElementById('v_Diagnosis_Persalinan').value,
+        Pemantauan_Partograf: document.getElementById('v_Pemantauan_Partograf').value,
+        Manajemen_Aktif_Kala3: document.getElementById('v_Manajemen_Aktif_Kala3').value,
+        Pengawasan_Kala4_2Jam: document.getElementById('v_Pengawasan_Kala4_2Jam').value,
+        Penanganan_PEB_Eklamsia_VK: document.getElementById('v_Penanganan_PEB_Eklamsia_VK').value,
+        Kejadian_Perdarahan_HPP: document.getElementById('v_Kejadian_Perdarahan_HPP').value,
+        Kejadian_Sepsis_Ibu: document.getElementById('v_Kejadian_Sepsis_Ibu').value,
+        Kondisi_Akhir_Ibu: document.getElementById('v_Kondisi_Akhir_Ibu').value,
+        Pelayanan_KB_PascaSalin: document.getElementById('v_Pelayanan_KB_PascaSalin').value,
+        Jumlah_Bayi_Lahir: document.getElementById('v_Jumlah_Bayi_Lahir').value,
+        Jenis_Kelamin_Bayi: document.getElementById('v_Jenis_Kelamin_Bayi').value,
+        Berat_Lahir_Gram: document.getElementById('v_Berat_Lahir_Gram').value,
+        Panjang_Badan_Cm: document.getElementById('v_Panjang_Badan_Cm').value,
+        APGAR_1_5: document.getElementById('v_APGAR_1_5').value,
+        Kondisi_Lahir_Bayi: document.getElementById('v_Kondisi_Lahir_Bayi').value,
+        Pelaksanaan_IMD_1Jam: document.getElementById('v_Pelaksanaan_IMD_1Jam').value,
+        Tujuan_Rawat_Ibu: document.getElementById('v_Tujuan_Rawat_Ibu').value,
+        Tujuan_Rawat_Bayi: document.getElementById('v_Tujuan_Rawat_Bayi').value,
+        Catatan_Persalinan: document.getElementById('v_Catatan_Persalinan').value
+      };
+      showLoading('Menyimpan ke TRX_VK_PERSALINAN...');
+      runGas('simpanAtauUpdateVK', payload).then(function (r) {
+        hideLoading(); closeModal('modalVK'); toast(r.message); loadDualBoards();
+      }).catch(function (err) { hideLoading(); toast(err.message, 'error'); });
+    }
+
+    // ==================== HISTORY & 6 MULTI-REKAP ====================
+    function setHistQuickRange(mode) {
+      var now = new Date();
+      var y = now.getFullYear(), m = now.getMonth();
+      var start, end;
+      if (mode === 'month') { start = new Date(y, m, 1); end = new Date(y, m + 1, 0); }
+      else if (mode === 'quarter') { var qStart = Math.floor(m / 3) * 3; start = new Date(y, qStart, 1); end = new Date(y, qStart + 3, 0); }
+      else { start = new Date(y, 0, 1); end = new Date(y, 11, 31); }
+      function fmt(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+      document.getElementById('histStart').value = fmt(start);
+      document.getElementById('histEnd').value = fmt(end);
+    }
+
+    function loadHistory() {
+      var filters = {
+        keyword: document.getElementById('histKeyword').value,
+        tglMulai: document.getElementById('histStart').value,
+        tglAkhir: document.getElementById('histEnd').value,
+        subUnit: document.getElementById('histSubUnit').value,
+        triase: document.getElementById('histTriase').value,
+        kasusEmergensi: document.getElementById('histEmerg').value
+      };
+      showLoading('Menarik data history & 6 rekap...');
+      runGas('searchPonekVKHistory', filters).then(function (res) {
+        hideLoading(); STATE.historyData = res; renderHistTab();
+      }).catch(function (e) { hideLoading(); toast(e.message, 'error'); });
+    }
+
+    function switchHistTab(tab) {
+      STATE.activeHistTab = tab;
+      ['ponek', 'vk', 'emerg', 'rujukan', 'tim', 'inm'].forEach(function (t) {
+        var el = document.getElementById('htab-' + t);
+        el.className = t === tab ? 'px-3 py-2 rounded-lg tab-active' : 'px-3 py-2 rounded-lg text-slate-600';
+      });
+      renderHistTab();
+    }
+
+    function getActiveHistoryTableData() {
+      var d = STATE.historyData;
+      if (!d) return { headers: [], rows: [], title: '' };
+      if (STATE.activeHistTab === 'ponek') {
+        return {
+          title: 'History Pintu Utama (IGD Kebidanan / PONEK)',
+          headers: ['ID PONEK', 'Tanggal', 'No RM', 'Nama Pasien', 'Triase', 'RT (Mnt)', 'Diagnosis', 'Disposisi / Link VK'],
+          rows: d.historyPonek.map(function (p) { return [p.ID_Ponek, p.Tgl_Datang, p.No_RM, p.Nama_Pasien, p.Triase_Ponek, p.Response_Time_Menit, p.Diagnosis_Ponek, p.Disposisi_Akhir + (p.ID_VK_Terkait ? ' (' + p.ID_VK_Terkait + ')' : '')]; })
+        };
+      }
+      if (STATE.activeHistTab === 'vk') {
+        return {
+          title: 'History Persalinan VK & Register Kelahiran Bayi',
+          headers: ['ID VK', 'Tgl Masuk', 'No RM', 'Nama Ibu', 'Tindakan', 'JK Bayi', 'BBL (g)', 'APGAR', 'Kondisi Bayi', 'IMD 1 Jam'],
+          rows: d.historyVKDanBayi.map(function (v) { return [v.ID_VK, v.Tgl_Masuk_VK, v.No_RM_Ibu, v.Nama_Ibu, v.Jenis_Tindakan_Persalinan, v.Jenis_Kelamin_Bayi || '-', v.Berat_Lahir_Gram || '-', v.APGAR_1_5 || '-', v.Kondisi_Lahir_Bayi || '-', v.Pelaksanaan_IMD_1Jam]; })
+        };
+      }
+      if (STATE.activeHistTab === 'emerg') {
+        var em = d.rekapKegawatdaruratan;
+        return {
+          title: 'Rekap Kasus Kegawatdaruratan Maternal-Neonatal',
+          headers: ['Kategori Kegawatdaruratan', 'Jumlah Kasus'],
+          rows: [
+            ['Pre-Eklamsia Berat (PEB) / Eklamsia', em.pebEklamsia], ['Perdarahan Maternal / HPP', em.perdarahan],
+            ['Sepsis Maternal', em.sepsis], ['Abortus', em.abortus], ['Kehamilan Ektopik Terganggu (KET)', em.ket],
+            ['Partus Macet / CPD', em.partusMacet], ['SC Emergensi Kat I (Code Green)', em.scCito],
+            ['Bayi Berat Lahir Rendah (BBLR/BBLSR)', em.bblr], ['Asfiksia Neonatorum', em.asfiksia]
+          ]
+        };
+      }
+      if (STATE.activeHistTab === 'rujukan') {
+        return {
+          title: 'Rekap Jejaring Rujukan (Puskesmas & BPM)',
+          headers: ['Faskes Perujuk', 'Kategori', 'Total Masuk PONEK', 'Transfer ke VK', 'Rujukan Keluar'],
+          rows: d.rekapJejaringRujukan.map(function (r) { return [r.faskes, r.kategori, r.jumlahPonek, r.transferVK, r.rujukKeluar]; })
+        };
+      }
+      if (STATE.activeHistTab === 'tim') {
+        return {
+          title: 'Rekap Kinerja Tim PONEK & VK',
+          headers: ['Nama Tenaga Kesehatan', 'Peran', 'Kasus PONEK', 'Tindakan VK', 'SC Cito'],
+          rows: d.rekapKinerjaTim.map(function (t) { return [t.nama, t.peran, t.ponek, t.vk, t.scCito]; })
+        };
+      }
+      return {
+        title: 'Log Harian Validasi INM Waktu Tanggap SC Emergensi (<= 30 Menit)',
+        headers: ['Tanggal', 'No RM', 'Nama Pasien', 'Diagnosis', 'T1 (Keputusan)', 'T2 (Insisi)', 'Durasi (Mnt)', 'Status'],
+        rows: d.logHarianINM_SC.map(function (r) { return [r.tanggal, r.noRM, r.namaPasien, r.diagnosis, r.jamT1, r.jamT2, r.durasiMenit !== null ? r.durasiMenit : '-', r.status]; })
+      };
+    }
+
+    function renderHistTab() {
+      var tbl = getActiveHistoryTableData();
+      var html = '<div class="px-4 py-3 border-b border-slate-200 font-bold text-xs text-slate-800">' + tbl.title + ' (' + tbl.rows.length + ' baris)</div><div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-slate-50 border-b border-slate-200"><tr>' +
+        tbl.headers.map(function (h) { return '<th class="px-3 py-2.5">' + h + '</th>'; }).join('') +
+        '</tr></thead><tbody class="divide-y divide-slate-100">' +
+        (tbl.rows.length ? tbl.rows.map(function (r) {
+          return '<tr class="hover:bg-slate-50">' + r.map(function (c) { return '<td class="px-3 py-2">' + (c === null || typeof c === 'undefined' ? '-' : c) + '</td>'; }).join('') + '</tr>';
+        }).join('') : '<tr><td colspan="' + tbl.headers.length + '" class="px-4 py-8 text-center text-slate-400">Tidak ada data sesuai filter.</td></tr>') +
+        '</tbody></table></div>';
+      document.getElementById('histTabContent').innerHTML = html;
+    }
+
+    function exportActiveHistoryCSV() {
+      var tbl = getActiveHistoryTableData();
+      var csv = '\uFEFF' + tbl.headers.join(',') + '\n' + tbl.rows.map(function (r) {
+        return r.map(function (c) { return '"' + String(c || '').replace(/"/g, '""') + '"'; }).join(',');
+      }).join('\n');
+      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'SIM_PONEK_VK_' + STATE.activeHistTab + '.csv';
+      a.click();
+    }
+
+    function printActiveHistoryPDF() {
+      var tbl = getActiveHistoryTableData();
+      var doc = new window.jspdf.jsPDF({ orientation: 'landscape' });
+      doc.setFontSize(12); doc.text('RSUD RENGASDENGKLOK — ' + tbl.title, 14, 15);
+      doc.autoTable({ startY: 22, head: [tbl.headers], body: tbl.rows, styles: { fontSize: 8 } });
+      doc.save('SIM_PONEK_VK_' + STATE.activeHistTab + '.pdf');
+    }
+
+    // ==================== KEPATUHAN 3 SHIFT, KIT & SDM ====================
+    function switchCompTab(tab) {
+      ['shift', 'skp', 'sdm'].forEach(function (t) {
+        document.getElementById('comp-' + t).classList.toggle('hidden', t !== tab);
+        document.getElementById('ctab-' + t).className = t === tab ? 'px-4 py-2 rounded-lg tab-active' : 'px-4 py-2 rounded-lg text-slate-600';
+      });
+    }
+
+    function loadComplianceData() {
+      var yr = Number(document.getElementById('dashTahun').value);
+      var mo = Number(document.getElementById('dashBulan').value);
+      var pb = yr + '-' + (mo < 10 ? '0' + mo : mo);
+      Promise.all([
+        runGas('getMatriksKepatuhanShift', yr, mo, 'ALL'),
+        runGas('getAlatDanSKP', pb, yr),
+        runGas('getSDMDanKendala', pb, yr)
+      ]).then(function (arr) {
+        renderShiftMatrices(arr[0]);
+        renderAlatSKPTable(arr[1].logs);
+        renderSDMList(arr[2].records);
+      }).catch(function (e) { toast(e.message, 'error'); });
+    }
+
+    function pullAutoSensus() {
+      var tgl = document.getElementById('sfTanggal').value;
+      var u = document.getElementById('sfSubUnit').value;
+      var sf = document.getElementById('sfSif').value;
+      showLoading('Menghitung angka sensus shift...');
+      runGas('getAutoSensusPonekVKPreview', tgl, u, sf).then(function (r) {
+        hideLoading();
+        document.getElementById('sfTotalPasien').value = r.Total_Pasien_Shift;
+        document.getElementById('sfPersalinan').value = r.Total_Persalinan_VK;
+        document.getElementById('sfSC').value = r.Total_SC_Cito;
+        document.getElementById('sfPEB').value = r.Total_PEB_Eklamsia;
+        document.getElementById('sfRujIn').value = r.Total_Rujukan_Masuk;
+        document.getElementById('sfRujOut').value = r.Total_Rujukan_Keluar;
+        document.getElementById('sfLahir').value = r.Total_Kelahiran_Hidup;
+        document.getElementById('sfStatus').value = r.Total_Pasien_Shift > 0 ? 'Ada Pasien' : 'Nihil Pasien';
+        toast('Angka sensus ditarik otomatis.');
+      }).catch(function (e) { hideLoading(); toast(e.message, 'error'); });
+    }
+
+    function submitSensusShift() {
+      var payload = {
+        username: STATE.user.username,
+        Tanggal: document.getElementById('sfTanggal').value,
+        Sub_Unit: document.getElementById('sfSubUnit').value,
+        SIF: document.getElementById('sfSif').value,
+        Total_Pasien_Shift: document.getElementById('sfTotalPasien').value,
+        Total_Persalinan_VK: document.getElementById('sfPersalinan').value,
+        Total_SC_Cito: document.getElementById('sfSC').value,
+        Total_PEB_Eklamsia: document.getElementById('sfPEB').value,
+        Total_Rujukan_Masuk: document.getElementById('sfRujIn').value,
+        Total_Rujukan_Keluar: document.getElementById('sfRujOut').value,
+        Total_Kelahiran_Hidup: document.getElementById('sfLahir').value,
+        Status_Konfirmasi: document.getElementById('sfStatus').value,
+        Catatan_Operan_Shift: document.getElementById('sfCatatan').value
+      };
+      showLoading('Menyimpan tutup shift...');
+      runGas('simpanSensusShiftPonekVK', payload).then(function (r) {
+        hideLoading(); toast(r.message); loadComplianceData();
+      }).catch(function (e) { hideLoading(); toast(e.message, 'error'); });
+    }
+
+    function renderShiftMatrices(data) {
+      function cell(v) {
+        if (v === 'Ada Pasien') return '<td class="px-1.5 py-1 text-center"><span class="inline-block w-5 h-5 leading-5 rounded bg-emerald-500 text-white font-bold text-[10px]">✓</span></td>';
+        if (v === 'Nihil Pasien') return '<td class="px-1.5 py-1 text-center"><span class="inline-block w-5 h-5 leading-5 rounded bg-blue-500 text-white font-bold text-[10px]">N</span></td>';
+        return '<td class="px-1.5 py-1 text-center"><span class="inline-block w-5 h-5 leading-5 rounded bg-red-100 text-red-600 font-bold text-[10px]">-</span></td>';
+      }
+      function box(title, m) {
+        return '<div class="bg-white border border-slate-200 rounded-xl overflow-hidden"><div class="px-4 py-3 border-b border-slate-200 flex justify-between items-center"><span class="text-xs font-bold">' + title + '</span><span class="text-xs font-bold text-emerald-700 tabular">' + m.persen + '%</span></div><div class="max-h-72 overflow-y-auto"><table class="w-full text-xs"><thead class="bg-slate-50 border-b"><tr><th class="px-3 py-1.5 text-left">Tgl</th><th class="px-1.5 py-1.5">SIF 1</th><th class="px-1.5 py-1.5">SIF 2</th><th class="px-1.5 py-1.5">SIF 3</th></tr></thead><tbody class="divide-y divide-slate-100">' +
+          m.matrix.map(function (r) { return '<tr><td class="px-3 py-1 tabular">' + r.tanggal + '</td>' + cell(r.sif1) + cell(r.sif2) + cell(r.sif3) + '</tr>'; }).join('') +
+          '</tbody></table></div></div>';
+      }
+      document.getElementById('shiftMatrixContainer').innerHTML = box('Matriks IGD Kebidanan / PONEK', data.ponek) + box('Matriks Kamar Bersalin (VK)', data.vk);
+    }
+
+    function submitAlatSKP() {
+      var payload = {
+        username: STATE.user.username,
+        Tanggal: document.getElementById('skpTanggal').value,
+        Sub_Unit: document.getElementById('skpSubUnit').value,
+        SIF: document.getElementById('skpSif').value,
+        Cek_Kit_MgSO4_PEB: document.getElementById('kitMgSO4').value,
+        Cek_Kit_HPP_Perdarahan: document.getElementById('kitHPP').value,
+        Cek_Infant_Warmer_Resus: document.getElementById('kitWarmer').value,
+        Cek_CTG_Doppler: document.getElementById('kitCTG').value,
+        Cek_Partus_Set_Steril: document.getElementById('kitPartus').value,
+        Cek_Crash_Cart_Oksigen: document.getElementById('kitCrash').value,
+        SKP1_Identifikasi_IbuBayi_Num: document.getElementById('skp1n').value, SKP1_Identifikasi_IbuBayi_Denum: document.getElementById('skp1d').value,
+        SKP2_Komunikasi_Num: document.getElementById('skp2n').value, SKP2_Komunikasi_Denum: document.getElementById('skp2d').value,
+        SKP3_HighAlert_MgSO4_Oksitosin_Num: document.getElementById('skp3n').value, SKP3_HighAlert_MgSO4_Oksitosin_Denum: document.getElementById('skp3d').value,
+        SKP4_TepatProsedur_Num: document.getElementById('skp4n').value, SKP4_TepatProsedur_Denum: document.getElementById('skp4d').value,
+        SKP5_HandHygiene_Num: document.getElementById('skp5n').value, SKP5_HandHygiene_Denum: document.getElementById('skp5d').value,
+        SKP6_CegahJatuh_Num: document.getElementById('skp6n').value, SKP6_CegahJatuh_Denum: document.getElementById('skp6d').value
+      };
+      showLoading('Menyimpan checklist Kit & 6 SKP...');
+      runGas('simpanAlatDanSKP', payload).then(function (r) { hideLoading(); toast(r.message); loadComplianceData(); }).catch(function (e) { hideLoading(); toast(e.message, 'error'); });
+    }
+
+    function renderAlatSKPTable(logs) {
+      document.getElementById('alatSkpTableWrap').innerHTML = '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-slate-50 border-b"><tr><th class="px-3 py-2">Tanggal / Shift</th><th class="px-3 py-2">Sub-Unit</th><th class="px-3 py-2">MgSO4</th><th class="px-3 py-2">HPP</th><th class="px-3 py-2">Warmer</th><th class="px-3 py-2">SKP 1 (Ibu-Bayi)</th><th class="px-3 py-2">SKP 5 (HH)</th></tr></thead><tbody class="divide-y divide-slate-100">' +
+        (logs.length ? logs.map(function (l) {
+          return '<tr><td class="px-3 py-2 tabular">' + l.Tanggal + ' · ' + l.SIF + '</td><td class="px-3 py-2">' + l.Sub_Unit + '</td><td class="px-3 py-2">' + l.Cek_Kit_MgSO4_PEB + '</td><td class="px-3 py-2">' + l.Cek_Kit_HPP_Perdarahan + '</td><td class="px-3 py-2">' + l.Cek_Infant_Warmer_Resus + '</td><td class="px-3 py-2 tabular">' + l.SKP1_Identifikasi_IbuBayi_Num + '/' + l.SKP1_Identifikasi_IbuBayi_Denum + '</td><td class="px-3 py-2 tabular">' + l.SKP5_HandHygiene_Num + '/' + l.SKP5_HandHygiene_Denum + '</td></tr>';
+        }).join('') : '<tr><td colspan="7" class="px-4 py-6 text-center text-slate-400">Belum ada log checklist bulan ini.</td></tr>') + '</tbody></table></div>';
+    }
+
+    function submitSDMKendala() {
+      var yr = Number(document.getElementById('dashTahun').value);
+      var mo = Number(document.getElementById('dashBulan').value);
+      var payload = {
+        username: STATE.user.username,
+        Tipe_Record: document.getElementById('sdmTipe').value,
+        Periode_Bulan: yr + '-' + (mo < 10 ? '0' + mo : mo),
+        Tahun: yr,
+        Judul_Atau_Nama: document.getElementById('sdmJudul').value,
+        Nilai_Angka_1: document.getElementById('sdmVal1').value,
+        Nilai_Angka_2: document.getElementById('sdmVal2').value,
+        Detail_Deskripsi: document.getElementById('sdmDetail').value,
+        Rencana_Tindak_Lanjut: document.getElementById('sdmRTL').value
+      };
+      showLoading('Menyimpan catatan SDM / RTL...');
+      runGas('simpanSDMAtauKendala', payload).then(function (r) { hideLoading(); toast(r.message); loadComplianceData(); }).catch(function (e) { hideLoading(); toast(e.message, 'error'); });
+    }
+
+    function renderSDMList(recs) {
+      document.getElementById('sdmListWrap').innerHTML = '<div class="overflow-x-auto"><table class="w-full text-xs text-left"><thead class="bg-slate-50 border-b"><tr><th class="px-3 py-2">Tipe</th><th class="px-3 py-2">Judul / Nama</th><th class="px-3 py-2">Nilai</th><th class="px-3 py-2">Detail &amp; RTL PDSA</th></tr></thead><tbody class="divide-y divide-slate-100">' +
+        recs.map(function (r) { return '<tr><td class="px-3 py-2 font-semibold">' + r.Tipe_Record + '</td><td class="px-3 py-2 font-medium">' + r.Judul_Atau_Nama + '</td><td class="px-3 py-2 tabular">' + (r.Nilai_Angka_1 !== '' ? r.Nilai_Angka_1 + '/' + r.Nilai_Angka_2 : '-') + '</td><td class="px-3 py-2">' + r.Detail_Deskripsi + (r.Rencana_Tindak_Lanjut ? '<div class="text-emerald-700">RTL: ' + r.Rencana_Tindak_Lanjut + '</div>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    }
+
+    // ==================== GENERATOR PDF BERKOP RSUD & PPT 12 SLIDE ====================
+    function getReportParams() {
+      var cakupan = document.querySelector('input[name="repCakupan"]:checked').value;
+      return {
+        cakupan: cakupan,
+        tipePeriode: document.getElementById('repTipe').value,
+        tahun: Number(document.getElementById('repTahun').value),
+        bulan: Number(document.getElementById('repBulan').value),
+        triwulan: document.getElementById('repTriwulan').value
+      };
+    }
+
+    function getCakupanTitle(c) {
+      if (c === 'IGD_PONEK') return 'LAPORAN LAYANAN IGD KEBIDANAN / PONEK (PINTU UTAMA LT. 1)';
+      if (c === 'VK_BERSALIN') return 'LAPORAN LAYANAN KAMAR BERSALIN (VK) & REGISTER KELAHIRAN';
+      return 'LAPORAN TERPADU PROGNAS PONEK & KAMAR BERSALIN (VK)';
+    }
+
+    function logReportExport(format, p) {
+      runGas('simpanSDMAtauKendala', {
+        username: STATE.user.username, Tipe_Record: 'LOG_LAPORAN',
+        Periode_Bulan: p.tahun + '-' + (p.bulan < 10 ? '0' + p.bulan : p.bulan), Tahun: p.tahun, Sub_Unit: p.cakupan,
+        Judul_Atau_Nama: getCakupanTitle(p.cakupan), Detail_Deskripsi: 'Ekspor ' + format + ' (' + p.tipePeriode + ')', Format_File: format
+      }).catch(function () {});
+    }
+
+    function generateOfficialPDF() {
+      var params = getReportParams();
+      showLoading('Menyusun Laporan PDF Berkop RSUD Rengasdengklok...');
+      runGas('getAnalyticsAndReportDataPonekVK', params).then(function (d) {
+        hideLoading();
+        var doc = new window.jspdf.jsPDF('p', 'mm', 'a4');
+        var title = getCakupanTitle(params.cakupan);
+        var periodeLbl = params.tipePeriode === 'BULANAN' ? d.meta.periodeBulan : (params.tipePeriode === 'TRIWULAN' ? (d.meta.triwulan + ' ' + d.meta.tahun) : ('Tahun ' + d.meta.tahun));
+
+        // Kop Surat Resmi RSUD Rengasdengklok
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
+        doc.text('PEMERINTAH KABUPATEN KARAWANG', 105, 14, { align: 'center' });
+        doc.setFontSize(14);
+        doc.text('RSUD RENGASDENGKLOK', 105, 20, { align: 'center' });
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+        doc.text('Jl. Raya Rengasdengklok, Kabupaten Karawang, Jawa Barat | Instalasi PONEK & Kamar Bersalin (VK)', 105, 25, { align: 'center' });
+        doc.setLineWidth(0.7); doc.line(14, 28, 196, 28);
+
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(11);
+        doc.text(title, 105, 35, { align: 'center' });
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+        doc.text('Periode: ' + periodeLbl, 105, 40, { align: 'center' });
+
+        // Tabel Ringkasan Eksekutif & 8 Indikator Mutu
+        var ind = d.indikator8;
+        doc.autoTable({
+          startY: 46,
+          head: [['No', 'Indikator Mutu Resmi PONEK & VK', 'Num/Denum', 'Capaian', 'Target', 'Status']],
+          body: [
+            ['1', 'INM Waktu Tanggap SC Emergensi Kat I <= 30 Mnt', ind.m1_scCito.num + '/' + ind.m1_scCito.denum, fmtPct(ind.m1_scCito), '>= 80%', ind.m1_scCito.status],
+            ['2', 'IMU Penanganan PEB / Eklamsia Sesuai SPO PONEK', ind.m2_pebSPO.num + '/' + ind.m2_pebSPO.denum, fmtPct(ind.m2_pebSPO), '100%', ind.m2_pebSPO.status],
+            ['3', 'SPM Response Time IGD Kebidanan/PONEK <= 5 Mnt', ind.m3_respTime.num + '/' + ind.m3_respTime.denum, fmtPct(ind.m3_respTime), '100%', ind.m3_respTime.status],
+            ['4', 'SPM Kematian Ibu (Total Meninggal)', String(ind.m4_kematianIbu.totalMeninggal), ind.m4_kematianIbu.totalMeninggal + ' kasus', '0 kasus', ind.m4_kematianIbu.totalMeninggal === 0 ? 'TERCAPAI' : 'EVALUASI'],
+            ['5', 'SPM Angka Persalinan Seksio Sesarea (SC Rate)', ind.m5_scRate.num + '/' + ind.m5_scRate.denum, fmtPct(ind.m5_scRate), '<= 20%', ind.m5_scRate.status],
+            ['6', 'IMU Asuhan VK (Partograf/MAK III/Kala IV) & IMD', ind.m6_asuhanVK.num + '/' + ind.m6_asuhanVK.denum, fmtPct(ind.m6_asuhanVK) + ' / IMD ' + fmtPct(ind.m6_imd), '100% / >=80%', ind.m6_asuhanVK.status],
+            ['7', 'SPM Kompetensi Tim PONEK Terlatih', ind.m7_timTerlatih.num + '/' + ind.m7_timTerlatih.denum, fmtPct(ind.m7_timTerlatih), '100%', ind.m7_timTerlatih.status],
+            ['8', 'SPM KB Pasca Salin & Kepuasan Pasien', ind.m8_kb.num + '/' + ind.m8_kb.denum, fmtPct(ind.m8_kb) + ' / ' + fmtPct(ind.m8_kepuasan), '100% / >=80%', ind.m8_kepuasan.status]
+          ],
+          styles: { fontSize: 8 },
+          headStyles: { fillColor: [5, 150, 105] }
+        });
+
+        // Ringkasan Utilitas & Top ICD-10
+        var y2 = doc.lastAutoTable.finalY + 8;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+        doc.text('Ringkasan Utilitas Layanan, Luaran Bayi & Kepatuhan 3 Shift', 14, y2);
+        doc.autoTable({
+          startY: y2 + 3,
+          head: [['Parameter Layanan', 'Nilai']],
+          body: [
+            ['Total Kunjungan Pintu Utama IGD Kebidanan (PONEK)', String(d.summary.totalPonek) + ' pasien (Transfer 1-Klik ke VK: ' + d.summary.totalTransferVK + ')'],
+            ['Total Persalinan Kamar Bersalin (VK)', String(d.summary.totalPersalinan) + ' persalinan'],
+            ['Luaran Bayi Baru Lahir', 'Total ' + d.summary.luaranBayi.totalBayi + ' bayi (Bugar: ' + d.summary.luaranBayi.hidupBugar + ', Asfiksia: ' + d.summary.luaranBayi.asfiksia + ', BBLR/BBLSR: ' + (d.summary.luaranBayi.bblr + d.summary.luaranBayi.bblsr) + ')'],
+            ['Kepatuhan Input 3 Shift (IGD PONEK / VK)', d.summary.kepatuhanShiftPonek + '% / ' + d.summary.kepatuhanShiftVK + '%']
+          ],
+          styles: { fontSize: 8 },
+          headStyles: { fillColor: [29, 78, 216] }
+        });
+
+        // Catatan Evaluasi & Blok Tanda Tangan
+        var y3 = doc.lastAutoTable.finalY + 8;
+        if (y3 > 225) { doc.addPage(); y3 = 20; }
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.text('Catatan Evaluasi & Rencana Tindak Lanjut (RTL PDSA):', 14, y3);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+        var rtlLines = doc.splitTextToSize(document.getElementById('repCatatanRTL').value, 180);
+        doc.text(rtlLines, 14, y3 + 5);
+
+        var ySign = y3 + 12 + rtlLines.length * 4;
+        if (ySign > 250) { doc.addPage(); ySign = 30; }
+        doc.text('Ketua Tim PONEK / Ka. Instalasi', 45, ySign, { align: 'center' });
+        doc.text('Koordinator VK & PONEK', 155, ySign, { align: 'center' });
+        doc.setFont('helvetica', 'bold');
+        doc.text(document.getElementById('repSignKetua').value, 45, ySign + 20, { align: 'center' });
+        doc.text(document.getElementById('repSignKoord').value, 155, ySign + 20, { align: 'center' });
+        doc.setFont('helvetica', 'normal');
+        doc.text('Mengetahui, ' + document.getElementById('repSignKabid').value, 105, ySign + 30, { align: 'center' });
+
+        var pageCount = doc.internal.getNumberOfPages();
+        for (var i = 1; i <= pageCount; i++) {
+          doc.setPage(i); doc.setFontSize(7.5);
+          doc.text('SIM-PONEK & VK RSUD Rengasdengklok — Halaman ' + i + ' dari ' + pageCount, 105, 290, { align: 'center' });
+        }
+        doc.save('Laporan_SIM_PONEK_VK_' + params.cakupan + '_' + periodeLbl.replace(/\s+/g, '_') + '.pdf');
+        logReportExport('PDF', params);
+        toast('Laporan PDF Berkop RSUD berhasil diunduh.');
+      }).catch(function (e) { hideLoading(); toast(e.message, 'error'); });
+    }
+
+    function generateOfficialPPT12() {
+      var params = getReportParams();
+      showLoading('Menyusun Presentasi PPT 12 Slide...');
+      runGas('getAnalyticsAndReportDataPonekVK', params).then(function (d) {
+        hideLoading();
+        var pptx = new PptxGenJS();
+        pptx.layout = 'LAYOUT_16x9';
+        var title = getCakupanTitle(params.cakupan);
+        var periodeLbl = params.tipePeriode === 'BULANAN' ? d.meta.periodeBulan : (params.tipePeriode === 'TRIWULAN' ? (d.meta.triwulan + ' ' + d.meta.tahun) : ('Tahun ' + d.meta.tahun));
+        var ind = d.indikator8;
+
+        function addHeaderSlide(noTitle, subtitle) {
+          var s = pptx.addSlide();
+          s.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 10, h: 0.9, fill: { color: '059669' } });
+          s.addText(noTitle, { x: 0.4, y: 0.15, w: 9.2, h: 0.4, fontSize: 18, bold: true, color: 'FFFFFF' });
+          s.addText(subtitle + ' | RSUD Rengasdengklok (' + periodeLbl + ')', { x: 0.4, y: 0.52, w: 9.2, h: 0.3, fontSize: 10, color: 'D1FAE5' });
+          return s;
+        }
+
+        // Slide 1: Cover
+        var s1 = pptx.addSlide();
+        s1.background = { color: '0F172A' };
+        s1.addText('RSUD RENGASDENGKLOK — KABUPATEN KARAWANG', { x: 0.7, y: 1.1, w: 8.6, fontSize: 13, bold: true, color: '34D399' });
+        s1.addText(title, { x: 0.7, y: 1.7, w: 8.6, fontSize: 28, bold: true, color: 'FFFFFF' });
+        s1.addText('Periode: ' + periodeLbl + ' | Disusun oleh Tim PROGNAS PONEK & Kamar Bersalin (VK)', { x: 0.7, y: 3.4, w: 8.6, fontSize: 13, color: 'CBD5E1' });
+        s1.addText('Ketua Tim: ' + document.getElementById('repSignKetua').value + ' · Koordinator: ' + document.getElementById('repSignKoord').value, { x: 0.7, y: 4.5, w: 8.6, fontSize: 11, color: '94A3B8' });
+
+        // Slide 2: 01. Profil SDM & Sertifikasi PONEK
+        var s2 = addHeaderSlide('01. Profil SDM, Tim PROGNAS PONEK & Sertifikasi Bidan', 'SK Direktur RSUD Rengasdengklok');
+        s2.addTable([
+          ['Komponen Tim PONEK', 'Jumlah / Status', 'Keterangan'],
+          ['Dokter Sp.OG (Ketua & Anggota)', '3 Spesialis', 'dr. Yandi Jayaprana, dr. Jeffri Syahputra, dr. Pasca Alfajra'],
+          ['Dokter Sp.A Standby Neonatal', '2 Spesialis', 'dr. Nia Kaniasari, dr. Erick Kristianto'],
+          ['Dokter Sp.An & Dokter Umum', '1 Sp.An + 2 dr. Umum', 'Standby 24/7 Code Green SC Emergensi'],
+          ['Sertifikasi Pelatihan PONEK Bidan', ind.m7_timTerlatih.num + ' / ' + ind.m7_timTerlatih.denum + ' (' + fmtPct(ind.m7_timTerlatih) + ')', 'Target SPM 100% — Status: ' + ind.m7_timTerlatih.status]
+        ], { x: 0.5, y: 1.2, w: 9, fontSize: 11, border: { pt: 1, color: 'E2E8F0' }, fill: { color: 'FFFFFF' } });
+
+        // Slide 3: 02. Utilitas Pintu Utama IGD Kebidanan / PONEK
+        var s3 = addHeaderSlide('02. Utilitas Pintu Utama — IGD Kebidanan / PONEK (Lt. 1)', '4 Bed Operasional PNK-01 s/d PNK-04');
+        s3.addTable([
+          ['Indikator Pintu Utama PONEK', 'Jumlah'],
+          ['Total Kunjungan Pintu Utama', String(d.summary.totalPonek)],
+          ['Triase Merah / Kuning / Hijau', d.triasePonek.Merah + ' / ' + d.triasePonek.Kuning + ' / ' + d.triasePonek.Hijau],
+          ['Transfer 1-Klik ke Kamar Bersalin (VK)', String(d.summary.totalTransferVK)],
+          ['Rata-rata Response Time PONEK', (ind.m3_respTime.avgMenit !== null ? ind.m3_respTime.avgMenit + ' menit' : 'TDD')]
+        ], { x: 0.5, y: 1.2, w: 9, fontSize: 12, border: { pt: 1, color: 'E2E8F0' } });
+
+        // Slide 4: 03. Utilitas Kamar Bersalin (VK)
+        var s4 = addHeaderSlide('03. Utilitas Kamar Bersalin (VK) — Jenis Persalinan & SC Rate', '5 Bed Operasional VKP-01..03 & VKN-01..02');
+        var jpRows = [['Jenis Tindakan Persalinan', 'Jumlah Kasus']];
+        Object.keys(d.jenisPersalinanVK).forEach(function (k) { jpRows.push([k, String(d.jenisPersalinanVK[k])]); });
+        jpRows.push(['SC Rate (Target <= 20%)', fmtPct(ind.m5_scRate) + ' (' + ind.m5_scRate.status + ')']);
+        s4.addTable(jpRows, { x: 0.5, y: 1.2, w: 9, fontSize: 11, border: { pt: 1, color: 'E2E8F0' } });
+
+        // Slide 5: 04. Register Kelahiran & Luaran Bayi
+        var s5 = addHeaderSlide('04. Register Kelahiran & Luaran Bayi Baru Lahir', 'Pemantauan Neonatal & IMD 1 Jam');
+        var lb = d.summary.luaranBayi;
+        s5.addTable([
+          ['Parameter Luaran Bayi', 'Jumlah / Capaian'],
+          ['Total Bayi Lahir', String(lb.totalBayi)],
+          ['Lahir Hidup Bugar / Asfiksia / Stillbirth', lb.hidupBugar + ' / ' + lb.asfiksia + ' / ' + lb.stillbirth],
+          ['Berat Lahir: Normal / BBLR / BBLSR / Makrosomia', lb.normalBBL + ' / ' + lb.bblr + ' / ' + lb.bblsr + ' / ' + lb.makrosomia],
+          ['Pelaksanaan IMD 1 Jam (Target >= 80%)', fmtPct(ind.m6_imd) + ' (' + ind.m6_imd.status + ')']
+        ], { x: 0.5, y: 1.2, w: 9, fontSize: 12, border: { pt: 1, color: 'E2E8F0' } });
+
+        // Slide 6: 05. Jejaring Rujukan & Top 10 ICD-10
+        var s6 = addHeaderSlide('05. Profil Jejaring Rujukan & Top Diagnosis ICD-10', '15 Puskesmas Jejaring Karawang Utara & BPM');
+        var rujRows = [['Top Faskes Perujuk', 'Pasien']].concat(d.topRujukan.slice(0, 6).map(function (r) { return [r.nama, String(r.jumlah)]; }));
+        var icdRows = [['Top Diagnosis ICD-10', 'Kasus']].concat(d.topICD10.slice(0, 6).map(function (i) { return [i.diagnosis, String(i.jumlah)]; }));
+        s6.addTable(rujRows, { x: 0.4, y: 1.2, w: 4.4, fontSize: 10, border: { pt: 1, color: 'E2E8F0' } });
+        s6.addTable(icdRows, { x: 5.1, y: 1.2, w: 4.5, fontSize: 10, border: { pt: 1, color: 'E2E8F0' } });
+
+        // Slide 7: 06. Capaian INM SC Emergensi <= 30 Menit
+        var s7 = addHeaderSlide('06. Capaian INM — Waktu Tanggap SC Emergensi (<= 30 Menit)', 'Target Nasional >= 80%');
+        s7.addText('Capaian: ' + fmtPct(ind.m1_scCito) + ' (' + ind.m1_scCito.num + '/' + ind.m1_scCito.denum + ' kasus) — Status: ' + ind.m1_scCito.status, { x: 0.5, y: 1.4, w: 9, fontSize: 20, bold: true, color: ind.m1_scCito.status === 'TERCAPAI' ? '059669' : 'DC2626' });
+        s7.addText('Perhitungan otomatis lintas tengah malam (T2 Insisi IBS - T1 Keputusan SC). Bulan tanpa kasus SC Cito dicatat TDD tanpa menurunkan rata-rata Triwulan/Tahunan.', { x: 0.5, y: 2.3, w: 9, fontSize: 12, color: '475569' });
+
+        // Slide 8: 07. Capaian IMU PEB/Eklamsia & Response Time <= 5 Menit
+        var s8 = addHeaderSlide('07. Capaian IMU PEB/Eklamsia (100%) & Response Time <= 5 Menit', 'Mutu Kegawatdaruratan PONEK');
+        s8.addTable([
+          ['Indikator Mutu PONEK', 'Num/Denum', 'Capaian', 'Target', 'Status'],
+          ['Penanganan PEB / Eklamsia Sesuai SPO (MgSO4)', ind.m2_pebSPO.num + '/' + ind.m2_pebSPO.denum, fmtPct(ind.m2_pebSPO), '100%', ind.m2_pebSPO.status],
+          ['Response Time Pintu Utama IGD PONEK <= 5 Mnt', ind.m3_respTime.num + '/' + ind.m3_respTime.denum, fmtPct(ind.m3_respTime), '100%', ind.m3_respTime.status]
+        ], { x: 0.5, y: 1.3, w: 9, fontSize: 12, border: { pt: 1, color: 'E2E8F0' } });
+
+        // Slide 9: 08. SPM Persalinan (Kematian Ibu, Asuhan VK & KB)
+        var s9 = addHeaderSlide('08. Capaian SPM Persalinan — Kematian Ibu, Partograf & KB', 'Monitoring Keselamatan Ibu');
+        s9.addTable([
+          ['Indikator SPM Persalinan', 'Capaian', 'Target', 'Status'],
+          ['Kematian Ibu Karena Perdarahan', fmtPct(ind.m4_kematianIbu.perdarahan), '<= 1%', ind.m4_kematianIbu.perdarahan.status],
+          ['Kematian Ibu Karena PEB/Eklamsia', fmtPct(ind.m4_kematianIbu.peb), '<= 30%', ind.m4_kematianIbu.peb.status],
+          ['Kematian Ibu Karena Sepsis', fmtPct(ind.m4_kematianIbu.sepsis), '<= 0.2%', ind.m4_kematianIbu.sepsis.status],
+          ['Kepatuhan Asuhan VK (Partograf, MAK III, Kala IV)', fmtPct(ind.m6_asuhanVK), '100%', ind.m6_asuhanVK.status],
+          ['KB Pasca Salin & Kepuasan Pasien', fmtPct(ind.m8_kb) + ' / ' + fmtPct(ind.m8_kepuasan), '100% / >=80%', ind.m8_kepuasan.status]
+        ], { x: 0.5, y: 1.2, w: 9, fontSize: 11, border: { pt: 1, color: 'E2E8F0' } });
+
+        // Slide 10: 09. Kesiapan Kit PONEK & 6 SKP
+        var s10 = addHeaderSlide('09. Kesiapan Kit Emergency PONEK, Alat VK & 6 SKP', 'Keselamatan Pasien & Gelang Ibu–Bayi');
+        var skpRows = [['Sasaran Keselamatan Pasien (6 SKP)', 'Capaian', 'Status']].concat(d.skp6.map(function (s) { return [s.kode + ' - ' + s.nama, fmtPct(s.res), s.res.status]; }));
+        s10.addTable(skpRows, { x: 0.5, y: 1.2, w: 9, fontSize: 11, border: { pt: 1, color: 'E2E8F0' } });
+
+        // Slide 11: 10. Matriks Kepatuhan 3 Shift Terpisah
+        var s11 = addHeaderSlide('10. Kepatuhan Pelaporan 3 Shift (Terpisah PONEK vs VK)', 'SIF 1 Pagi · SIF 2 Sore · SIF 3 Malam');
+        s11.addTable([
+          ['Sub-Unit Operasional', 'Capaian Kepatuhan Tutup Shift', 'Keterangan'],
+          ['IGD Kebidanan / PONEK (Lantai 1)', d.summary.kepatuhanShiftPonek + '%', 'Konfirmasi 3x/hari (13:45, 20:15, 07:15 WIB)'],
+          ['Kamar Bersalin (VK)', d.summary.kepatuhanShiftVK + '%', 'Konfirmasi 3x/hari terpisah dari IGD Kebidanan']
+        ], { x: 0.5, y: 1.4, w: 9, fontSize: 12, border: { pt: 1, color: 'E2E8F0' } });
+
+        // Slide 12: 11. Kendala Layanan, Code Green Drill & RTL PDSA
+        var s12 = addHeaderSlide('11. Kendala Layanan, Code Green Drill & RTL PDSA', 'Tindak Lanjut Perbaikan Mutu Berkelanjutan');
+        s12.addText(document.getElementById('repCatatanRTL').value, { x: 0.5, y: 1.3, w: 9, h: 3.6, fontSize: 13, color: '1E293B', valign: 'top' });
+
+        pptx.writeFile({ fileName: 'Presentasi_12Slide_SIM_PONEK_VK_' + params.cakupan + '_' + periodeLbl.replace(/\s+/g, '_') + '.pptx' });
+        logReportExport('PPTX', params);
+        toast('Presentasi PPT 12 Slide berhasil diunduh.');
+      }).catch(function (e) { hideLoading(); toast(e.message, 'error'); });
+    }
+
+    lucide.createIcons();
+  </script>
+</body>
+</html>
