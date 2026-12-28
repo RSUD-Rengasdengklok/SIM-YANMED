@@ -6,6 +6,7 @@ import type {
   RajalJenisPasien,
   RajalPoli,
   RajalRefItem,
+  RajalSesiPelayanan,
   RajalSkpKendalaLog,
   RajalSkpLogCategory,
   RajalVisit,
@@ -101,9 +102,11 @@ export function RajalVisitModal({
   const icdOpts = useMemo(() => references.filter((r) => r.kategori === 'ICD10' && r.statusAktif), [references]);
 
   const [tanggal, setTanggal] = useState(getWibToday());
+  const [sesiPelayanan, setSesiPelayanan] = useState<RajalSesiPelayanan>('Pagi');
   const [kodePoli, setKodePoli] = useState(defaultPoli || clinPolis[0]?.kodePoli || 'POLI-PD');
   const [noRm, setNoRm] = useState('');
   const [namaPasien, setNamaPasien] = useState('');
+  const [nik, setNik] = useState('');
   const [jk, setJk] = useState<'L' | 'P'>('L');
   const [tglLahir, setTglLahir] = useState('1988-05-12');
   const [jenisPasien, setJenisPasien] = useState<RajalJenisPasien>('Lama');
@@ -137,9 +140,11 @@ export function RajalVisitModal({
     setLookupHint('');
     if (editItem) {
       setTanggal(editItem.tanggal);
+      setSesiPelayanan(editItem.sesiPelayanan || 'Pagi');
       setKodePoli(editItem.kodePoli);
       setNoRm(editItem.noRm);
       setNamaPasien(editItem.namaPasien);
+      setNik(editItem.nik || '');
       setJk(editItem.jk);
       setTglLahir(editItem.tglLahir || '1988-05-12');
       setJenisPasien(editItem.jenisPasien);
@@ -168,9 +173,12 @@ export function RajalVisitModal({
       const targetPoli = defaultPoli && defaultPoli !== 'ALL' ? defaultPoli : clinPolis[0]?.kodePoli || 'POLI-PD';
       const poliObj = clinPolis.find((p) => p.kodePoli === targetPoli);
       setTanggal(getWibToday());
+      const nowHr = Number(getWibNowHhmm().slice(0, 2));
+      setSesiPelayanan(nowHr >= 12 ? 'Siang' : 'Pagi');
       setKodePoli(targetPoli);
       setNoRm('');
       setNamaPasien('');
+      setNik('');
       setJk('L');
       setTglLahir('1988-05-12');
       setJenisPasien('Baru');
@@ -215,6 +223,7 @@ export function RajalVisitModal({
         patient?: {
           noRm: string;
           namaPasien: string;
+          nik?: string;
           jk: 'L' | 'P';
           tglLahir: string;
           umur: number;
@@ -226,6 +235,7 @@ export function RajalVisitModal({
       }>(`/api/rajal/patients/lookup/${encodeURIComponent(clean)}`);
       if (res.found && res.patient) {
         setNamaPasien(res.patient.namaPasien);
+        if (res.patient.nik) setNik(res.patient.nik);
         setJk(res.patient.jk);
         if (res.patient.tglLahir) setTglLahir(res.patient.tglLahir);
         if (res.patient.jaminan) setJaminan(res.patient.jaminan);
@@ -248,9 +258,11 @@ export function RajalVisitModal({
     try {
       const payload = {
         tanggal,
+        sesiPelayanan,
         kodePoli,
         noRm: noRm.trim(),
         namaPasien: namaPasien.trim(),
+        nik: nik.replace(/\D+/g, '').slice(0, 16),
         jk,
         tglLahir,
         umur,
@@ -307,12 +319,23 @@ export function RajalVisitModal({
       onClose={onClose}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div>
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div className="sm:col-span-3">
             <label className={LABEL_CLS}>Tanggal</label>
             <input type="date" required value={tanggal} onChange={(e) => setTanggal(e.target.value)} className={INPUT_CLS} />
           </div>
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-3">
+            <label className={LABEL_CLS}>Sesi Pelayanan</label>
+            <select
+              value={sesiPelayanan}
+              onChange={(e) => setSesiPelayanan(e.target.value as RajalSesiPelayanan)}
+              className={INPUT_CLS}
+            >
+              <option value="Pagi">Sesi Pagi</option>
+              <option value="Siang">Sesi Siang</option>
+            </select>
+          </div>
+          <div className="sm:col-span-6">
             <label className={LABEL_CLS}>Poliklinik Tujuan</label>
             <select
               value={kodePoli}
@@ -378,6 +401,16 @@ export function RajalVisitModal({
         {lookupHint && (
           <p className="text-[11px] font-medium text-[#15803D] dark:text-[#34D399] -mt-2">{lookupHint}</p>
         )}
+        <div>
+          <label className={LABEL_CLS}>NIK Pasien (Opsional · 16 Digit, Tidak Tampil di TV Publik)</label>
+          <input
+            value={nik}
+            onChange={(e) => setNik(e.target.value.replace(/\D+/g, '').slice(0, 16))}
+            placeholder="3215xxxxxxxxxxxx (opsional)"
+            maxLength={16}
+            className={`${INPUT_CLS} font-mono`}
+          />
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
           <div>
@@ -1104,23 +1137,281 @@ export function RajalLogModal({
   );
 }
 
+export function RajalIdentifikasiBatchModal({
+  open,
+  polis,
+  references,
+  defaultPoli,
+  onClose,
+  onSaved,
+  onToast,
+}: {
+  open: boolean;
+  polis: RajalPoli[];
+  references: RajalRefItem[];
+  defaultPoli?: string;
+  onClose: () => void;
+  onSaved: () => void;
+  onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+}) {
+  const profesiOpts = useMemo(() => references.filter((r) => r.kategori === 'PROFESI' && r.statusAktif), [references]);
+  const momenOpts = useMemo(() => references.filter((r) => r.kategori === 'MOMEN_ID' && r.statusAktif), [references]);
+
+  const [tanggal, setTanggal] = useState(getWibToday());
+  const [kodePoli, setKodePoli] = useState(defaultPoli || polis[0]?.kodePoli || 'POLI-PD');
+  const [profesi, setProfesi] = useState('Perawat');
+  const [namaPetugas, setNamaPetugas] = useState('');
+  const [noRm, setNoRm] = useState('');
+  const [catatan, setCatatan] = useState('');
+  const [rows, setRows] = useState<
+    Array<{
+      momen: string;
+      selected: boolean;
+      tanyaNama: RajalYesNo;
+      tanyaTglLahir: RajalYesNo;
+      verbal: RajalYesNo;
+      visual: RajalYesNo;
+    }>
+  >([]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setTanggal(getWibToday());
+    setKodePoli(defaultPoli && defaultPoli !== 'ALL' ? defaultPoli : polis[0]?.kodePoli || 'POLI-PD');
+    setProfesi(profesiOpts[0]?.label || 'Perawat');
+    setNamaPetugas('');
+    setNoRm('');
+    setCatatan('');
+    setRows(
+      momenOpts.map((m, idx) => ({
+        momen: m.label,
+        selected: idx === 0 || idx === 1,
+        tanyaNama: 'Ya',
+        tanyaTglLahir: 'Ya',
+        verbal: 'Ya',
+        visual: 'Ya',
+      }))
+    );
+  }, [open, defaultPoli, polis, profesiOpts, momenOpts]);
+
+  if (!open) return null;
+
+  const selectedRows = rows.filter((r) => r.selected);
+
+  const toggleRow = (idx: number) => {
+    setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, selected: !r.selected } : r)));
+  };
+
+  const toggleCrit = (idx: number, key: 'tanyaNama' | 'tanyaTglLahir' | 'verbal' | 'visual') => {
+    setRows((prev) =>
+      prev.map((r, i) => (i === idx ? { ...r, [key]: r[key] === 'Ya' ? 'Tidak' : 'Ya' } : r))
+    );
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (selectedRows.length === 0) {
+      onToast('Centang minimal satu momen identifikasi.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      await apiFetch('/api/rajal/identifikasi/batch', {
+        method: 'POST',
+        body: JSON.stringify({
+          tanggal,
+          kodePoli,
+          profesi,
+          namaPetugas: namaPetugas.trim(),
+          noRm: noRm.trim(),
+          catatan: catatan.trim(),
+          items: selectedRows.map((r) => ({
+            momen: r.momen,
+            tanyaNama: r.tanyaNama,
+            tanyaTglLahir: r.tanyaTglLahir,
+            verbal: r.verbal,
+            visual: r.visual,
+          })),
+        }),
+      });
+      onToast(`${selectedRows.length} observasi batch INM berhasil disimpan & disinkronkan ke PMKP.`, 'success');
+      onSaved();
+      onClose();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menyimpan observasi batch.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      title="Input Observasi Batch Multi-Momen (INM-03)"
+      subtitle="Catat beberapa momen identifikasi pada satu kunjungan pasien sekaligus"
+      maxWidth="max-w-3xl"
+      onClose={onClose}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div>
+            <label className={LABEL_CLS}>Tanggal</label>
+            <input type="date" required value={tanggal} onChange={(e) => setTanggal(e.target.value)} className={INPUT_CLS} />
+          </div>
+          <div className="sm:col-span-2">
+            <label className={LABEL_CLS}>Unit / Poliklinik</label>
+            <select value={kodePoli} onChange={(e) => setKodePoli(e.target.value)} className={INPUT_CLS}>
+              {polis.map((p) => (
+                <option key={p.kodePoli} value={p.kodePoli}>
+                  {p.namaPoli}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={LABEL_CLS}>No. RM (Opsional)</label>
+            <input value={noRm} onChange={(e) => setNoRm(e.target.value)} placeholder="RM-xxxx" className={`${INPUT_CLS} font-mono`} />
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className={LABEL_CLS}>Profesi Petugas</label>
+            <select value={profesi} onChange={(e) => setProfesi(e.target.value)} className={INPUT_CLS}>
+              {profesiOpts.map((p) => (
+                <option key={p.id} value={p.label}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={LABEL_CLS}>Nama Petugas yang Diamati</label>
+            <input
+              value={namaPetugas}
+              onChange={(e) => setNamaPetugas(e.target.value)}
+              placeholder="Nama petugas / inisial"
+              className={INPUT_CLS}
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto border border-[#DCE5DF] dark:border-[#243B31] rounded-2xl">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5]">
+                <th className="px-3 py-2 text-left font-semibold">Pilih Momen</th>
+                <th className="px-2 py-2 text-center font-semibold">Nama</th>
+                <th className="px-2 py-2 text-center font-semibold">Tgl Lahir</th>
+                <th className="px-2 py-2 text-center font-semibold">Verbal</th>
+                <th className="px-2 py-2 text-center font-semibold">Visual</th>
+                <th className="px-3 py-2 text-center font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27]">
+              {rows.map((r, idx) => {
+                const patuh = computeIdentifikasiPatuh(r.tanyaNama, r.tanyaTglLahir, r.verbal, r.visual);
+                return (
+                  <tr
+                    key={r.momen}
+                    className={r.selected ? 'bg-[#ECFDF5]/60 dark:bg-[#0E2B20]/40' : 'opacity-65'}
+                  >
+                    <td className="px-3 py-2">
+                      <label className="flex items-start gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={r.selected}
+                          onChange={() => toggleRow(idx)}
+                          className="mt-0.5 w-4 h-4 accent-[#15803D]"
+                        />
+                        <span className="font-semibold text-[#0F1E17] dark:text-white leading-snug">{r.momen}</span>
+                      </label>
+                    </td>
+                    {(['tanyaNama', 'tanyaTglLahir', 'verbal', 'visual'] as const).map((k) => (
+                      <td key={k} className="px-2 py-2 text-center">
+                        <button
+                          type="button"
+                          disabled={!r.selected}
+                          onClick={() => toggleCrit(idx, k)}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer disabled:cursor-not-allowed ${
+                            r[k] === 'Ya'
+                              ? 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#143326] dark:text-emerald-300'
+                              : 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                          }`}
+                        >
+                          {r[k]}
+                        </button>
+                      </td>
+                    ))}
+                    <td
+                      className={`px-3 py-2 text-center font-bold whitespace-nowrap ${
+                        !r.selected
+                          ? 'text-[#94A3B8]'
+                          : patuh
+                            ? 'text-[#15803D] dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {!r.selected ? '—' : patuh ? 'PATUH' : 'TIDAK'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+
+        <div>
+          <label className={LABEL_CLS}>Catatan Tambahan (Opsional)</label>
+          <input value={catatan} onChange={(e) => setCatatan(e.target.value)} placeholder="Catatan observasi lapangan..." className={INPUT_CLS} />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E6EEE9] dark:border-[#1E3129]">
+          <span className="text-xs text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums">
+            Terpilih: <strong className="text-[#0F1E17] dark:text-white">{selectedRows.length}</strong> momen
+          </span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-xs font-semibold cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={saving || selectedRows.length === 0}
+              className="px-5 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold disabled:opacity-60 cursor-pointer"
+            >
+              {saving ? 'Menyimpan...' : `Simpan ${selectedRows.length} Observasi`}
+            </button>
+          </div>
+        </div>
+      </form>
+    </ModalShell>
+  );
+}
+
 /* ============================================================================
- * Master Poliklinik Edit Modal & Confirm Delete Modal
+ * Master Poliklinik Create / Edit Modal & Confirm Delete Modal
  * ============================================================================ */
 
 export function RajalPoliEditModal({
   poli,
+  createMode = false,
   onClose,
   onSaved,
   onToast,
 }: {
   poli: RajalPoli | null;
+  createMode?: boolean;
   onClose: () => void;
   onSaved: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }) {
+  const [kodePoli, setKodePoli] = useState('');
   const [namaPoli, setNamaPoli] = useState('');
-  const [lokasi, setLokasi] = useState('');
+  const [lokasi, setLokasi] = useState('Lantai 1');
+  const [isKlinis, setIsKlinis] = useState(true);
   const [jamBukaStd, setJamBukaStd] = useState('07:30');
   const [jamTutupStd, setJamTutupStd] = useState('14:30');
   const [hariPraktik, setHariPraktik] = useState('Senin - Jumat');
@@ -1130,29 +1421,50 @@ export function RajalPoliEditModal({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    if (createMode) {
+      setKodePoli('');
+      setNamaPoli('');
+      setLokasi('Lantai 1');
+      setIsKlinis(true);
+      setJamBukaStd('07:30');
+      setJamTutupStd('14:30');
+      setHariPraktik('Senin - Jumat');
+      setDpjpUtama('');
+      setKuotaHarian(40);
+      setStatusAktif(true);
+      return;
+    }
     if (!poli) return;
+    setKodePoli(poli.kodePoli);
     setNamaPoli(poli.namaPoli);
     setLokasi(poli.lokasi);
+    setIsKlinis(poli.isKlinis);
     setJamBukaStd(poli.jamBukaStd);
     setJamTutupStd(poli.jamTutupStd);
     setHariPraktik(poli.hariPraktik);
     setDpjpUtama(poli.dpjpUtama);
     setKuotaHarian(poli.kuotaHarian);
     setStatusAktif(poli.statusAktif);
-  }, [poli]);
+  }, [poli, createMode]);
 
-  if (!poli) return null;
+  if (!createMode && !poli) return null;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    const cleanCode = kodePoli.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (!cleanCode) {
+      onToast('Kode poliklinik wajib diisi.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       await apiFetch('/api/rajal/master/polis', {
-        method: 'PUT',
+        method: createMode ? 'POST' : 'PUT',
         body: JSON.stringify({
-          kodePoli: poli.kodePoli,
+          kodePoli: createMode ? cleanCode : poli!.kodePoli,
           namaPoli: namaPoli.trim(),
           lokasi: lokasi.trim(),
+          isKlinis,
           jamBukaStd,
           jamTutupStd,
           hariPraktik,
@@ -1161,19 +1473,40 @@ export function RajalPoliEditModal({
           statusAktif,
         }),
       });
-      onToast(`Master ${poli.kodePoli} berhasil diperbarui.`, 'success');
+      onToast(
+        createMode
+          ? `Unit baru ${cleanCode} berhasil ditambahkan.`
+          : `Master ${poli!.kodePoli} berhasil diperbarui.`,
+        'success'
+      );
       onSaved();
       onClose();
     } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Gagal memperbarui poliklinik.', 'error');
+      onToast(err instanceof Error ? err.message : 'Gagal menyimpan poliklinik.', 'error');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <ModalShell title={`Edit Unit · ${poli.kodePoli}`} maxWidth="max-w-lg" onClose={onClose}>
+    <ModalShell
+      title={createMode ? 'Tambah Unit / Poliklinik Baru' : `Edit Unit · ${poli!.kodePoli}`}
+      maxWidth="max-w-lg"
+      onClose={onClose}
+    >
       <form onSubmit={handleSubmit} className="space-y-3.5">
+        {createMode && (
+          <div>
+            <label className={LABEL_CLS}>Kode Poliklinik (Unik)</label>
+            <input
+              required
+              value={kodePoli}
+              onChange={(e) => setKodePoli(e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))}
+              placeholder="Contoh: POLI-JANTUNG"
+              className={`${INPUT_CLS} font-mono`}
+            />
+          </div>
+        )}
         <div>
           <label className={LABEL_CLS}>Nama Unit / Poliklinik</label>
           <input required value={namaPoli} onChange={(e) => setNamaPoli(e.target.value)} className={INPUT_CLS} />
@@ -1206,16 +1539,22 @@ export function RajalPoliEditModal({
           <label className={LABEL_CLS}>DPJP Utama / Koordinator</label>
           <input value={dpjpUtama} onChange={(e) => setDpjpUtama(e.target.value)} className={INPUT_CLS} />
         </div>
-        <label className="flex items-center gap-2 text-xs text-[#0F1E17] dark:text-white cursor-pointer">
-          <input type="checkbox" checked={statusAktif} onChange={(e) => setStatusAktif(e.target.checked)} className="w-4 h-4 accent-[#15803D]" />
-          <span>Unit Aktif</span>
-        </label>
+        <div className="flex flex-wrap gap-5">
+          <label className="flex items-center gap-2 text-xs text-[#0F1E17] dark:text-white cursor-pointer">
+            <input type="checkbox" checked={isKlinis} onChange={(e) => setIsKlinis(e.target.checked)} className="w-4 h-4 accent-[#15803D]" />
+            <span>Poliklinik Klinis</span>
+          </label>
+          <label className="flex items-center gap-2 text-xs text-[#0F1E17] dark:text-white cursor-pointer">
+            <input type="checkbox" checked={statusAktif} onChange={(e) => setStatusAktif(e.target.checked)} className="w-4 h-4 accent-[#15803D]" />
+            <span>Unit Aktif</span>
+          </label>
+        </div>
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-xs font-semibold cursor-pointer">
             Batal
           </button>
           <button type="submit" disabled={saving} className="px-5 py-2 rounded-xl bg-[#064E3B] dark:bg-[#15803D] text-white text-xs font-bold disabled:opacity-60 cursor-pointer">
-            {saving ? 'Menyimpan...' : 'Simpan Perubahan'}
+            {saving ? 'Menyimpan...' : createMode ? 'Tambah Unit' : 'Simpan Perubahan'}
           </button>
         </div>
       </form>

@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react';
 import {
+  Area,
+  AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
   ComposedChart,
+  LabelList,
   Legend,
   Line,
-  LineChart,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -71,9 +73,29 @@ function metricTone(val: number | null, target: number): string {
 }
 
 function imuStatus(val: number | null, target: number): { label: string; cls: string } {
-  if (val === null) return { label: 'TDD', cls: 'text-amber-600 dark:text-amber-400' };
+  if (val === null) return { label: 'TDD', cls: 'text-slate-500 dark:text-slate-400' };
   if (val >= target) return { label: 'TERCAPAI', cls: 'text-sky-700 dark:text-sky-400' };
   return { label: 'EVALUASI', cls: 'text-rose-600 dark:text-rose-400' };
+}
+
+function renderImuStatusDot(target: number) {
+  return (props: { cx?: number; cy?: number; value?: number | null; index?: number }) => {
+    const { cx, cy, value, index } = props;
+    if (cx === undefined || cy === undefined) return <g key={`dot-empty-${index ?? 0}`} />;
+    const isNull = value === null || value === undefined;
+    const fill = isNull ? '#94A3B8' : value >= target ? '#0284C7' : '#E11D48';
+    return (
+      <circle
+        key={`dot-${index ?? 0}`}
+        cx={cx}
+        cy={cy}
+        r={4.2}
+        fill={fill}
+        stroke="#FFFFFF"
+        strokeWidth={1.6}
+      />
+    );
+  };
 }
 
 function buildAnnualChartRows(
@@ -407,32 +429,48 @@ export function RajalDashboardPanel({
                 </span>
               </div>
 
-              <div className="p-3 h-48 w-full">
+              <div className="p-3 h-52 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={imu.points} margin={{ top: 8, right: 16, left: -16, bottom: 0 }}>
+                  <AreaChart data={imu.points} margin={{ top: 22, right: 18, left: -14, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id={`grad-${imu.id}`} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={imu.color} stopOpacity={0.22} />
+                        <stop offset="95%" stopColor={imu.color} stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.5} />
                     <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
-                    <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
+                    <YAxis domain={[0, 108]} ticks={[0, 25, 50, 75, 100]} tick={{ fontSize: 11, fill: '#64748B' }} />
                     <Tooltip
                       formatter={(v: unknown) => [v === null || v === undefined ? 'TDD' : `${Number(v).toFixed(1)}%`, 'Capaian']}
                       contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }}
                     />
                     <ReferenceLine
                       y={imu.target}
-                      stroke="#D97706"
+                      stroke="#E11D48"
                       strokeDasharray="5 4"
-                      label={{ value: `Target ${imu.target}%`, position: 'insideTopRight', fill: '#D97706', fontSize: 10 }}
+                      label={{ value: `Target ${imu.target}%`, position: 'insideTopRight', fill: '#E11D48', fontSize: 10 }}
                     />
-                    <Line
+                    <Area
                       type="monotone"
                       dataKey="pct"
                       name="Capaian %"
                       stroke={imu.color}
                       strokeWidth={2.5}
-                      dot={{ r: 3.5, fill: imu.color }}
+                      fill={`url(#grad-${imu.id})`}
+                      dot={renderImuStatusDot(imu.target)}
+                      activeDot={{ r: 5.5 }}
                       connectNulls
-                    />
-                  </LineChart>
+                    >
+                      <LabelList
+                        dataKey="pct"
+                        position="top"
+                        offset={8}
+                        formatter={(v: unknown) => (v === null || v === undefined ? '' : `${Number(v).toFixed(0)}%`)}
+                        style={{ fontSize: 10, fontWeight: 700, fill: '#334155' }}
+                      />
+                    </Area>
+                  </AreaChart>
                 </ResponsiveContainer>
               </div>
 
@@ -526,14 +564,21 @@ export function RajalDashboardPanel({
           </div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={poliBarData} margin={{ top: 8, right: 8, left: -16, bottom: 28 }}>
+              <BarChart data={poliBarData} margin={{ top: 20, right: 8, left: -16, bottom: 28 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.5} />
                 <XAxis dataKey="name" angle={-22} textAnchor="end" interval={0} height={54} tick={{ fontSize: 10, fill: '#64748B' }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
                 <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }} />
                 <Legend wrapperStyle={{ fontSize: '11px' }} />
                 <Bar dataKey="baru" name="Pasien Baru" stackId="p" fill="#15803D" />
-                <Bar dataKey="lama" name="Pasien Lama" stackId="p" fill="#6EE7B7" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="lama" name="Pasien Lama" stackId="p" fill="#6EE7B7" radius={[6, 6, 0, 0]}>
+                  <LabelList
+                    dataKey="total"
+                    position="top"
+                    formatter={(v: unknown) => (Number(v) > 0 ? String(v) : '')}
+                    style={{ fontSize: 10, fontWeight: 700, fill: '#0F1E17' }}
+                  />
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -835,7 +880,7 @@ export function RajalDashboardPanel({
           ) : (
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={penyebabData} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 0 }}>
+                <BarChart data={penyebabData} layout="vertical" margin={{ top: 4, right: 28, left: 8, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.45} horizontal={false} />
                   <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
                   <YAxis type="category" dataKey="name" width={155} tick={{ fontSize: 10.5, fill: '#475569' }} />
@@ -843,7 +888,9 @@ export function RajalDashboardPanel({
                     formatter={(value: unknown) => [`${value ?? 0} kasus`, 'Frekuensi']}
                     contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }}
                   />
-                  <Bar dataKey="count" fill="#D97706" radius={[0, 6, 6, 0]} />
+                  <Bar dataKey="count" fill="#D97706" radius={[0, 6, 6, 0]}>
+                    <LabelList dataKey="count" position="right" style={{ fontSize: 10.5, fontWeight: 700, fill: '#475569' }} />
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -866,7 +913,7 @@ export function RajalDashboardPanel({
           ) : (
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={topDxData} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
+                <BarChart data={topDxData} margin={{ top: 18, right: 8, left: -16, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.45} />
                   <XAxis dataKey="code" tick={{ fontSize: 10.5, fill: '#64748B' }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
@@ -877,7 +924,9 @@ export function RajalDashboardPanel({
                     ]}
                     contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }}
                   />
-                  <Bar dataKey="count" fill="#064E3B" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="count" fill="#064E3B" radius={[6, 6, 0, 0]}>
+                    <LabelList dataKey="count" position="top" style={{ fontSize: 10, fontWeight: 700, fill: '#064E3B' }} />
+                  </Bar>
                 </BarChart>
               </ResponsiveContainer>
             </div>

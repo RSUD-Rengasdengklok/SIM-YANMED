@@ -92,7 +92,7 @@ export const RAJAL_DEFAULT_POLIS: RajalPoli[] = [
     jamBukaStd: '07:30',
     jamTutupStd: '14:30',
     hariPraktik: 'Senin - Jumat',
-    dpjpUtama: 'dr. Ditto Ruldifar Pribadi, Sp.B',
+    dpjpUtama: 'dr. Ditto Rudifar Pribadi, Sp.B',
     kuotaHarian: 45,
     statusAktif: true,
   },
@@ -186,7 +186,7 @@ export const RAJAL_DEFAULT_REFERENCES: RajalRefItem[] = [
   // DPJP
   { id: 'RJREF-DPJP-01', kategori: 'DPJP', kode: 'DPJP-01', label: 'dr. Ryan Tresna Putra, Sp.PD', extra: 'POLI-PD', statusAktif: true },
   { id: 'RJREF-DPJP-02', kategori: 'DPJP', kode: 'DPJP-02', label: 'dr. Rury Maharani Adna, Sp.PD', extra: 'POLI-PD', statusAktif: true },
-  { id: 'RJREF-DPJP-03', kategori: 'DPJP', kode: 'DPJP-03', label: 'dr. Ditto Ruldifar Pribadi, Sp.B', extra: 'POLI-BDH', statusAktif: true },
+  { id: 'RJREF-DPJP-03', kategori: 'DPJP', kode: 'DPJP-03', label: 'dr. Ditto Rudifar Pribadi, Sp.B', extra: 'POLI-BDH', statusAktif: true },
   { id: 'RJREF-DPJP-04', kategori: 'DPJP', kode: 'DPJP-04', label: 'dr. Erick Kristianto Adityatama, Sp.A', extra: 'POLI-ANK', statusAktif: true },
   { id: 'RJREF-DPJP-05', kategori: 'DPJP', kode: 'DPJP-05', label: 'dr. Nia Kaniasari Definingsih, Sp.A', extra: 'POLI-ANK', statusAktif: true },
   { id: 'RJREF-DPJP-06', kategori: 'DPJP', kode: 'DPJP-06', label: 'dr. Yandi Jayaprana, Sp.OG', extra: 'POLI-OBG', statusAktif: true },
@@ -251,6 +251,12 @@ export const RAJAL_DEFAULT_REFERENCES: RajalRefItem[] = [
   { id: 'RJREF-TGT-04', kategori: 'TARGET_MUTU', kode: 'Target_Identifikasi_INM', label: '100', extra: 'Persen', statusAktif: true },
   { id: 'RJREF-TGT-05', kategori: 'TARGET_MUTU', kode: 'Target_RME_24J_Persen', label: '100', extra: 'Persen', statusAktif: true },
   { id: 'RJREF-TGT-06', kategori: 'TARGET_MUTU', kode: 'Target_Kepuasan_SPM', label: '76.61', extra: 'Indeks IKM', statusAktif: true },
+  { id: 'RJREF-TGT-07', kategori: 'TARGET_MUTU', kode: 'SKP1_Identifikasi', label: '100', extra: 'Persen', statusAktif: true },
+  { id: 'RJREF-TGT-08', kategori: 'TARGET_MUTU', kode: 'SKP2_Komunikasi', label: '95', extra: 'Persen', statusAktif: true },
+  { id: 'RJREF-TGT-09', kategori: 'TARGET_MUTU', kode: 'SKP3_HighAlert', label: '100', extra: 'Persen', statusAktif: true },
+  { id: 'RJREF-TGT-10', kategori: 'TARGET_MUTU', kode: 'SKP4_TepatProsedur', label: '100', extra: 'Persen', statusAktif: true },
+  { id: 'RJREF-TGT-11', kategori: 'TARGET_MUTU', kode: 'SKP5_HandHygiene', label: '85', extra: 'Persen', statusAktif: true },
+  { id: 'RJREF-TGT-12', kategori: 'TARGET_MUTU', kode: 'SKP6_Jatuh', label: '100', extra: 'Persen', statusAktif: true },
 
   // ICD-10 (30 Kode Resmi RSUD)
   { id: 'RJREF-ICD-01', kategori: 'ICD10', kode: 'I10', label: 'Hipertensi Esensial (Primer)', extra: 'POLI-PD', statusAktif: true },
@@ -325,10 +331,10 @@ export const RAJAL_MENU_GUIDES: Record<
     title: 'Panduan Pelayanan Harian & Jam Buka Poli',
     steps: [
       'Gunakan sub-tab Live 9 Poliklinik, Daftar Kunjungan, dan Log Jam Buka Dokter untuk memantau operasional harian secara fokus.',
-      'Saat menambah kunjungan, ketik No. RM untuk isi otomatis data pasien lama serta pastikan Status Insiden Keselamatan Pasien (IKP) terisi sesuai kondisi (default: Tidak Cedera).',
+      'Klik tombol + Pasien langsung pada kartu poliklinik untuk mencatat kunjungan dengan sesi Pagi/Siang, NIK opsional, dan status IKP (default: Tidak Cedera).',
       'Pastikan Jam Daftar dan Jam Dilayani Dokter terisi agar durasi WTRJ (menit) dan status kepatuhan dihitung otomatis.',
     ],
-    note: 'Centang Eksklusi WTRJ hanya bila memenuhi kriteria pedoman (pasien daring datang >60 mnt terlambat atau ada tindakan khusus sebelumnya).',
+    note: 'Centang Eksklusi WTRJ hanya bila memenuhi kriteria pedoman. NIK bersifat rahasia dan tidak pernah ditampilkan di Layar TV Publik.',
   },
   riwayat: {
     title: 'Panduan Riwayat Pasien Rawat Jalan',
@@ -342,11 +348,11 @@ export const RAJAL_MENU_GUIDES: Record<
   identifikasi: {
     title: 'Panduan Survey INM Identifikasi Pasien',
     steps: [
-      'Target sampel bulanan dihitung otomatis: populasi <64 diambil semua, 64–319 minimal 64, 320–639 sebesar 20%, ≥640 minimal 128 (tersedia pembanding Slovin e=5%).',
-      'Pilih momen dari 6 momen resmi serta profesi dari 7 profesi petugas di poliklinik/loket.',
-      'Observasi dinilai PATUH hanya jika keempat aspek terpenuhi: Tanya Nama, Tanya Tanggal Lahir, Verbal, dan Visual.',
+      'Pilih rumus sampel tunggal PMKP/INM (64/20%/128) atau Slovin (e=5%) serta isi Override Populasi N bila diperlukan.',
+      'Gunakan Input Observasi Batch Multi-Momen untuk mencatat beberapa momen identifikasi pada satu kunjungan pasien sekaligus.',
+      'Pantau tabel 5 baris resmi, analisis komponen tidak patuh, dan rekap per Unit/Momen/Profesi; unduh CSV INM atau Form PMKP PDF kapan saja.',
     ],
-    note: 'Setiap observasi yang tersimpan langsung memperbarui capaian INM-03 dan IMPRS-01 di Menu Mutu PMKP.',
+    note: 'Observasi dinilai PATUH hanya jika keempat kriteria terpenuhi: Tanya Nama, Tanya Tanggal Lahir, Verbal, dan Visual.',
   },
   kepatuhan: {
     title: 'Panduan Kepatuhan Sensus, 6 SKP & Kendala RTL',
@@ -360,17 +366,17 @@ export const RAJAL_MENU_GUIDES: Record<
   laporan: {
     title: 'Panduan Laporan PDF A4 & Presentasi PPTX 11 Slide',
     steps: [
-      'Pilih periode bulan/tahun serta lengkapi pejabat penandatangan dan narasi RTL/PDSA.',
-      'Tinjau pratinjau langsung sebelum menekan Unduh PDF A4 atau Unduh PPTX 11 Slide.',
-      'Setiap pengunduhan dapat dicatat ke riwayat laporan agar arsip pelaporan bulanan ke Direksi terdokumentasi.',
+      'Isi nama & NIP penandatangan (otomatis tersimpan di browser) dan gunakan tombol Reset Otomatis untuk menyusun narasi RTL/PDSA dari capaian periode aktif.',
+      'Periksa hasil lewat Pratinjau Interaktif PDF A4 maupun Panggung Slide PPTX 1–11 sebelum mengunduh file final.',
+      'Setiap pengunduhan dicatat ke riwayat laporan agar arsip pelaporan bulanan ke Direksi terdokumentasi.',
     ],
-    note: 'Seluruh laporan eksekutif bersifat agregat (Zero-PII) tanpa mencantumkan nama lengkap atau identitas pribadi pasien.',
+    note: 'Seluruh laporan eksekutif bersifat agregat (Zero-PII) tanpa mencantumkan nama lengkap, NIK, atau identitas pribadi pasien.',
   },
   master: {
     title: 'Panduan Master Poliklinik & Referensi',
     steps: [
-      'Perbarui jam buka/tutup standar, lokasi lantai, DPJP utama, atau kuota harian pada 10 unit layanan resmi.',
-      'Tambahkan atau nonaktifkan item referensi (DPJP, ICD-10, Jaminan, Cara Daftar, Disposisi, Penyebab Tunggu Lama).',
+      'Tambah, perbarui, atau nonaktifkan/hapus unit layanan poliklinik beserta jam buka/tutup standar, lokasi lantai, DPJP utama, dan kuota harian.',
+      'Kelola referensi dropdown (DPJP, ICD-10, Jaminan, Cara Daftar, Disposisi, Penyebab Tunggu Lama) dan 12 Target Mutu termasuk SKP 1–6.',
       'Perubahan master poliklinik langsung diterapkan pada papan Live TV Rawat Jalan dan formulir input.',
     ],
     note: 'Pengubahan data master hanya tersedia untuk Super Admin, Manajemen, dan Ka. Instalasi.',
@@ -856,10 +862,23 @@ export function computeRajalAnalytics(
     disposisi: buildSeries12(disposisiNames, (v) => v.disposisi || 'Lainnya'),
   };
 
-  // Identifikasi by profesi & momen
+  // Identifikasi by unit, profesi, momen & failed components
+  const idUnitMap = new Map<string, { patuh: number; total: number }>();
   const idProfMap = new Map<string, { patuh: number; total: number }>();
   const idMomMap = new Map<string, { patuh: number; total: number }>();
+  const idKomponenGagal = {
+    tanyaNama: 0,
+    tanyaTglLahir: 0,
+    verbal: 0,
+    visual: 0,
+    totalTidakPatuh: 0,
+  };
   idPeriod.forEach((s) => {
+    const uEntry = idUnitMap.get(s.kodePoli) || { patuh: 0, total: 0 };
+    uEntry.total += 1;
+    if (s.patuh) uEntry.patuh += 1;
+    idUnitMap.set(s.kodePoli, uEntry);
+
     const pEntry = idProfMap.get(s.profesi) || { patuh: 0, total: 0 };
     pEntry.total += 1;
     if (s.patuh) pEntry.patuh += 1;
@@ -869,8 +888,25 @@ export function computeRajalAnalytics(
     mEntry.total += 1;
     if (s.patuh) mEntry.patuh += 1;
     idMomMap.set(s.momen, mEntry);
+
+    if (!s.patuh) {
+      idKomponenGagal.totalTidakPatuh += 1;
+      if (s.tanyaNama !== 'Ya') idKomponenGagal.tanyaNama += 1;
+      if (s.tanyaTglLahir !== 'Ya') idKomponenGagal.tanyaTglLahir += 1;
+      if (s.verbal !== 'Ya') idKomponenGagal.verbal += 1;
+      if (s.visual !== 'Ya') idKomponenGagal.visual += 1;
+    }
   });
 
+  const identifikasiByUnit = Array.from(idUnitMap.entries())
+    .map(([kodePoli, v]) => ({
+      kodePoli,
+      namaPoli: (state.polis.find((p) => p.kodePoli === kodePoli)?.namaPoli || kodePoli).replace('Poliklinik ', ''),
+      patuh: v.patuh,
+      total: v.total,
+      percent: pct(v.patuh, v.total) ?? 0,
+    }))
+    .sort((a, b) => b.total - a.total);
   const identifikasiByProfesi = Array.from(idProfMap.entries())
     .map(([profesi, v]) => ({ profesi, patuh: v.patuh, total: v.total, percent: pct(v.patuh, v.total) ?? 0 }))
     .sort((a, b) => b.total - a.total);
@@ -960,6 +996,7 @@ export function computeRajalAnalytics(
       idPercent: pct(idNum, idDen),
       idNum,
       idDen,
+      idPopulasiN: nonBatalVisits.length,
       idSampleTarget: computeInmSampleTarget(nonBatalVisits.length),
       idSampleTargetSlovin: computeSlovinSampleTarget(nonBatalVisits.length),
     },
@@ -996,12 +1033,97 @@ export function computeRajalAnalytics(
     disposisiBreakdown,
     ikpBreakdown,
     penyebabLamaBreakdown,
+    identifikasiByUnit,
     identifikasiByProfesi,
     identifikasiByMomen,
+    identifikasiKomponenGagal: idKomponenGagal,
     dailyCompliance,
     skpSummary,
     ikmAvg,
   };
+}
+
+export function ensureRajalStateUpgraded(bundle: RajalStateBundle): boolean {
+  let changed = false;
+  const oldDitto = 'dr. Ditto Ruldifar Pribadi, Sp.B';
+  const newDitto = 'dr. Ditto Rudifar Pribadi, Sp.B';
+
+  bundle.polis.forEach((p) => {
+    if (p.dpjpUtama === oldDitto) {
+      p.dpjpUtama = newDitto;
+      changed = true;
+    }
+  });
+  bundle.references.forEach((r) => {
+    if (r.kategori === 'DPJP' && r.label === oldDitto) {
+      r.label = newDitto;
+      changed = true;
+    }
+  });
+  bundle.visits.forEach((v) => {
+    if (v.dpjp === oldDitto) {
+      v.dpjp = newDitto;
+      changed = true;
+    }
+  });
+  bundle.jamBuka.forEach((j) => {
+    if (j.dpjp === oldDitto) {
+      j.dpjp = newDitto;
+      changed = true;
+    }
+  });
+
+  // Ensure 6 SKP target references exist while preserving Target_Kepuasan_SPM (76.61)
+  const skpTargets = RAJAL_DEFAULT_REFERENCES.filter(
+    (r) => r.kategori === 'TARGET_MUTU' && r.kode.startsWith('SKP')
+  );
+  skpTargets.forEach((t) => {
+    if (!bundle.references.some((r) => r.kategori === 'TARGET_MUTU' && r.kode === t.kode)) {
+      bundle.references.push({ ...t });
+      changed = true;
+    }
+  });
+
+  return changed;
+}
+
+export function buildRajalAutoNarasiRtl(analytics: RajalAnalyticsResult, periodLabel: string): string {
+  const { kpi, clinicalStrip, ikpSummary, penyebabLamaBreakdown, identifikasiKomponenGagal } = analytics;
+  const wtrjText = kpi.wtrjPercent === null ? 'belum ada data (TDD)' : `${kpi.wtrjPercent.toFixed(1)}% (target ≥80%)`;
+  const jbText = kpi.jamBukaPercent === null ? 'belum ada data (TDD)' : `${kpi.jamBukaPercent.toFixed(1)}% (target 100%)`;
+  const idText = kpi.idPercent === null ? 'belum ada data (TDD)' : `${kpi.idPercent.toFixed(1)}% (target 100%)`;
+  const topPenyebab = penyebabLamaBreakdown[0]?.label;
+  const gapParts: string[] = [];
+
+  if (kpi.wtrjPercent !== null && kpi.wtrjPercent < 80) {
+    gapParts.push(
+      `optimalkan alur antrean & penjadwalan dokter untuk menekan WTRJ >60 mnt${topPenyebab ? ` (faktor utama: ${topPenyebab})` : ''}`
+    );
+  }
+  if (kpi.jamBukaPercent !== null && kpi.jamBukaPercent < 100) {
+    gapParts.push('lakukan konfirmasi jadwal DPJP lebih awal serta pengumuman perubahan jam praktik di ruang tunggu');
+  }
+  if (kpi.idPercent !== null && kpi.idPercent < 100) {
+    const failedLabels: string[] = [];
+    if (identifikasiKomponenGagal.tanyaNama > 0) failedLabels.push(`Tanya Nama (${identifikasiKomponenGagal.tanyaNama})`);
+    if (identifikasiKomponenGagal.tanyaTglLahir > 0) failedLabels.push(`Tgl Lahir (${identifikasiKomponenGagal.tanyaTglLahir})`);
+    if (identifikasiKomponenGagal.verbal > 0) failedLabels.push(`Verbal (${identifikasiKomponenGagal.verbal})`);
+    if (identifikasiKomponenGagal.visual > 0) failedLabels.push(`Visual (${identifikasiKomponenGagal.visual})`);
+    gapParts.push(
+      `briefing penguatan 4 kriteria identifikasi pasien INM${failedLabels.length ? ` (fokus: ${failedLabels.join(', ')})` : ''}`
+    );
+  }
+  if (ikpSummary.periodTotalInsiden > 0) {
+    gapParts.push(`evaluasi akar masalah atas ${ikpSummary.periodTotalInsiden} laporan IKP pada periode ini (Sentinel: ${ikpSummary.periodSentinel})`);
+  }
+
+  const lines = [
+    `Evaluasi Periode ${periodLabel}: Total ${kpi.totalKunjungan} kunjungan (Baru ${kpi.pasienBaru}, Lama ${kpi.pasienLama}). Capaian WTRJ ≤60 mnt ${wtrjText}, Jam Buka Poli ${jbText}, Identifikasi Pasien INM ${idText}, RME 24 Jam ${clinicalStrip.rmeLengkapPercent === null ? 'TDD' : `${clinicalStrip.rmeLengkapPercent.toFixed(1)}%`}, dan Zero Sentinel (${ikpSummary.periodSentinel} kasus).`,
+    gapParts.length > 0
+      ? `Rencana Tindak Lanjut (RTL / PDSA): ${gapParts.map((g, i) => `(${i + 1}) ${g}`).join('; ')}.`
+      : 'Rencana Tindak Lanjut (RTL / PDSA): Seluruh indikator utama mencapai target; pertahankan disiplin monitoring jam buka, verifikasi 2 identitas pasien, dan penutupan sensus harian maksimal pukul 14:00 WIB.',
+  ];
+  return lines.join(' ');
 }
 
 export function computeRajalReminders(

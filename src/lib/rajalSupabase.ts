@@ -24,6 +24,7 @@ import {
   computeRajalPublicTvPayload,
   computeStatusWtrj,
   computeWtrjMinutes,
+  ensureRajalStateUpgraded,
   getWibNowHhmm,
   getWibToday,
   normalizeRajalJenisInsiden,
@@ -61,6 +62,7 @@ function loadFallbackState(): RajalStateBundle {
       if (raw) {
         const parsed = JSON.parse(raw) as RajalStateBundle;
         if (parsed && Array.isArray(parsed.polis) && Array.isArray(parsed.visits)) {
+          ensureRajalStateUpgraded(parsed);
           cachedState = parsed;
           return cachedState;
         }
@@ -133,7 +135,11 @@ async function readState(): Promise<{ state: RajalStateBundle; fallbackNotice?: 
     if (data && data.payload && typeof data.payload === 'object') {
       const p = data.payload as RajalStateBundle;
       if (Array.isArray(p.polis) && Array.isArray(p.visits)) {
-        cachedState = p;
+        if (ensureRajalStateUpgraded(p)) {
+          await persistState(p);
+        } else {
+          cachedState = p;
+        }
         return { state: p };
       }
     }
@@ -212,6 +218,7 @@ export async function handleRajalSupabaseRequest<T>(
       patient: {
         noRm: latest.noRm,
         namaPasien: latest.namaPasien,
+        nik: latest.nik || '',
         jk: latest.jk,
         tglLahir: latest.tglLahir,
         umur: latest.umur,
@@ -244,9 +251,11 @@ export async function handleRajalSupabaseRequest<T>(
     const item: RajalVisit = {
       id: `RJ-KJ-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       tanggal,
+      sesiPelayanan: body.sesiPelayanan === 'Siang' ? 'Siang' : 'Pagi',
       kodePoli,
       noRm,
       namaPasien,
+      nik: String(body.nik || '').replace(/\D+/g, '').slice(0, 16),
       jk: body.jk === 'P' ? 'P' : 'L',
       tglLahir,
       umur: Number(body.umur) || calcAgeYears(tglLahir),
@@ -305,6 +314,8 @@ export async function handleRajalSupabaseRequest<T>(
       ...cur,
       ...body,
       id: cur.id,
+      sesiPelayanan: body.sesiPelayanan === 'Siang' ? 'Siang' : body.sesiPelayanan === 'Pagi' ? 'Pagi' : cur.sesiPelayanan || 'Pagi',
+      nik: body.nik !== undefined ? String(body.nik || '').replace(/\D+/g, '').slice(0, 16) : cur.nik || '',
       kodePoli: nextPoli,
       tglLahir,
       umur: body.umur !== undefined ? Number(body.umur) : calcAgeYears(tglLahir),
@@ -460,6 +471,53 @@ export async function handleRajalSupabaseRequest<T>(
     return { survey: item } as unknown as T;
   }
 
+  if (rawPath === '/api/rajal/identifikasi/batch' && method === 'POST') {
+    if (!canEditRajalOperational(user)) throw new Error('Role Manajemen hanya memiliki akses baca.');
+    const kodePoli = String(body.kodePoli || '').trim();
+    if (!kodePoli || !canAccessRajalPoli(user, kodePoli)) {
+      throw new Error('Anda tidak memiliki akses input survey untuk poliklinik tersebut.');
+    }
+    const items = Array.isArray(body.items) ? (body.items as Array<Record<string, unknown>>) : [];
+    if (items.length === 0) throw new Error('Pilih minimal satu momen observasi.');
+    if (items.length > 20) throw new Error('Maksimal 20 momen per penyimpanan batch.');
+    const tanggal = String(body.tanggal || getWibToday()).slice(0, 10);
+    const noRm = String(body.noRm || '').trim();
+    const profesi = String(body.profesi || 'Perawat').trim();
+    const namaPetugas = String(body.namaPetugas || '').trim();
+    const nowIso = new Date().toISOString();
+    const created: RajalIdentifikasiSurvey[] = [];
+    items.forEach((raw, idx) => {
+      const tn = asYesNo(raw.tanyaNama);
+      const tl = asYesNo(raw.tanyaTglLahir);
+      const vb = asYesNo(raw.verbal);
+      const vs = asYesNo(raw.visual);
+      const rowPoli = String(raw.kodePoli || kodePoli).trim();
+      if (!canAccessRajalPoli(user, rowPoli)) return;
+      const survey: RajalIdentifikasiSurvey = {
+        id: `RJ-ID-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+        tanggal,
+        kodePoli: rowPoli,
+        profesi: String(raw.profesi || profesi),
+        namaPetugas: String(raw.namaPetugas || namaPetugas),
+        momen: String(raw.momen || 'Sebelum Pemeriksaan Pasien'),
+        noRm: String(raw.noRm || noRm),
+        tanyaNama: tn,
+        tanyaTglLahir: tl,
+        verbal: vb,
+        visual: vs,
+        patuh: computeIdentifikasiPatuh(tn, tl, vb, vs),
+        catatan: String(raw.catatan || body.catatan || ''),
+        observer: user.namaLengkap,
+        updatedAt: nowIso,
+      };
+      state.identifikasi.unshift(survey);
+      created.push(survey);
+    });
+    if (created.length === 0) throw new Error('Tidak ada observasi yang diizinkan untuk disimpan.');
+    await persistState(state);
+    return { surveys: created, count: created.length } as unknown as T;
+  }
+
   const idMatch = rawPath.match(/^\/api\/rajal\/identifikasi\/([^/]+)$/);
   if (idMatch && method === 'DELETE') {
     if (!canDeleteRajal(user)) throw new Error('Role Anda tidak memiliki izin menghapus observasi.');
@@ -546,6 +604,44 @@ export async function handleRajalSupabaseRequest<T>(
     const idx = state.polis.findIndex((p) => p.kodePoli === kodePoli);
     if (idx >= 0) state.polis[idx] = next;
     else state.polis.push(next);
+    await persistState(state);
+    return { polis: state.polis } as unknown as T;
+  }
+
+  if (rawPath === '/api/rajal/master/polis' && method === 'POST') {
+    if (!canManageRajalMaster(user)) throw new Error('Hanya Super Admin, Manajemen, atau Ka. Instalasi yang dapat menambah master poliklinik.');
+    const kodePoli = String(body.kodePoli || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (!kodePoli) throw new Error('Kode poliklinik wajib diisi (huruf/angka/tanda hubung).');
+    if (state.polis.some((p) => p.kodePoli === kodePoli)) {
+      throw new Error(`Kode poliklinik ${kodePoli} sudah terdaftar.`);
+    }
+    const next: RajalPoli = {
+      kodePoli,
+      namaPoli: String(body.namaPoli || kodePoli).trim(),
+      lokasi: String(body.lokasi || 'Lantai 1').trim(),
+      isKlinis: body.isKlinis !== false,
+      jamBukaStd: String(body.jamBukaStd || '07:30').slice(0, 5),
+      jamTutupStd: String(body.jamTutupStd || '14:30').slice(0, 5),
+      hariPraktik: String(body.hariPraktik || 'Senin - Jumat'),
+      dpjpUtama: String(body.dpjpUtama || ''),
+      kuotaHarian: Math.max(0, Number(body.kuotaHarian) || 30),
+      statusAktif: body.statusAktif !== false,
+    };
+    state.polis.push(next);
+    await persistState(state);
+    return { poli: next, polis: state.polis } as unknown as T;
+  }
+
+  const poliDelMatch = rawPath.match(/^\/api\/rajal\/master\/polis\/([^/]+)$/);
+  if (poliDelMatch && method === 'DELETE') {
+    if (!canManageRajalMaster(user)) throw new Error('Hanya Super Admin, Manajemen, atau Ka. Instalasi yang dapat menghapus master poliklinik.');
+    const kodePoli = decodeURIComponent(poliDelMatch[1]).trim().toUpperCase();
+    const idx = state.polis.findIndex((p) => p.kodePoli === kodePoli);
+    if (idx === -1) throw new Error('Poliklinik tidak ditemukan.');
+    if (state.visits.some((v) => v.kodePoli === kodePoli)) {
+      throw new Error(`Poliklinik ${kodePoli} sudah memiliki riwayat kunjungan. Nonaktifkan statusnya sebagai ganti menghapus.`);
+    }
+    state.polis.splice(idx, 1);
     await persistState(state);
     return { polis: state.polis } as unknown as T;
   }

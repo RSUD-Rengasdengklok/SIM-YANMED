@@ -6,8 +6,10 @@ import {
   Clock,
   Download,
   FileBarChart2,
+  FileDown,
   HelpCircle,
   History,
+  Layers,
   LayoutDashboard,
   Pencil,
   Plus,
@@ -35,8 +37,10 @@ import {
   canDeleteRajal,
   canEditRajalOperational,
   canManageRajalMaster,
+  computeInmSampleTarget,
   computeRajalAnalytics,
   computeRajalReminders,
+  computeSlovinSampleTarget,
   filterRajalPolisForUser,
   getMonthsForTriwulan,
   getWibToday,
@@ -45,12 +49,17 @@ import {
 import { MONTH_NAMES_ID } from '../shared/unitsData';
 import { formatDmy } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
-import { exportRajalVisitsCsv } from '../lib/rajalExports';
+import {
+  exportRajalSurveyInmCsv,
+  exportRajalSurveyInmPdf,
+  exportRajalVisitsCsv,
+} from '../lib/rajalExports';
 import { RajalDashboardPanel } from './RajalDashboardPanel';
 import { RajalCompliancePanel } from './RajalCompliancePanel';
 import { RajalMasterPanel, RajalReportPanel } from './RajalReportMasterPanel';
 import {
   RajalConfirmDeleteModal,
+  RajalIdentifikasiBatchModal,
   RajalIdentifikasiModal,
   RajalJamBukaModal,
   RajalLogModal,
@@ -116,13 +125,20 @@ export function RajalView({
   // Modal states
   const [visitModalOpen, setVisitModalOpen] = useState(false);
   const [editVisit, setEditVisit] = useState<RajalVisit | null>(null);
+  const [quickPoli, setQuickPoli] = useState<string | undefined>(undefined);
   const [jbModalOpen, setJbModalOpen] = useState(false);
   const [editJb, setEditJb] = useState<RajalJamBuka | null>(null);
   const [idModalOpen, setIdModalOpen] = useState(false);
+  const [batchIdModalOpen, setBatchIdModalOpen] = useState(false);
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [editLog, setEditLog] = useState<RajalSkpKendalaLog | null>(null);
   const [editPoli, setEditPoli] = useState<RajalPoli | null>(null);
+  const [createPoliOpen, setCreatePoliOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+
+  // Survey INM calculator states
+  const [svMetode, setSvMetode] = useState<'PMKP_INM' | 'SLOVIN'>('PMKP_INM');
+  const [svManualN, setSvManualN] = useState<string>('');
 
   const canMaster = canManageRajalMaster(user);
   const canEdit = canEditRajalOperational(user);
@@ -674,22 +690,35 @@ export function RajalView({
                         {sn ? 'Tutup Sensus' : jb ? `Buka ${jb.jamAktual}` : 'Belum Input'}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] pt-2 border-t border-[#EBF2EE] dark:border-[#1D2F27] font-mono tabular-nums">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] pt-2 border-t border-[#EBF2EE] dark:border-[#1D2F27] font-mono tabular-nums">
                       <span className="text-[#0F1E17] dark:text-white font-semibold">
                         {pv.length} kunj · {waiting} tunggu
                       </span>
                       {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditJb(jb ?? null);
-                            setSelectedPoli(p.kodePoli);
-                            setJbModalOpen(true);
-                          }}
-                          className="font-sans font-semibold text-[#15803D] dark:text-emerald-400 hover:underline cursor-pointer"
-                        >
-                          {jb ? 'Ubah Jam' : 'Catat Jam'}
-                        </button>
+                        <div className="inline-flex items-center gap-2 font-sans">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditVisit(null);
+                              setQuickPoli(p.kodePoli);
+                              setVisitModalOpen(true);
+                            }}
+                            className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md bg-[#ECFDF5] dark:bg-[#0E2B20] text-[#15803D] dark:text-emerald-300 font-bold hover:bg-[#DCFCE7] dark:hover:bg-[#143D2D] cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" /> Pasien
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditJb(jb ?? null);
+                              setQuickPoli(p.kodePoli);
+                              setJbModalOpen(true);
+                            }}
+                            className="font-semibold text-[#55695E] dark:text-[#9BB2A5] hover:text-[#15803D] dark:hover:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            {jb ? 'Ubah Jam' : 'Catat Jam'}
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -735,7 +764,7 @@ export function RajalView({
                             <td className="px-3 py-2.5">
                               <div className="font-semibold text-[#0F1E17] dark:text-white">{v.namaPasien}</div>
                               <div className="text-[11px] font-mono text-[#55695E] dark:text-[#9BB2A5]">
-                                {v.noRm} · {v.jenisPasien} · {v.jaminan}
+                                {v.noRm} · {v.jenisPasien} · {v.jaminan} · Sesi {v.sesiPelayanan || 'Pagi'}
                               </div>
                             </td>
                             <td className="px-3 py-2.5">
@@ -1047,187 +1076,427 @@ export function RajalView({
         </div>
       )}
 
-      {activeTab === 'identifikasi' && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
-              <div className="text-xs font-semibold text-[#55695E] dark:text-[#9BB2A5]">
-                Capaian Identifikasi INM-03
-              </div>
-              <div className="text-3xl font-extrabold font-mono tabular-nums text-[#15803D] dark:text-emerald-400 mt-1">
-                {analytics.kpi.idPercent === null ? '-' : `${analytics.kpi.idPercent.toFixed(1)}%`}
-              </div>
-              <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums mt-1">
-                {analytics.kpi.idNum}/{analytics.kpi.idDen} observasi patuh · Target 100%
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
-              <div className="text-xs font-semibold text-[#55695E] dark:text-[#9BB2A5]">
-                Target Sampel INM (&lt;64/64/20%/128)
-              </div>
-              <div className="text-3xl font-extrabold font-mono tabular-nums text-[#0F1E17] dark:text-white mt-1">
-                {analytics.kpi.idDen}
-                <span className="text-base font-semibold text-[#55695E] dark:text-[#9BB2A5]">
-                  {' '}/ {analytics.kpi.idSampleTarget}
-                </span>
-              </div>
-              <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums mt-1">
-                Pembanding Slovin e=5%: {analytics.kpi.idSampleTargetSlovin} obs
-              </div>
-            </div>
-            <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4 flex flex-col justify-between gap-2">
-              <div className="text-xs text-[#55695E] dark:text-[#9BB2A5]">
-                Setiap observasi otomatis disinkronkan ke indikator <strong className="text-[#0F1E17] dark:text-white">INM-03</strong> &amp; <strong className="text-[#0F1E17] dark:text-white">IMPRS-01</strong> di Menu Mutu PMKP.
-              </div>
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => setIdModalOpen(true)}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Tambah Observasi
-                </button>
-              )}
-            </div>
-          </div>
+      {activeTab === 'identifikasi' && (() => {
+        const parsedManualN = Number(svManualN);
+        const effN =
+          svManualN.trim() !== '' && Number.isFinite(parsedManualN) && parsedManualN > 0
+            ? Math.round(parsedManualN)
+            : analytics.kpi.idPopulasiN;
+        const effTarget =
+          svMetode === 'PMKP_INM'
+            ? computeInmSampleTarget(effN)
+            : computeSlovinSampleTarget(effN, 0.05);
+        const quotaPct = effTarget > 0 ? Math.min(100, (analytics.kpi.idDen / effTarget) * 100) : 0;
+        const idPct = analytics.kpi.idPercent;
+        const idStatusText = idPct === null ? 'TDD' : idPct >= 100 ? 'TERCAPAI' : 'EVALUASI';
+        const idStatusCls =
+          idPct === null
+            ? 'text-slate-500 dark:text-slate-400'
+            : idPct >= 100
+              ? 'text-sky-600 dark:text-sky-400'
+              : 'text-rose-600 dark:text-rose-400';
+        const gagal = analytics.identifikasiKomponenGagal;
+        const metodeLabel =
+          svMetode === 'PMKP_INM' ? 'PMKP / INM (<64 / 64 / 20% / 128)' : 'Slovin (e = 5%)';
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
-              <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white mb-3">
-                Kepatuhan per Profesi Petugas
-              </h3>
-              <div className="space-y-2.5">
-                {analytics.identifikasiByProfesi.length === 0 ? (
-                  <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">Belum ada data observasi.</p>
-                ) : (
-                  analytics.identifikasiByProfesi.map((row) => (
-                    <div key={row.profesi} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-[#0F1E17] dark:text-white">{row.profesi}</span>
-                        <span className="font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5]">
-                          {row.patuh}/{row.total} ({row.percent.toFixed(1)}%)
-                        </span>
-                      </div>
-                      <div className="h-2 rounded-full bg-[#E6EEE9] dark:bg-[#1E3129] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${row.percent >= 100 ? 'bg-[#15803D]' : 'bg-amber-500'}`}
-                          style={{ width: `${Math.min(100, row.percent)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))
-                )}
+        return (
+          <div className="space-y-4">
+            {/* Calculator Toolbar & Export Actions */}
+            <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="text-[11px] font-bold text-[#55695E] dark:text-[#9BB2A5]">
+                    Metode Sampel:
+                  </label>
+                  <div className="inline-flex rounded-xl bg-[#F3F6F4] dark:bg-[#0D1813] border border-[#DCE5DF] dark:border-[#243B31] p-0.5">
+                    {(
+                      [
+                        ['PMKP_INM', 'PMKP/INM'],
+                        ['SLOVIN', 'Slovin (5%)'],
+                      ] as const
+                    ).map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        onClick={() => setSvMetode(k)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                          svMetode === k
+                            ? 'bg-[#064E3B] dark:bg-[#15803D] text-white'
+                            : 'text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="inline-flex items-center gap-1.5">
+                    <label className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
+                      Populasi N:
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={svManualN}
+                      onChange={(e) => setSvManualN(e.target.value)}
+                      placeholder={String(analytics.kpi.idPopulasiN)}
+                      aria-label="Override Populasi N"
+                      className="w-24 px-2.5 py-1.5 rounded-lg bg-[#F3F6F4] dark:bg-[#0D1813] border border-[#DCE5DF] dark:border-[#243B31] text-xs font-mono tabular-nums text-[#0F1E17] dark:text-white focus:outline-none focus:border-[#15803D]"
+                    />
+                    {svManualN !== '' && (
+                      <button
+                        type="button"
+                        onClick={() => setSvManualN('')}
+                        className="text-[11px] font-semibold text-[#15803D] dark:text-emerald-400 hover:underline cursor-pointer"
+                      >
+                        Auto
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      exportRajalSurveyInmCsv(filteredIdentifikasi, bundle.polis, periodLabel);
+                      onToast('CSV Survey INM berhasil diunduh.', 'success');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-xs font-semibold text-[#0F1E17] dark:text-white hover:bg-[#EBF2EE] dark:hover:bg-[#1E3129] cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" /> CSV INM
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      exportRajalSurveyInmPdf(
+                        analytics,
+                        filteredIdentifikasi,
+                        bundle.polis,
+                        periodLabel,
+                        { metodeLabel, populasiN: effN, targetSampel: effTarget },
+                        user.namaLengkap || ''
+                      );
+                      onToast('Form PMKP PDF INM berhasil diunduh.', 'success');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#064E3B] hover:bg-[#053b2d] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    <FileDown className="w-3.5 h-3.5" /> Form PMKP PDF
+                  </button>
+                  {canEdit && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setBatchIdModalOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#15803D] text-[#15803D] dark:text-emerald-400 text-xs font-bold hover:bg-[#ECFDF5] dark:hover:bg-[#0E2B20] cursor-pointer whitespace-nowrap"
+                      >
+                        <Layers className="w-3.5 h-3.5" /> Batch Multi-Momen
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIdModalOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Tambah Observasi
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Sample Quota Progress */}
+              <div className="pt-2 border-t border-[#E6EEE9] dark:border-[#1E3129] space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-[#0F1E17] dark:text-white">
+                    Kuota Sampel ({metodeLabel}) — Populasi N ={' '}
+                    <span className="font-mono tabular-nums">{effN}</span>
+                  </span>
+                  <span className="font-mono tabular-nums font-bold text-[#0F1E17] dark:text-white">
+                    {analytics.kpi.idDen} / {effTarget} sampel ({quotaPct.toFixed(0)}%)
+                  </span>
+                </div>
+                <div className="h-2.5 rounded-full bg-[#E6EEE9] dark:bg-[#1E3129] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      analytics.kpi.idDen >= effTarget && effTarget > 0 ? 'bg-[#15803D]' : 'bg-sky-600'
+                    }`}
+                    style={{ width: `${quotaPct}%` }}
+                  />
+                </div>
               </div>
             </div>
 
-            <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
-              <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white mb-3">
-                Kepatuhan per 6 Momen Identifikasi
-              </h3>
-              <div className="space-y-2.5">
-                {analytics.identifikasiByMomen.length === 0 ? (
-                  <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">Belum ada data observasi.</p>
-                ) : (
-                  analytics.identifikasiByMomen.map((row) => (
-                    <div key={row.momen} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs gap-2">
-                        <span className="font-semibold text-[#0F1E17] dark:text-white truncate">{row.momen}</span>
-                        <span className="font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5] shrink-0">
-                          {row.patuh}/{row.total} ({row.percent.toFixed(1)}%)
-                        </span>
-                      </div>
-                      <div className="h-2 rounded-full bg-[#E6EEE9] dark:bg-[#1E3129] overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${row.percent >= 100 ? 'bg-[#064E3B]' : 'bg-amber-500'}`}
-                          style={{ width: `${Math.min(100, row.percent)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
-            <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129]">
-              <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
-                Log Observasi Identifikasi Pasien — {periodLabel} ({filteredIdentifikasi.length})
-              </h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] text-left">
-                    <th className="px-3 py-2.5 font-semibold">Tanggal</th>
-                    <th className="px-3 py-2.5 font-semibold">Poli &amp; Profesi</th>
-                    <th className="px-3 py-2.5 font-semibold">Momen</th>
-                    <th className="px-3 py-2.5 font-semibold text-center">Nama</th>
-                    <th className="px-3 py-2.5 font-semibold text-center">Tgl Lahir</th>
-                    <th className="px-3 py-2.5 font-semibold text-center">Verbal</th>
-                    <th className="px-3 py-2.5 font-semibold text-center">Visual</th>
-                    <th className="px-3 py-2.5 font-semibold">Hasil</th>
-                    {canDel && <th className="px-3 py-2.5 font-semibold text-right">Hapus</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27]">
-                  {filteredIdentifikasi.length === 0 ? (
+            {/* Official 5-Row DATA LAPORAN INM Table + Failed Components Analysis */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
+                <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129] flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+                      DATA LAPORAN INM — Kepatuhan Identifikasi Pasien
+                    </h3>
+                    <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                      Auto-sync ke INM-03 &amp; IMPRS-01 Menu Mutu PMKP · {periodLabel}
+                    </p>
+                  </div>
+                  <span className={`text-xs font-extrabold font-mono whitespace-nowrap ${idStatusCls}`}>
+                    {idStatusText}
+                  </span>
+                </div>
+                <table className="w-full text-xs">
+                  <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27]">
                     <tr>
-                      <td colSpan={9} className="px-4 py-8 text-center text-[#55695E] dark:text-[#9BB2A5]">
-                        Belum ada observasi identifikasi pada periode ini.
+                      <td className="px-4 py-2.5 font-medium text-[#55695E] dark:text-[#9BB2A5]">
+                        1. Numerator (Observasi patuh seluruh 4 kriteria)
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums font-bold text-[#0F1E17] dark:text-white">
+                        {analytics.kpi.idNum}
                       </td>
                     </tr>
+                    <tr>
+                      <td className="px-4 py-2.5 font-medium text-[#55695E] dark:text-[#9BB2A5]">
+                        2. Denominator (Total observasi identifikasi pasien)
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums font-bold text-[#0F1E17] dark:text-white">
+                        {analytics.kpi.idDen}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-2.5 font-medium text-[#55695E] dark:text-[#9BB2A5]">
+                        3. Capaian Mutu (%)
+                      </td>
+                      <td className={`px-4 py-2.5 text-right font-mono tabular-nums text-base font-extrabold ${idStatusCls}`}>
+                        {idPct === null ? 'TDD' : `${idPct.toFixed(1)}%`}
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-2.5 font-medium text-[#55695E] dark:text-[#9BB2A5]">
+                        4. Standar Target Capaian Mutu (%)
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono tabular-nums font-bold text-[#0F1E17] dark:text-white">
+                        100%
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="px-4 py-2.5 font-medium text-[#55695E] dark:text-[#9BB2A5]">
+                        5. Status Capaian
+                      </td>
+                      <td className={`px-4 py-2.5 text-right font-extrabold whitespace-nowrap ${idStatusCls}`}>
+                        {idStatusText}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="lg:col-span-5 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4 flex flex-col justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+                    Analisis Komponen Tidak Patuh
+                  </h3>
+                  <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] mt-0.5">
+                    Rincian kriteria yang paling sering terlewat oleh petugas
+                  </p>
+                </div>
+                <div className="space-y-2.5">
+                  {(
+                    [
+                      ['Tidak Tanya Nama Lengkap', gagal.tanyaNama],
+                      ['Tidak Tanya Tanggal Lahir', gagal.tanyaTglLahir],
+                      ['Tidak Konfirmasi Verbal', gagal.verbal],
+                      ['Tidak Verifikasi Visual (Gelang/RM)', gagal.visual],
+                    ] as const
+                  ).map(([lbl, cnt]) => {
+                    const base = Math.max(1, gagal.totalTidakPatuh);
+                    const pct = gagal.totalTidakPatuh > 0 ? Math.min(100, (cnt / base) * 100) : 0;
+                    return (
+                      <div key={lbl} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-medium text-[#0F1E17] dark:text-white truncate">{lbl}</span>
+                          <span className={`font-mono tabular-nums font-bold shrink-0 ${cnt > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[#55695E] dark:text-[#9BB2A5]'}`}>
+                            {cnt} kasus
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#E6EEE9] dark:bg-[#1E3129] overflow-hidden">
+                          <div className="h-full rounded-full bg-rose-500" style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="pt-2 border-t border-[#E6EEE9] dark:border-[#1E3129] flex items-center justify-between text-xs">
+                  <span className="font-semibold text-[#55695E] dark:text-[#9BB2A5]">Total Observasi Tidak Patuh</span>
+                  <span className={`font-mono tabular-nums font-extrabold ${gagal.totalTidakPatuh > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[#15803D] dark:text-emerald-400'}`}>
+                    {gagal.totalTidakPatuh} obs
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* 3-Column Breakdown: Unit / Poliklinik, 6 Momen, Profesi */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
+                <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white mb-3">
+                  Per Unit / Poliklinik
+                </h3>
+                <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                  {analytics.identifikasiByUnit.length === 0 ? (
+                    <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">Belum ada data observasi.</p>
                   ) : (
-                    filteredIdentifikasi.map((s) => (
-                      <tr key={s.id} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
-                        <td className="px-3 py-2 font-mono tabular-nums whitespace-nowrap text-[#55695E] dark:text-[#9BB2A5]">
-                          {formatDmy(s.tanggal)}
-                        </td>
-                        <td className="px-3 py-2">
-                          <div className="font-semibold text-[#0F1E17] dark:text-white">{poliName(s.kodePoli)}</div>
-                          <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-                            {s.profesi} · {s.namaPetugas || '-'}
-                          </div>
-                        </td>
-                        <td className="px-3 py-2 max-w-[200px] text-[#55695E] dark:text-[#9BB2A5]">{s.momen}</td>
-                        <td className="px-3 py-2 text-center font-semibold">{s.tanyaNama}</td>
-                        <td className="px-3 py-2 text-center font-semibold">{s.tanyaTglLahir}</td>
-                        <td className="px-3 py-2 text-center font-semibold">{s.verbal}</td>
-                        <td className="px-3 py-2 text-center font-semibold">{s.visual}</td>
-                        <td
-                          className={`px-3 py-2 font-bold whitespace-nowrap ${
-                            s.patuh ? 'text-[#15803D] dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                          }`}
-                        >
-                          {s.patuh ? 'Patuh' : 'Tidak Patuh'}
-                        </td>
-                        {canDel && (
-                          <td className="px-3 py-2 text-right">
-                            <button
-                              type="button"
-                              aria-label="Hapus observasi"
-                              onClick={() =>
-                                setDeleteTarget({
-                                  title: 'Hapus Observasi Identifikasi?',
-                                  message: `Observasi tanggal ${formatDmy(s.tanggal)} di ${poliName(s.kodePoli)} akan dihapus.`,
-                                  endpoint: `/api/rajal/identifikasi/${encodeURIComponent(s.id)}`,
-                                })
-                              }
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        )}
-                      </tr>
+                    analytics.identifikasiByUnit.map((row) => (
+                      <div key={row.kodePoli} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-semibold text-[#0F1E17] dark:text-white truncate">{row.namaPoli}</span>
+                          <span className="font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5] shrink-0">
+                            {row.patuh}/{row.total} ({row.percent.toFixed(1)}%)
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#E6EEE9] dark:bg-[#1E3129] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${row.percent >= 100 ? 'bg-sky-600' : 'bg-rose-500'}`}
+                            style={{ width: `${Math.min(100, row.percent)}%` }}
+                          />
+                        </div>
+                      </div>
                     ))
                   )}
-                </tbody>
-              </table>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
+                <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white mb-3">
+                  Per 6 Momen Identifikasi
+                </h3>
+                <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                  {analytics.identifikasiByMomen.length === 0 ? (
+                    <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">Belum ada data observasi.</p>
+                  ) : (
+                    analytics.identifikasiByMomen.map((row) => (
+                      <div key={row.momen} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-semibold text-[#0F1E17] dark:text-white truncate">{row.momen}</span>
+                          <span className="font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5] shrink-0">
+                            {row.patuh}/{row.total} ({row.percent.toFixed(1)}%)
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#E6EEE9] dark:bg-[#1E3129] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${row.percent >= 100 ? 'bg-[#064E3B]' : 'bg-amber-500'}`}
+                            style={{ width: `${Math.min(100, row.percent)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4">
+                <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white mb-3">
+                  Per Profesi Petugas
+                </h3>
+                <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                  {analytics.identifikasiByProfesi.length === 0 ? (
+                    <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">Belum ada data observasi.</p>
+                  ) : (
+                    analytics.identifikasiByProfesi.map((row) => (
+                      <div key={row.profesi} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-semibold text-[#0F1E17] dark:text-white truncate">{row.profesi}</span>
+                          <span className="font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5] shrink-0">
+                            {row.patuh}/{row.total} ({row.percent.toFixed(1)}%)
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-[#E6EEE9] dark:bg-[#1E3129] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${row.percent >= 100 ? 'bg-[#15803D]' : 'bg-amber-500'}`}
+                            style={{ width: `${Math.min(100, row.percent)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
+              <div className="px-4 py-3 border-b border-[#E6EEE9] dark:border-[#1E3129]">
+                <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+                  Log Observasi Identifikasi Pasien — {periodLabel} ({filteredIdentifikasi.length})
+                </h3>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] text-left">
+                      <th className="px-3 py-2.5 font-semibold">Tanggal</th>
+                      <th className="px-3 py-2.5 font-semibold">Poli &amp; Profesi</th>
+                      <th className="px-3 py-2.5 font-semibold">Momen</th>
+                      <th className="px-3 py-2.5 font-semibold text-center">Nama</th>
+                      <th className="px-3 py-2.5 font-semibold text-center">Tgl Lahir</th>
+                      <th className="px-3 py-2.5 font-semibold text-center">Verbal</th>
+                      <th className="px-3 py-2.5 font-semibold text-center">Visual</th>
+                      <th className="px-3 py-2.5 font-semibold">Hasil</th>
+                      {canDel && <th className="px-3 py-2.5 font-semibold text-right">Hapus</th>}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27]">
+                    {filteredIdentifikasi.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="px-4 py-8 text-center text-[#55695E] dark:text-[#9BB2A5]">
+                          Belum ada observasi identifikasi pada periode ini.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredIdentifikasi.map((s) => (
+                        <tr key={s.id} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
+                          <td className="px-3 py-2 font-mono tabular-nums whitespace-nowrap text-[#55695E] dark:text-[#9BB2A5]">
+                            {formatDmy(s.tanggal)}
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="font-semibold text-[#0F1E17] dark:text-white">{poliName(s.kodePoli)}</div>
+                            <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                              {s.profesi} · {s.namaPetugas || '-'}
+                            </div>
+                          </td>
+                          <td className="px-3 py-2 max-w-[200px] text-[#55695E] dark:text-[#9BB2A5]">{s.momen}</td>
+                          <td className="px-3 py-2 text-center font-semibold">{s.tanyaNama}</td>
+                          <td className="px-3 py-2 text-center font-semibold">{s.tanyaTglLahir}</td>
+                          <td className="px-3 py-2 text-center font-semibold">{s.verbal}</td>
+                          <td className="px-3 py-2 text-center font-semibold">{s.visual}</td>
+                          <td
+                            className={`px-3 py-2 font-bold whitespace-nowrap ${
+                              s.patuh ? 'text-[#15803D] dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {s.patuh ? 'Patuh' : 'Tidak Patuh'}
+                          </td>
+                          {canDel && (
+                            <td className="px-3 py-2 text-right">
+                              <button
+                                type="button"
+                                aria-label="Hapus observasi"
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    title: 'Hapus Observasi Identifikasi?',
+                                    message: `Observasi tanggal ${formatDmy(s.tanggal)} di ${poliName(s.kodePoli)} akan dihapus.`,
+                                    endpoint: `/api/rajal/identifikasi/${encodeURIComponent(s.id)}`,
+                                  })
+                                }
+                                className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {activeTab === 'kepatuhan' && (
         <RajalCompliancePanel
@@ -1272,7 +1541,21 @@ export function RajalView({
         <RajalMasterPanel
           polis={bundle.polis}
           references={bundle.references}
-          onEditPoli={(p) => setEditPoli(p)}
+          onAddPoli={() => {
+            setEditPoli(null);
+            setCreatePoliOpen(true);
+          }}
+          onEditPoli={(p) => {
+            setCreatePoliOpen(false);
+            setEditPoli(p);
+          }}
+          onDeletePoli={(p: RajalPoli) =>
+            setDeleteTarget({
+              title: 'Hapus Unit / Poliklinik?',
+              message: `Unit "${p.kodePoli} — ${p.namaPoli}" akan dihapus. Penghapusan ditolak jika unit sudah memiliki riwayat kunjungan.`,
+              endpoint: `/api/rajal/master/polis/${encodeURIComponent(p.kodePoli)}`,
+            })
+          }
           onDeleteRef={(r: RajalRefItem) =>
             setDeleteTarget({
               title: 'Hapus Referensi?',
@@ -1291,14 +1574,16 @@ export function RajalView({
         editItem={editVisit}
         polis={allowedPolis}
         references={bundle.references}
-        defaultPoli={selectedPoli === 'ALL' ? undefined : selectedPoli}
+        defaultPoli={quickPoli || (selectedPoli === 'ALL' ? undefined : selectedPoli)}
         onClose={() => {
           setVisitModalOpen(false);
           setEditVisit(null);
+          setQuickPoli(undefined);
         }}
         onSaved={() => {
           setVisitModalOpen(false);
           setEditVisit(null);
+          setQuickPoli(undefined);
           loadData(true);
         }}
         onToast={onToast}
@@ -1307,15 +1592,17 @@ export function RajalView({
       <RajalJamBukaModal
         open={jbModalOpen}
         polis={allowedPolis}
-        defaultPoli={selectedPoli === 'ALL' ? undefined : selectedPoli}
+        defaultPoli={quickPoli || (selectedPoli === 'ALL' ? undefined : selectedPoli)}
         editItem={editJb}
         onClose={() => {
           setJbModalOpen(false);
           setEditJb(null);
+          setQuickPoli(undefined);
         }}
         onSaved={() => {
           setJbModalOpen(false);
           setEditJb(null);
+          setQuickPoli(undefined);
           loadData(true);
         }}
         onToast={onToast}
@@ -1329,6 +1616,19 @@ export function RajalView({
         onClose={() => setIdModalOpen(false)}
         onSaved={() => {
           setIdModalOpen(false);
+          loadData(true);
+        }}
+        onToast={onToast}
+      />
+
+      <RajalIdentifikasiBatchModal
+        open={batchIdModalOpen}
+        polis={allowedPolis}
+        references={bundle.references}
+        defaultPoli={selectedPoli === 'ALL' ? undefined : selectedPoli}
+        onClose={() => setBatchIdModalOpen(false)}
+        onSaved={() => {
+          setBatchIdModalOpen(false);
           loadData(true);
         }}
         onToast={onToast}
@@ -1352,9 +1652,14 @@ export function RajalView({
 
       <RajalPoliEditModal
         poli={editPoli}
-        onClose={() => setEditPoli(null)}
+        createMode={createPoliOpen}
+        onClose={() => {
+          setEditPoli(null);
+          setCreatePoliOpen(false);
+        }}
         onSaved={() => {
           setEditPoli(null);
+          setCreatePoliOpen(false);
           loadData(true);
         }}
         onToast={onToast}

@@ -1908,12 +1908,16 @@ export interface RajalPoli {
   statusAktif: boolean;
 }
 
+export type RajalSesiPelayanan = 'Pagi' | 'Siang';
+
 export interface RajalVisit {
   id: string;
   tanggal: string; // YYYY-MM-DD
+  sesiPelayanan?: RajalSesiPelayanan;
   kodePoli: string;
   noRm: string;
   namaPasien: string;
+  nik?: string;
   jk: 'L' | 'P';
   tglLahir: string; // YYYY-MM-DD
   umur: number;
@@ -2185,6 +2189,7 @@ export interface RajalAnalyticsResult {
     idPercent: number | null;
     idNum: number;
     idDen: number;
+    idPopulasiN: number;
     idSampleTarget: number;
     idSampleTargetSlovin: number;
   };
@@ -2214,8 +2219,16 @@ export interface RajalAnalyticsResult {
   disposisiBreakdown: Array<{ label: string; count: number }>;
   ikpBreakdown: Array<{ label: string; count: number }>;
   penyebabLamaBreakdown: Array<{ label: string; count: number }>;
+  identifikasiByUnit: Array<{ kodePoli: string; namaPoli: string; patuh: number; total: number; percent: number }>;
   identifikasiByProfesi: Array<{ profesi: string; patuh: number; total: number; percent: number }>;
   identifikasiByMomen: Array<{ momen: string; patuh: number; total: number; percent: number }>;
+  identifikasiKomponenGagal: {
+    tanyaNama: number;
+    tanyaTglLahir: number;
+    verbal: number;
+    visual: number;
+    totalTidakPatuh: number;
+  };
   dailyCompliance: RajalDailyComplianceRow[];
   skpSummary: Array<{ subKategori: string; label: string; percent: number | null; count: number }>;
   ikmAvg: number | null;

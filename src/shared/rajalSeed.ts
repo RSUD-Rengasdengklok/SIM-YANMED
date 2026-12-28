@@ -161,9 +161,11 @@ export function createInitialRajalSeed(): RajalStateBundle {
           visits.push({
             id: `RJ-KJ-${String(vIdx++).padStart(4, '0')}`,
             tanggal: tgl,
+            sesiPelayanan: Number(daftar.slice(0, 2)) >= 12 ? 'Siang' : 'Pagi',
             kodePoli: poli.kodePoli,
             noRm: rmNum,
             namaPasien: name,
+            nik: '',
             jk: name.startsWith('Tn.') ? 'L' : 'P',
             tglLahir: `${birthYear}-${String(((vIdx % 12) || 1)).padStart(2, '0')}-14`,
             umur: age,

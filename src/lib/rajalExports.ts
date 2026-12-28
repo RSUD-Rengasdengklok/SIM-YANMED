@@ -3,6 +3,7 @@ import autoTable from 'jspdf-autotable';
 import PptxGenJS from 'pptxgenjs';
 import type {
   RajalAnalyticsResult,
+  RajalIdentifikasiSurvey,
   RajalPoli,
   RajalReportSignatories,
   RajalSkpKendalaLog,
@@ -663,6 +664,7 @@ export function exportRajalVisitsCsv(visits: RajalVisit[], polis: RajalPoli[], l
   const headers = [
     'ID',
     'Tanggal',
+    'Sesi',
     'Poliklinik',
     'No. RM',
     'Nama Pasien',
@@ -689,6 +691,7 @@ export function exportRajalVisitsCsv(visits: RajalVisit[], polis: RajalPoli[], l
     [
       v.id,
       v.tanggal,
+      v.sesiPelayanan || 'Pagi',
       poliName(v.kodePoli),
       v.noRm,
       v.namaPasien,
@@ -726,3 +729,189 @@ export function exportRajalVisitsCsv(visits: RajalVisit[], polis: RajalPoli[], l
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+export function exportRajalSurveyInmCsv(
+  surveys: RajalIdentifikasiSurvey[],
+  polis: RajalPoli[],
+  label: string
+): void {
+  const poliName = (kode: string) => polis.find((p) => p.kodePoli === kode)?.namaPoli ?? kode;
+  const headers = [
+    'ID Observasi',
+    'Tanggal',
+    'Poliklinik / Unit',
+    'Profesi',
+    'Nama Petugas',
+    'Momen Identifikasi',
+    'No. RM',
+    'Tanya Nama',
+    'Tanya Tgl Lahir',
+    'Verbal',
+    'Visual',
+    'Status Kepatuhan',
+    'Observer',
+    'Catatan',
+  ];
+  const rows = surveys.map((s) =>
+    [
+      s.id,
+      s.tanggal,
+      poliName(s.kodePoli),
+      s.profesi,
+      s.namaPetugas,
+      s.momen,
+      s.noRm,
+      s.tanyaNama,
+      s.tanyaTglLahir,
+      s.verbal,
+      s.visual,
+      s.patuh ? 'PATUH' : 'TIDAK PATUH',
+      s.observer,
+      s.catatan,
+    ]
+      .map(sanitizeCsvCell)
+      .join(',')
+  );
+
+  const csv = ['\uFEFF' + headers.map(sanitizeCsvCell).join(','), ...rows].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Survey_INM_Identifikasi_Rajal_${safePdfFile(label)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function exportRajalSurveyInmPdf(
+  analytics: RajalAnalyticsResult,
+  surveys: RajalIdentifikasiSurvey[],
+  polis: RajalPoli[],
+  periodLabel: string,
+  sampleInfo: { metodeLabel: string; populasiN: number; targetSampel: number },
+  observerName: string
+): void {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const poliName = (kode: string) =>
+    (polis.find((p) => p.kodePoli === kode)?.namaPoli ?? kode).replace('Poliklinik ', '');
+  const printedAt = formatIndoDateTime(new Date().toISOString());
+  const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
+
+  const idPct = analytics.kpi.idPercent;
+  const statusLabel = idPct === null ? 'TDD' : idPct >= 100 ? 'TERCAPAI' : 'EVALUASI';
+  const gagal = analytics.identifikasiKomponenGagal;
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(21, 128, 61);
+  doc.text('PEMERINTAH KABUPATEN KARAWANG · DINAS KESEHATAN', 105, 12, { align: 'center' });
+  doc.setFontSize(13.5);
+  doc.setTextColor(15, 30, 23);
+  doc.text('RSUD RENGASDENGKLOK', 105, 18, { align: 'center' });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    'Formulir Laporan INM-03 — Kepatuhan Identifikasi Pasien Instalasi Rawat Jalan (Zero-PII)',
+    105,
+    23,
+    { align: 'center' }
+  );
+  doc.setDrawColor(21, 128, 61);
+  doc.setLineWidth(0.7);
+  doc.line(14, 26, 196, 26);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 30, 23);
+  doc.text(`DATA LAPORAN INM — PERIODE: ${periodLabel}`, 14, 32.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.8);
+  doc.setTextColor(71, 85, 105);
+  doc.text(
+    `Metode Sampel: ${sampleInfo.metodeLabel}  |  Populasi N: ${sampleInfo.populasiN}  |  Target Sampel: ${sampleInfo.targetSampel}  |  Dicetak: ${printedAt}`,
+    14,
+    37
+  );
+
+  // Official 5-row summary table
+  autoTable(doc, {
+    startY: 40,
+    head: [['Komponen Indikator INM-03 / IMPRS-01', 'Nilai']],
+    body: [
+      ['1. Numerator (Jumlah observasi patuh 4 kriteria)', String(analytics.kpi.idNum)],
+      ['2. Denominator (Total observasi identifikasi pasien)', String(analytics.kpi.idDen)],
+      ['3. Capaian Mutu (%)', idPct === null ? 'TDD' : `${idPct.toFixed(1)}%`],
+      ['4. Standar Target Capaian Mutu (%)', '100%'],
+      ['5. Status Capaian', statusLabel],
+    ],
+    headStyles: { fillColor: [21, 128, 61] },
+    styles: { fontSize: 8.2, cellPadding: 2.3 },
+    columnStyles: { 1: { halign: 'right', fontStyle: 'bold', cellWidth: 45 } },
+  });
+
+  const yAfter5 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 76;
+  autoTable(doc, {
+    startY: yAfter5 + 4,
+    head: [['Analisis Komponen Tidak Patuh', 'Jumlah Gagal']],
+    body: [
+      ['Tidak Menanyakan Nama Lengkap', String(gagal.tanyaNama)],
+      ['Tidak Menanyakan Tanggal Lahir', String(gagal.tanyaTglLahir)],
+      ['Tidak Melakukan Verifikasi Verbal', String(gagal.verbal)],
+      ['Tidak Melakukan Verifikasi Visual', String(gagal.visual)],
+      ['Total Observasi Tidak Patuh', String(gagal.totalTidakPatuh)],
+    ],
+    headStyles: { fillColor: [6, 78, 59] },
+    styles: { fontSize: 7.8, cellPadding: 2 },
+    columnStyles: { 1: { halign: 'right', fontStyle: 'bold', cellWidth: 35 } },
+  });
+
+  const yAfterFail = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 112;
+  autoTable(doc, {
+    startY: yAfterFail + 4,
+    head: [['Unit / Poliklinik', 'Patuh', 'Total', '%'], ],
+    body:
+      analytics.identifikasiByUnit.length > 0
+        ? analytics.identifikasiByUnit.map((u) => [u.namaPoli, String(u.patuh), String(u.total), `${u.percent.toFixed(1)}%`])
+        : [['Belum ada data observasi pada periode ini', '0', '0', '-']],
+    headStyles: { fillColor: [21, 128, 61] },
+    styles: { fontSize: 7.4, cellPadding: 1.8 },
+  });
+
+  const yAfterUnit = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 140;
+  autoTable(doc, {
+    startY: yAfterUnit + 4,
+    head: [['Tgl', 'Unit', 'Profesi', 'Momen', 'Nama', 'Tgl Lhr', 'Verb', 'Vis', 'Hasil']],
+    body:
+      surveys.length > 0
+        ? surveys.slice(0, 40).map((s) => [
+            formatDmy(s.tanggal),
+            poliName(s.kodePoli),
+            s.profesi,
+            s.momen.length > 26 ? `${s.momen.slice(0, 26)}…` : s.momen,
+            s.tanyaNama,
+            s.tanyaTglLahir,
+            s.verbal,
+            s.visual,
+            s.patuh ? 'PATUH' : 'TIDAK',
+          ])
+        : [['-', '-', '-', 'Belum ada log observasi', '-', '-', '-', '-', '-']],
+    headStyles: { fillColor: [6, 78, 59] },
+    styles: { fontSize: 6.7, cellPadding: 1.4 },
+  });
+
+  const yEnd = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 220;
+  const sigY = yEnd > 245 ? (doc.addPage(), 25) : yEnd + 10;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(15, 30, 23);
+  doc.text(`Rengasdengklok, ${todayDmy}`, 142, sigY);
+  doc.text('Surveyor / Koordinator Mutu Rajal', 142, sigY + 5);
+  doc.setFont('helvetica', 'bold');
+  doc.text(observerName || '____________________________', 142, sigY + 21);
+
+  doc.save(`Form_PMKP_INM_Identifikasi_Rajal_${safePdfFile(periodLabel)}.pdf`);
+}
+
