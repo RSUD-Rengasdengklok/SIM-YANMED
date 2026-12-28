@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ClipboardCheck, Plus, Thermometer, Trash2, Wrench } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardCheck, Plus, ShieldCheck, Thermometer, Trash2, Wrench } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import {
   extractLabTargets,
@@ -16,11 +16,12 @@ interface LabShiftQcPanelProps {
   canWrite: boolean;
   onRefresh: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  onOpenAuditSkp?: () => void;
 }
 
 const QC_OPTIONS: LabQcStatus[] = ['In-Control (OK)', 'Warning', 'Out-of-Control'];
 
-export function LabShiftQcPanel({ state, canWrite, onRefresh, onToast }: LabShiftQcPanelProps) {
+export function LabShiftQcPanel({ state, canWrite, onRefresh, onToast, onOpenAuditSkp }: LabShiftQcPanelProps) {
   const [sub, setSub] = useState<'SHIFT' | 'PMI' | 'SDM'>('SHIFT');
   const today = getLabWibToday();
   const targets = extractLabTargets(state.referensi);
@@ -65,10 +66,6 @@ export function LabShiftQcPanel({ state, canWrite, onRefresh, onToast }: LabShif
   const [suhuKulkas, setSuhuKulkas] = useState(4.5);
   const [nsi, setNsi] = useState(0);
   const [k3Detail, setK3Detail] = useState('Nihil insiden K3.');
-  const [skp1Num, setSkp1Num] = useState(15);
-  const [skp1Den, setSkp1Den] = useState(15);
-  const [skp5Num, setSkp5Num] = useState(15);
-  const [skp5Den, setSkp5Den] = useState(15);
 
   const kulkasOk = suhuKulkas >= targets.suhuKulkasMin && suhuKulkas <= targets.suhuKulkasMax;
 
@@ -125,16 +122,16 @@ export function LabShiftQcPanel({ state, canWrite, onRefresh, onToast }: LabShif
           suhuKulkasReagenC: Number(suhuKulkas),
           insidenTertusukJarumNsi: Number(nsi),
           detailInsidenK3: k3Detail,
-          skp1Num: Number(skp1Num),
-          skp1Den: Number(skp1Den),
+          skp1Num: 0,
+          skp1Den: 0,
           skp2Num: 0,
           skp2Den: 0,
-          skp3Num: 10,
-          skp3Den: 10,
-          skp5Num: Number(skp5Num),
-          skp5Den: Number(skp5Den),
-          skp6Num: 10,
-          skp6Den: 10,
+          skp3Num: 0,
+          skp3Den: 0,
+          skp5Num: 0,
+          skp5Den: 0,
+          skp6Num: 0,
+          skp6Den: 0,
         }),
       });
       onToast(kulkasOk ? 'Log PMI/QC & suhu tersimpan.' : 'Tersimpan dengan PERINGATAN: suhu kulkas di luar 2–8°C!', kulkasOk ? 'success' : 'info');
@@ -318,21 +315,25 @@ export function LabShiftQcPanel({ state, canWrite, onRefresh, onToast }: LabShif
                 Peringatan Dini: Suhu kulkas reagen ({suhuKulkas}°C) di luar rentang standar {targets.suhuKulkasMin}–{targets.suhuKulkasMax}°C!
               </div>
             )}
-            <div className="grid grid-cols-2 gap-2.5 text-[11px]">
-              <div className="rounded-lg bg-slate-50 p-2 dark:bg-white/5">
-                <span className="font-semibold">SKP 1 Identifikasi</span>
-                <div className="mt-1 flex gap-1">
-                  <input type="number" value={skp1Num} onChange={(e) => setSkp1Num(Number(e.target.value))} className="w-full rounded border border-slate-200 px-1.5 py-1 font-mono dark:border-white/10 dark:bg-[#09130F]" />
-                  <span>/</span>
-                  <input type="number" value={skp1Den} onChange={(e) => setSkp1Den(Number(e.target.value))} className="w-full rounded border border-slate-200 px-1.5 py-1 font-mono dark:border-white/10 dark:bg-[#09130F]" />
-                </div>
-              </div>
-              <div className="rounded-lg bg-slate-50 p-2 dark:bg-white/5">
-                <span className="font-semibold">SKP 5 Kebersihan Tangan</span>
-                <div className="mt-1 flex gap-1">
-                  <input type="number" value={skp5Num} onChange={(e) => setSkp5Num(Number(e.target.value))} className="w-full rounded border border-slate-200 px-1.5 py-1 font-mono dark:border-white/10 dark:bg-[#09130F]" />
-                  <span>/</span>
-                  <input type="number" value={skp5Den} onChange={(e) => setSkp5Den(Number(e.target.value))} className="w-full rounded border border-slate-200 px-1.5 py-1 font-mono dark:border-white/10 dark:bg-[#09130F]" />
+            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 p-3 text-xs dark:border-emerald-800/50 dark:bg-emerald-950/30">
+              <div className="flex items-start gap-2">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#064E3B] dark:text-emerald-300" />
+                <div className="space-y-1">
+                  <p className="font-semibold text-[#064E3B] dark:text-emerald-200">
+                    Input Kepatuhan SKP Kini Terintegrasi
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                    <strong>SKP 1, 3, 5, dan 6</strong> dicatat per observasi petugas pada tab <strong>Audit SKP Petugas</strong>, sedangkan <strong>SKP 2</strong> otomatis tersinkron dari log <strong>Nilai Kritis TBAK</strong>.
+                  </p>
+                  {onOpenAuditSkp && (
+                    <button
+                      type="button"
+                      onClick={onOpenAuditSkp}
+                      className="mt-1 inline-flex items-center gap-1 rounded-lg bg-[#064E3B] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#15803D]"
+                    >
+                      Buka Audit SKP Petugas <ArrowRight className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

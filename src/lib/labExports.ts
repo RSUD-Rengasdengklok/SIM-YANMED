@@ -138,20 +138,35 @@ export function exportLabExecutivePdfA4(
     margin: { left: 14, right: 14 },
   });
 
-  // Tanda Tangan
+  // Tanda Tangan (2 atau 3 kolom jika Pejabat Mengetahui diisi)
   const yAfterPdsa = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 195;
-  const sigY = Math.min(250, yAfterPdsa + 16);
+  const sigY = Math.min(248, yAfterPdsa + 14);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text(sig.kotaTanggal, 140, sigY);
-  doc.text(sig.pembuatLabel, 24, sigY + 6);
-  doc.text(sig.pengetahuiLabel, 140, sigY + 6);
-  doc.setFont('helvetica', 'bold');
-  doc.text(sig.pembuatNama, 24, sigY + 26);
-  doc.text(sig.pengetahuiNama, 140, sigY + 26);
-  doc.setFont('helvetica', 'normal');
-  doc.text(sig.pembuatNip, 24, sigY + 31);
-  doc.text(sig.pengetahuiNip, 140, sigY + 31);
+  if (sig.pejabatMengetahuiNama) {
+    doc.text(sig.kotaTanggal, 146, sigY);
+    doc.text(sig.pembuatLabel, 18, sigY + 6);
+    doc.text(sig.pengetahuiLabel, 82, sigY + 6);
+    doc.text(sig.pejabatMengetahuiLabel || 'Mengetahui', 146, sigY + 6);
+    doc.setFont('helvetica', 'bold');
+    doc.text(sig.pembuatNama, 18, sigY + 26);
+    doc.text(sig.pengetahuiNama, 82, sigY + 26);
+    doc.text(sig.pejabatMengetahuiNama, 146, sigY + 26);
+    doc.setFont('helvetica', 'normal');
+    doc.text(sig.pembuatNip, 18, sigY + 31);
+    doc.text(sig.pengetahuiNip, 82, sigY + 31);
+    doc.text(sig.pejabatMengetahuiNip || '', 146, sigY + 31);
+  } else {
+    doc.text(sig.kotaTanggal, 140, sigY);
+    doc.text(sig.pembuatLabel, 24, sigY + 6);
+    doc.text(sig.pengetahuiLabel, 140, sigY + 6);
+    doc.setFont('helvetica', 'bold');
+    doc.text(sig.pembuatNama, 24, sigY + 26);
+    doc.text(sig.pengetahuiNama, 140, sigY + 26);
+    doc.setFont('helvetica', 'normal');
+    doc.text(sig.pembuatNip, 24, sigY + 31);
+    doc.text(sig.pengetahuiNip, 140, sigY + 31);
+  }
 
   // Halaman 2: Matriks 12 Bulan + Top 15
   doc.addPage();
@@ -199,6 +214,35 @@ export function exportLabExecutivePdfA4(
     styles: { fontSize: 7.5, cellPadding: 2 },
     headStyles: { fillColor: [21, 128, 61], textColor: 255 },
     columnStyles: { 0: { cellWidth: 10, halign: 'center' }, 3: { halign: 'center' }, 4: { halign: 'center' } },
+    margin: { left: 14, right: 14 },
+  });
+
+  const yAfterTop = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 200;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.text(`Rincian TAT 8 Kategori Resmi (Target ≥${stats.tatBreakdown8.target}% · Status: ${stats.tatBreakdown8.status})`, 14, yAfterTop + 8);
+  autoTable(doc, {
+    startY: yAfterTop + 11,
+    head: [['No', 'Kategori Resmi', 'Jumlah Item (Den)', 'Tepat Waktu (Num)', 'Capaian (%)']],
+    body: [
+      ...stats.tatBreakdown8.rows.map((r, i) => [
+        String(i + 1),
+        r.kategori,
+        String(r.jumlahPemeriksaan),
+        String(r.jumlahTepatWaktu),
+        formatPctTdd(r.capaian),
+      ]),
+      [
+        '',
+        'TOTAL (8 KATEGORI)',
+        String(stats.tatBreakdown8.totalPemeriksaan),
+        String(stats.tatBreakdown8.totalTepatWaktu),
+        formatPctTdd(stats.tatBreakdown8.capaian),
+      ],
+    ],
+    styles: { fontSize: 7.2, cellPadding: 1.8 },
+    headStyles: { fillColor: [15, 118, 110], textColor: 255 },
+    columnStyles: { 0: { cellWidth: 10, halign: 'center' }, 2: { halign: 'center' }, 3: { halign: 'center' }, 4: { halign: 'center' } },
     margin: { left: 14, right: 14 },
   });
 
@@ -455,14 +499,28 @@ export async function exportLabExecutivePptx12(
     s.background = { color: EMERALD };
     s.addText('PENGESAHAN LAPORAN MUTU LABORATORIUM', { x: 0.7, y: 0.9, w: 8.6, h: 0.5, fontSize: 20, bold: true, color: 'FFFFFF' });
     s.addText(sig.kotaTanggal, { x: 0.7, y: 1.5, w: 8.6, h: 0.35, fontSize: 12, color: 'A7F3D0' });
-    s.addShape(pptx.ShapeType.roundRect, { x: 0.7, y: 2.2, w: 4.0, h: 2.0, fill: { color: 'FFFFFF' } });
-    s.addShape(pptx.ShapeType.roundRect, { x: 5.3, y: 2.2, w: 4.0, h: 2.0, fill: { color: 'FFFFFF' } });
-    s.addText(sig.pembuatLabel, { x: 0.9, y: 2.45, w: 3.6, h: 0.35, fontSize: 11, color: MUTED, align: 'center' as const });
-    s.addText(sig.pembuatNama, { x: 0.9, y: 3.45, w: 3.6, h: 0.35, fontSize: 12, bold: true, color: DARK, align: 'center' as const });
-    s.addText(sig.pembuatNip, { x: 0.9, y: 3.8, w: 3.6, h: 0.3, fontSize: 10, color: MUTED, align: 'center' as const });
-    s.addText(sig.pengetahuiLabel, { x: 5.5, y: 2.45, w: 3.6, h: 0.35, fontSize: 11, color: MUTED, align: 'center' as const });
-    s.addText(sig.pengetahuiNama, { x: 5.5, y: 3.45, w: 3.6, h: 0.35, fontSize: 12, bold: true, color: DARK, align: 'center' as const });
-    s.addText(sig.pengetahuiNip, { x: 5.5, y: 3.8, w: 3.6, h: 0.3, fontSize: 10, color: MUTED, align: 'center' as const });
+    if (sig.pejabatMengetahuiNama) {
+      const cols = [
+        { x: 0.45, lbl: sig.pembuatLabel, nama: sig.pembuatNama, nip: sig.pembuatNip },
+        { x: 3.55, lbl: sig.pengetahuiLabel, nama: sig.pengetahuiNama, nip: sig.pengetahuiNip },
+        { x: 6.65, lbl: sig.pejabatMengetahuiLabel || 'Mengetahui', nama: sig.pejabatMengetahuiNama, nip: sig.pejabatMengetahuiNip || '' },
+      ];
+      cols.forEach((c) => {
+        s.addShape(pptx.ShapeType.roundRect, { x: c.x, y: 2.2, w: 2.9, h: 2.0, fill: { color: 'FFFFFF' } });
+        s.addText(c.lbl, { x: c.x + 0.12, y: 2.45, w: 2.66, h: 0.35, fontSize: 9.5, color: MUTED, align: 'center' as const });
+        s.addText(c.nama, { x: c.x + 0.12, y: 3.4, w: 2.66, h: 0.4, fontSize: 10.5, bold: true, color: DARK, align: 'center' as const });
+        s.addText(c.nip, { x: c.x + 0.12, y: 3.82, w: 2.66, h: 0.28, fontSize: 9, color: MUTED, align: 'center' as const });
+      });
+    } else {
+      s.addShape(pptx.ShapeType.roundRect, { x: 0.7, y: 2.2, w: 4.0, h: 2.0, fill: { color: 'FFFFFF' } });
+      s.addShape(pptx.ShapeType.roundRect, { x: 5.3, y: 2.2, w: 4.0, h: 2.0, fill: { color: 'FFFFFF' } });
+      s.addText(sig.pembuatLabel, { x: 0.9, y: 2.45, w: 3.6, h: 0.35, fontSize: 11, color: MUTED, align: 'center' as const });
+      s.addText(sig.pembuatNama, { x: 0.9, y: 3.45, w: 3.6, h: 0.35, fontSize: 12, bold: true, color: DARK, align: 'center' as const });
+      s.addText(sig.pembuatNip, { x: 0.9, y: 3.8, w: 3.6, h: 0.3, fontSize: 10, color: MUTED, align: 'center' as const });
+      s.addText(sig.pengetahuiLabel, { x: 5.5, y: 2.45, w: 3.6, h: 0.35, fontSize: 11, color: MUTED, align: 'center' as const });
+      s.addText(sig.pengetahuiNama, { x: 5.5, y: 3.45, w: 3.6, h: 0.35, fontSize: 12, bold: true, color: DARK, align: 'center' as const });
+      s.addText(sig.pengetahuiNip, { x: 5.5, y: 3.8, w: 3.6, h: 0.3, fontSize: 10, color: MUTED, align: 'center' as const });
+    }
     s.addText('Terima Kasih — SIM-YANMED RSUD Rengasdengklok', { x: 0.7, y: 4.8, w: 8.6, h: 0.35, fontSize: 11, color: 'D1FAE5', align: 'center' as const });
   }
 

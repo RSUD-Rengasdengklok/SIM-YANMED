@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Download, FileBarChart2, Plus, Presentation, Save, Trash2 } from 'lucide-react';
+import { Download, FileBarChart2, Plus, Presentation, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { exportLabExecutivePdfA4, exportLabExecutivePptx12 } from '../lib/labExports';
+import { downloadLabCsv, exportLabExecutivePdfA4, exportLabExecutivePptx12 } from '../lib/labExports';
 import {
   formatPctTdd,
   formatRupiah,
@@ -12,6 +12,7 @@ import {
   type LabStateBundle,
   type LabTestMaster,
 } from '../shared/lab';
+import { LAB_SUB_KELOMPOK_PERDA } from '../shared/labMasterPerda253';
 
 interface LabReportMasterPanelProps {
   mode: 'report' | 'master';
@@ -46,10 +47,14 @@ export function LabReportMasterPanel({
   // Master state
   const [masterTab, setMasterTab] = useState<'TESTS' | 'REF'>('TESTS');
   const [testSearch, setTestSearch] = useState('');
+  const [subFilter, setSubFilter] = useState('ALL');
+  const [confirmSync, setConfirmSync] = useState(false);
+  const [syncingPerda, setSyncingPerda] = useState(false);
   const [newTest, setNewTest] = useState<LabTestMaster>({
     kodeTest: '',
     namaPemeriksaan: '',
     kategoriUtilitas: 'Hematologi',
+    subKelompok: 'Hematologi',
     standarTatRegulerMnt: 60,
     standarTatCitoMnt: 30,
     isRujukanLuar: false,
@@ -110,8 +115,16 @@ export function LabReportMasterPanel({
             <div className="grid grid-cols-2 gap-2">
               <input value={sig.pembuatLabel} onChange={(e) => setSig({ ...sig, pembuatLabel: e.target.value })} placeholder="Jabatan Pembuat" className="rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
               <input value={sig.pembuatNama} onChange={(e) => setSig({ ...sig, pembuatNama: e.target.value })} placeholder="Nama Pembuat" className="rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
+              <input value={sig.pembuatNip} onChange={(e) => setSig({ ...sig, pembuatNip: e.target.value })} placeholder="NIP Pembuat" className="col-span-2 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] dark:border-white/10 dark:bg-[#09130F]" />
               <input value={sig.pengetahuiLabel} onChange={(e) => setSig({ ...sig, pengetahuiLabel: e.target.value })} placeholder="Jabatan Ka. Inst" className="rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
               <input value={sig.pengetahuiNama} onChange={(e) => setSig({ ...sig, pengetahuiNama: e.target.value })} placeholder="Nama Ka. Inst" className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-semibold dark:border-white/10 dark:bg-[#09130F]" />
+              <input value={sig.pengetahuiNip} onChange={(e) => setSig({ ...sig, pengetahuiNip: e.target.value })} placeholder="NIP Ka. Inst" className="col-span-2 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] dark:border-white/10 dark:bg-[#09130F]" />
+              <div className="col-span-2 mt-1 border-t border-slate-100 pt-2 text-[11px] font-semibold text-[#064E3B] dark:border-white/10 dark:text-emerald-300">
+                Pejabat Mengetahui (Opsional — Kolom Tanda Tangan ke-3)
+              </div>
+              <input value={sig.pejabatMengetahuiLabel || ''} onChange={(e) => setSig({ ...sig, pejabatMengetahuiLabel: e.target.value })} placeholder="Jabatan Pejabat Mengetahui" className="rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
+              <input value={sig.pejabatMengetahuiNama || ''} onChange={(e) => setSig({ ...sig, pejabatMengetahuiNama: e.target.value })} placeholder="Nama Pejabat Mengetahui" className="rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
+              <input value={sig.pejabatMengetahuiNip || ''} onChange={(e) => setSig({ ...sig, pejabatMengetahuiNip: e.target.value })} placeholder="NIP Pejabat Mengetahui" className="col-span-2 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] dark:border-white/10 dark:bg-[#09130F]" />
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-500">Narasi PDSA — PLAN</label>
@@ -181,7 +194,7 @@ export function LabReportMasterPanel({
             </tbody>
           </table>
 
-          <div className="mt-5 grid grid-cols-2 gap-6 border-t border-slate-200 pt-4 text-center text-xs">
+          <div className={`mt-5 grid gap-4 border-t border-slate-200 pt-4 text-center text-xs ${sig.pejabatMengetahuiNama ? 'grid-cols-3' : 'grid-cols-2'}`}>
             <div>
               <p className="text-slate-500">{sig.pembuatLabel}</p>
               <p className="mt-10 font-bold underline">{sig.pembuatNama}</p>
@@ -193,18 +206,70 @@ export function LabReportMasterPanel({
               <p className="mt-6 font-bold underline">{sig.pengetahuiNama}</p>
               <p className="text-[11px] text-slate-500">{sig.pengetahuiNip}</p>
             </div>
+            {sig.pejabatMengetahuiNama && (
+              <div>
+                <p className="text-slate-500">{sig.pejabatMengetahuiLabel || 'Mengetahui'}</p>
+                <p className="mt-10 font-bold underline">{sig.pejabatMengetahuiNama}</p>
+                <p className="text-[11px] text-slate-500">{sig.pejabatMengetahuiNip || '-'}</p>
+              </div>
+            )}
           </div>
         </div>
       </div>
     );
   }
 
-  // Master Data 85+ Tests & Referensi
+  // Master Data 253 Perda Tests & Referensi
   const filteredTests = state.masterTests.filter((t) => {
+    if (subFilter !== 'ALL' && (t.subKelompok || '') !== subFilter) return false;
     const q = testSearch.trim().toLowerCase();
     if (!q) return true;
-    return t.kodeTest.toLowerCase().includes(q) || t.namaPemeriksaan.toLowerCase().includes(q) || t.kategoriUtilitas.toLowerCase().includes(q);
+    return (
+      t.kodeTest.toLowerCase().includes(q) ||
+      t.namaPemeriksaan.toLowerCase().includes(q) ||
+      t.kategoriUtilitas.toLowerCase().includes(q) ||
+      (t.subKelompok || '').toLowerCase().includes(q)
+    );
   });
+
+  const handleExportMasterCsv = () => {
+    downloadLabCsv(
+      'Master_Data_Lab_Perda_6_2025_253_Item.csv',
+      ['Kode', 'Nama Pemeriksaan', 'Sub-Kelompok Perda', 'Kategori Utilitas', 'TAT Reg (mnt)', 'TAT CITO (mnt)', 'Rujukan Luar', 'Lab Rujukan', 'Tarif Perda (Rp)', 'Status'],
+      filteredTests.map((t) => [
+        t.kodeTest,
+        t.namaPemeriksaan,
+        t.subKelompok || '-',
+        t.kategoriUtilitas,
+        t.standarTatRegulerMnt,
+        t.standarTatCitoMnt,
+        t.isRujukanLuar ? 'Ya' : 'Tidak',
+        t.kodeLabRujukan,
+        t.tarifRikjangRp,
+        t.statusAktif ? 'Aktif' : 'Nonaktif',
+      ])
+    );
+  };
+
+  const handleSyncPerda = async () => {
+    if (!canManageMaster) return;
+    setSyncingPerda(true);
+    try {
+      const res = await apiFetch<{ count?: number; masterTests?: LabTestMaster[] }>('/api/lab/master/sync-perda', {
+        method: 'POST',
+      });
+      setConfirmSync(false);
+      onToast(
+        `Katalog Master berhasil disinkronkan ke ${res.count ?? res.masterTests?.length ?? 253} pemeriksaan Perda Kab. Karawang No. 6/2025.`,
+        'success'
+      );
+      onRefresh();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menyinkronkan Master Perda 6/2025.', 'error');
+    } finally {
+      setSyncingPerda(false);
+    }
+  };
 
   const handleSaveTest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -261,26 +326,82 @@ export function LabReportMasterPanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-900/10 bg-white p-3.5 shadow-sm dark:border-white/10 dark:bg-[#0D1A15]">
-        <div className="flex gap-2">
-          <button type="button" onClick={() => setMasterTab('TESTS')} className={`rounded-xl px-3.5 py-2 text-xs font-semibold ${masterTab === 'TESTS' ? 'bg-[#064E3B] text-white' : 'bg-slate-100 text-slate-700 dark:bg-white/5 dark:text-slate-300'}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-900/10 bg-white p-3.5 dark:border-white/10 dark:bg-[#0D1A15]">
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => setMasterTab('TESTS')} className={`whitespace-nowrap shrink-0 rounded-xl px-3.5 py-2 text-xs font-semibold ${masterTab === 'TESTS' ? 'bg-[#064E3B] text-white' : 'bg-slate-100 text-slate-700 dark:bg-white/5 dark:text-slate-300'}`}>
             Katalog {state.masterTests.length} Pemeriksaan
           </button>
-          <button type="button" onClick={() => setMasterTab('REF')} className={`rounded-xl px-3.5 py-2 text-xs font-semibold ${masterTab === 'REF' ? 'bg-[#064E3B] text-white' : 'bg-slate-100 text-slate-700 dark:bg-white/5 dark:text-slate-300'}`}>
+          <button type="button" onClick={() => setMasterTab('REF')} className={`whitespace-nowrap shrink-0 rounded-xl px-3.5 py-2 text-xs font-semibold ${masterTab === 'REF' ? 'bg-[#064E3B] text-white' : 'bg-slate-100 text-slate-700 dark:bg-white/5 dark:text-slate-300'}`}>
             Referensi (DPJP, ATLM, Nilai Kritis & Target)
           </button>
         </div>
         {masterTab === 'TESTS' && (
-          <input value={testSearch} onChange={(e) => setTestSearch(e.target.value)} placeholder="Cari kode / nama pemeriksaan..." className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs dark:border-white/10 dark:bg-[#09130F]" />
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={subFilter}
+              onChange={(e) => setSubFilter(e.target.value)}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-[#09130F] dark:text-slate-100"
+            >
+              <option value="ALL">Semua Sub-Kelompok (17)</option>
+              {LAB_SUB_KELOMPOK_PERDA.map((sk) => (
+                <option key={sk} value={sk}>{sk}</option>
+              ))}
+            </select>
+            <input value={testSearch} onChange={(e) => setTestSearch(e.target.value)} placeholder="Cari kode / nama..." className="w-48 rounded-lg border border-slate-200 px-3 py-1.5 text-xs dark:border-white/10 dark:bg-[#09130F] dark:text-slate-100" />
+            <button
+              type="button"
+              onClick={handleExportMasterCsv}
+              className="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-emerald-700/25 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-[#064E3B] hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-950/40 dark:text-emerald-200"
+            >
+              <Download className="h-3.5 w-3.5" /> CSV
+            </button>
+            {canManageMaster && !confirmSync && (
+              <button
+                type="button"
+                onClick={() => setConfirmSync(true)}
+                className="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-800"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Sinkron Master Perda 6/2025
+              </button>
+            )}
+            {canManageMaster && confirmSync && (
+              <div className="flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] text-amber-800 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200">
+                <span>Sinkron ke 253 item resmi?</span>
+                <button
+                  type="button"
+                  disabled={syncingPerda}
+                  onClick={handleSyncPerda}
+                  className="rounded bg-[#064E3B] px-2 py-0.5 font-bold text-white hover:bg-[#15803D] disabled:opacity-50"
+                >
+                  {syncingPerda ? 'Proses...' : 'Ya'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmSync(false)}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 font-semibold text-slate-700 dark:border-white/20 dark:bg-[#09130F] dark:text-slate-200"
+                >
+                  Batal
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
       {masterTab === 'TESTS' ? (
         <div className="space-y-4">
+          {state.masterVersion && (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Versi katalog aktif: <span className="font-mono font-semibold text-[#064E3B] dark:text-emerald-300">{state.masterVersion}</span> · Menampilkan {filteredTests.length} dari {state.masterTests.length} pemeriksaan (transaksi lama tetap aman saat sinkron).
+            </p>
+          )}
           {canManageMaster && (
-            <form onSubmit={handleSaveTest} className="grid grid-cols-1 gap-2.5 rounded-2xl border border-emerald-900/10 bg-white p-4 shadow-sm sm:grid-cols-6 dark:border-white/10 dark:bg-[#0D1A15]">
-              <input required placeholder="Kode (mis. KIM034)" value={newTest.kodeTest} onChange={(e) => setNewTest({ ...newTest, kodeTest: e.target.value })} className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs dark:border-white/10 dark:bg-[#09130F]" />
+            <form onSubmit={handleSaveTest} className="grid grid-cols-1 gap-2.5 rounded-2xl border border-emerald-900/10 bg-white p-4 sm:grid-cols-7 dark:border-white/10 dark:bg-[#0D1A15]">
+              <input required placeholder="Kode (mis. KIM72)" value={newTest.kodeTest} onChange={(e) => setNewTest({ ...newTest, kodeTest: e.target.value })} className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs dark:border-white/10 dark:bg-[#09130F]" />
               <input required placeholder="Nama Pemeriksaan" value={newTest.namaPemeriksaan} onChange={(e) => setNewTest({ ...newTest, namaPemeriksaan: e.target.value })} className="sm:col-span-2 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-[#09130F]" />
+              <select value={newTest.subKelompok || ''} onChange={(e) => setNewTest({ ...newTest, subKelompok: e.target.value })} className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs dark:border-white/10 dark:bg-[#09130F]">
+                {LAB_SUB_KELOMPOK_PERDA.map((sk) => <option key={sk} value={sk}>{sk}</option>)}
+              </select>
               <select value={newTest.kategoriUtilitas} onChange={(e) => setNewTest({ ...newTest, kategoriUtilitas: e.target.value })} className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs dark:border-white/10 dark:bg-[#09130F]">
                 {LAB_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
@@ -290,17 +411,18 @@ export function LabReportMasterPanel({
               </button>
             </form>
           )}
-          <div className="overflow-hidden rounded-2xl border border-emerald-900/10 bg-white shadow-sm dark:border-white/10 dark:bg-[#0D1A15]">
-            <div className="overflow-x-auto max-h-[520px]">
-              <table className="w-full min-w-[740px] text-left text-xs">
+          <div className="overflow-hidden rounded-2xl border border-emerald-900/10 bg-white dark:border-white/10 dark:bg-[#0D1A15]">
+            <div className="max-h-[520px] overflow-x-auto">
+              <table className="w-full min-w-[860px] text-left text-xs">
                 <thead className="sticky top-0 bg-emerald-50 text-[11px] uppercase tracking-wider text-[#064E3B] dark:bg-emerald-950 dark:text-emerald-200">
                   <tr>
                     <th className="px-3 py-2.5">Kode</th>
                     <th className="px-3 py-2.5">Nama Pemeriksaan</th>
+                    <th className="px-3 py-2.5">Sub-Kelompok Perda</th>
                     <th className="px-3 py-2.5">Kategori</th>
                     <th className="px-2 py-2.5 text-center">TAT Reg/CITO</th>
                     <th className="px-2 py-2.5 text-center">Rujukan</th>
-                    <th className="px-3 py-2.5 text-right">Tarif</th>
+                    <th className="px-3 py-2.5 text-right">Tarif Perda</th>
                     {canManageMaster && <th className="px-2 py-2.5" />}
                   </tr>
                 </thead>
@@ -309,6 +431,7 @@ export function LabReportMasterPanel({
                     <tr key={t.kodeTest} className="hover:bg-emerald-50/30 dark:hover:bg-white/[0.03]">
                       <td className="px-3 py-1.5 font-mono text-[11px] font-bold">{t.kodeTest}</td>
                       <td className="px-3 py-1.5 font-medium">{t.namaPemeriksaan}</td>
+                      <td className="px-3 py-1.5 text-[11px] text-[#0F766E] dark:text-teal-300">{t.subKelompok || '-'}</td>
                       <td className="px-3 py-1.5 text-[11px] text-slate-500">{t.kategoriUtilitas}</td>
                       <td className="px-2 py-1.5 text-center font-mono text-[11px]">{t.standarTatRegulerMnt} / {t.standarTatCitoMnt} m</td>
                       <td className="px-2 py-1.5 text-center text-[11px]">{t.isRujukanLuar ? <span className="font-semibold text-amber-600">{t.kodeLabRujukan}</span> : 'Internal'}</td>

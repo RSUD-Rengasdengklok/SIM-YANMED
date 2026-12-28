@@ -8,15 +8,21 @@ import {
   computeLabPublicTvPayload,
   enrichLabTransaction,
   extractLabTargets,
+  formatDurasiText,
   getLabQuarter,
   getLabWibToday,
   hitungDurasiMenitLintasMalam,
+  hitungUsiaDanKategori,
+  normalizeTime24,
+  type LabAuditSkpJenis,
+  type LabAuditSkpPetugas,
   type LabCriticalTbakLog,
   type LabNuhaArchiveBundle,
   type LabPmiQcLog,
   type LabPublicTvPayload,
   type LabRefItem,
   type LabReportLog,
+  type LabRujukanKeluar,
   type LabSdmKendalaLog,
   type LabShiftSensus,
   type LabSignatories,
@@ -27,7 +33,13 @@ import {
   type NuhaMasterRow,
   type NuhaRikjangRow,
 } from '../shared/lab';
-import { createInitialLabNuhaSeed, createInitialLabSeed } from '../shared/labSeed';
+import {
+  createInitialLabNuhaSeed,
+  createInitialLabSeed,
+  ensureLabStateUpgraded,
+  LAB_MASTER_PERDA_253,
+  LAB_MASTER_PERDA_VERSION,
+} from '../shared/labSeed';
 
 const LOCAL_LAB_KEY = 'sim_yanmed_lab_local_fallback_v1';
 const LOCAL_NUHA_KEY = 'sim_yanmed_lab_nuha_fallback_v1';
@@ -63,7 +75,9 @@ function loadFallbackLab(): LabStateBundle {
       if (raw) {
         const parsed = JSON.parse(raw) as LabStateBundle;
         if (parsed && Array.isArray(parsed.transactions) && Array.isArray(parsed.masterTests)) {
-          cachedLab = parsed;
+          const upgraded = ensureLabStateUpgraded(parsed);
+          cachedLab = upgraded.state;
+          if (upgraded.changed) saveFallbackLab(cachedLab);
           return cachedLab;
         }
       }
@@ -147,9 +161,15 @@ async function readLabState(): Promise<LabStateBundle> {
   if (data?.payload && typeof data.payload === 'object') {
     const payload = data.payload as LabStateBundle;
     if (Array.isArray(payload.transactions) && Array.isArray(payload.masterTests)) {
-      cachedLab = payload;
-      saveFallbackLab(payload);
-      return payload;
+      const upgraded = ensureLabStateUpgraded(payload);
+      cachedLab = upgraded.state;
+      saveFallbackLab(upgraded.state);
+      if (upgraded.changed) {
+        await supabase
+          .from('lab_state_store')
+          .upsert({ id: STATE_ROW_ID, payload: upgraded.state, updated_at: upgraded.state.updatedAt }, { onConflict: 'id' });
+      }
+      return upgraded.state;
     }
   }
   const seed = loadFallbackLab();
@@ -495,6 +515,173 @@ export async function handleLabSupabaseRequest<T>(
     const next = state.referensi.filter((r) => r.id !== id);
     await writeLabState({ ...state, referensi: next });
     return { referensi: next } as T;
+  }
+
+  // Sync Master Perda Kab. Karawang No. 6/2025 (253 items)
+  if (rawPath === '/api/lab/master/sync-perda' && method === 'POST') {
+    if (!canManageLabMaster(profile)) throw new Error('Hanya Admin, Ka. Instalasi, atau Ka. Unit LAB yang dapat menyinkronkan Master Perda 6/2025.');
+    const state = await readLabState();
+    const nextTests = structuredClone(LAB_MASTER_PERDA_253);
+    await writeLabState({ ...state, masterTests: nextTests, masterVersion: LAB_MASTER_PERDA_VERSION });
+    return { masterTests: nextTests, masterVersion: LAB_MASTER_PERDA_VERSION, count: nextTests.length } as T;
+  }
+
+  // Rujukan Lab Keluar (Format 16 Kolom RSUD)
+  if (rawPath === '/api/lab/rujukan-keluar' && method === 'POST') {
+    if (!canWriteLabOperations(profile)) throw new Error('Anda hanya memiliki akses lihat pada modul Laboratorium.');
+    const state = await readLabState();
+    const list = Array.isArray(state.rujukanKeluar) ? [...state.rujukanKeluar] : [];
+    const p = body as Partial<LabRujukanKeluar>;
+    const namaPasien = String(p.namaPasien || '').trim();
+    const noRm = String(p.noRm || '').trim();
+    const namaPemeriksaan = String(p.namaPemeriksaan || '').trim();
+    const tempatRujukan = String(p.tempatRujukan || '').trim();
+    if (!namaPasien || !noRm || !namaPemeriksaan || !tempatRujukan) {
+      throw new Error('Nama Pasien, No. RM, Nama Pemeriksaan, dan Tempat Rujukan wajib diisi.');
+    }
+    const tgl = String(p.tanggal || '').match(/^\d{4}-\d{2}-\d{2}$/) ? String(p.tanggal) : getLabWibToday();
+    const [yStr, mStr] = tgl.split('-');
+    const tahun = Number(yStr) || new Date().getFullYear();
+    const periodeBulan = Math.min(12, Math.max(1, Number(mStr) || 1));
+    const tglLahir = String(p.tglLahir || '').match(/^\d{4}-\d{2}-\d{2}$/) ? String(p.tglLahir) : '';
+    const ageInfo = tglLahir ? hitungUsiaDanKategori(tglLahir, tgl) : null;
+    const jamPengambilan = normalizeTime24(String(p.jamPengambilan || '')) || '08:00:00';
+    const jamSelesai = normalizeTime24(String(p.jamSelesai || ''));
+    const durasiMenit = jamSelesai ? hitungDurasiMenitLintasMalam(jamPengambilan, jamSelesai) : null;
+    const durasiText = durasiMenit !== null ? formatDurasiText(durasiMenit) : 'Menunggu Hasil';
+    let hasil = String(p.hasil || '').trim();
+    const statusHasil: 'Menunggu Hasil' | 'Selesai' =
+      p.statusHasil === 'Selesai' || p.statusHasil === 'Menunggu Hasil'
+        ? p.statusHasil
+        : jamSelesai || (hasil && !hasil.toLowerCase().includes('menunggu'))
+          ? 'Selesai'
+          : 'Menunggu Hasil';
+    if (!hasil && statusHasil === 'Menunggu Hasil') hasil = 'Menunggu hasil dari lab rujukan';
+
+    const idx = p.idRujukan ? list.findIndex((r) => r.idRujukan === p.idRujukan) : -1;
+    const entry: LabRujukanKeluar = {
+      idRujukan:
+        idx >= 0
+          ? list[idx].idRujukan
+          : String(p.idRujukan || '').trim() || `RUJ-${Date.now()}-${Math.floor(Math.random() * 90 + 10)}`,
+      timestampInput: idx >= 0 ? list[idx].timestampInput : new Date().toISOString(),
+      tanggal: tgl,
+      periodeBulan,
+      tahun,
+      namaPasien,
+      noRm,
+      tglLahir,
+      usia: ageInfo ? ageInfo.usiaThn : '',
+      kategoriUsia: ageInfo ? ageInfo.kategoriUsia : '',
+      namaPemeriksaan,
+      jamPengambilan,
+      jamSelesai,
+      durasiMenit,
+      durasiText,
+      dokterPengirim: String(p.dokterPengirim || '').trim(),
+      asalRuangan: String(p.asalRuangan || '').trim(),
+      validator: String(p.validator || '').trim(),
+      tempatRujukan,
+      hasil,
+      statusHasil,
+      petugasInput: idx >= 0 ? list[idx].petugasInput : profile?.namaLengkap || 'Petugas LAB',
+    };
+    if (idx >= 0) list[idx] = entry;
+    else list.unshift(entry);
+    await writeLabState({ ...state, rujukanKeluar: list });
+    return { item: entry, rujukanKeluar: list } as T;
+  }
+
+  const rujDelMatch = rawPath.match(/^\/api\/lab\/rujukan-keluar\/([^/]+)$/);
+  if (rujDelMatch && method === 'DELETE') {
+    if (!canDeleteLabOperation(profile)) throw new Error('Akses hapus rujukan keluar ditolak.');
+    const id = decodeURIComponent(rujDelMatch[1]);
+    const state = await readLabState();
+    const next = (state.rujukanKeluar || []).filter((r) => r.idRujukan !== id);
+    await writeLabState({ ...state, rujukanKeluar: next });
+    return { rujukanKeluar: next } as T;
+  }
+
+  // Audit SKP Per Petugas Lab (Form PMKP RSUD)
+  if (rawPath === '/api/lab/audit-skp' && method === 'POST') {
+    if (!canWriteLabOperations(profile)) throw new Error('Anda hanya memiliki akses lihat pada modul Laboratorium.');
+    const state = await readLabState();
+    const list = Array.isArray(state.auditSkp) ? [...state.auditSkp] : [];
+    const p = body as Partial<LabAuditSkpPetugas>;
+    const validJenis: LabAuditSkpJenis[] = ['SKP 1', 'SKP 3', 'SKP 5', 'SKP 6'];
+    const jenisRaw = String(p.jenisSkp || 'SKP 1').trim().toUpperCase() as LabAuditSkpJenis;
+    if (!validJenis.includes(jenisRaw)) {
+      throw new Error('Jenis SKP tidak valid (SKP 1, SKP 3, SKP 5, atau SKP 6).');
+    }
+    const namaPetugas = String(p.namaPetugas || '').trim();
+    const momenObservasi = String(p.momenObservasi || '').trim();
+    if (!namaPetugas || !momenObservasi) {
+      throw new Error('Nama Petugas yang diaudit dan Momen Observasi wajib diisi.');
+    }
+    const tanggalObservasi = String(p.tanggalObservasi || '').match(/^\d{4}-\d{2}-\d{2}$/) ? String(p.tanggalObservasi) : getLabWibToday();
+    const [yStr, mStr] = tanggalObservasi.split('-');
+    const tahun = Number(yStr) || new Date().getFullYear();
+    const periodeBulan = Math.min(12, Math.max(1, Number(mStr) || 1));
+    const jamObservasi = normalizeTime24(String(p.jamObservasi || '')) || '08:00:00';
+
+    let tanyaNama: 'Ya' | 'Tidak' | '' = '';
+    let tanyaTglLahir: 'Ya' | 'Tidak' | '' = '';
+    let caraVerbal: 'Ya' | 'Tidak' | '' = '';
+    let caraVisual: 'Ya' | 'Tidak' | '' = '';
+    let metodeTindakan = String(p.metodeTindakan || '').trim();
+    let statusKepatuhan: 'Patuh' | 'Tidak Patuh' = p.statusKepatuhan === 'Tidak Patuh' ? 'Tidak Patuh' : 'Patuh';
+
+    if (jenisRaw === 'SKP 1') {
+      tanyaNama = p.tanyaNama === 'Tidak' ? 'Tidak' : 'Ya';
+      tanyaTglLahir = p.tanyaTglLahir === 'Tidak' ? 'Tidak' : 'Ya';
+      caraVerbal = p.caraVerbal === 'Tidak' ? 'Tidak' : 'Ya';
+      caraVisual = p.caraVisual === 'Tidak' ? 'Tidak' : 'Ya';
+      if (caraVerbal === 'Ya' && caraVisual === 'Ya') metodeTindakan = 'Verbal & Visual';
+      else if (caraVerbal === 'Ya') metodeTindakan = 'Verbal';
+      else if (caraVisual === 'Ya') metodeTindakan = 'Visual';
+      else metodeTindakan = 'Tidak Dilakukan';
+      statusKepatuhan =
+        tanyaNama === 'Ya' && tanyaTglLahir === 'Ya' && caraVerbal === 'Ya' && caraVisual === 'Ya'
+          ? 'Patuh'
+          : 'Tidak Patuh';
+    }
+
+    const entry: LabAuditSkpPetugas = {
+      idAudit: `SKP-${Date.now()}-${Math.floor(Math.random() * 90 + 10)}`,
+      timestampInput: new Date().toISOString(),
+      tanggalObservasi,
+      jamObservasi,
+      periodeBulan,
+      tahun,
+      jenisSkp: jenisRaw,
+      namaPetugas,
+      profesiPetugas: String(p.profesiPetugas || 'Analis Lab (ATLM)').trim(),
+      unitRuangan: String(p.unitRuangan || 'Laboratorium').trim(),
+      noRmPasien: String(p.noRmPasien || '').trim(),
+      namaPasien: String(p.namaPasien || '').trim(),
+      momenObservasi,
+      tanyaNama,
+      tanyaTglLahir,
+      caraVerbal,
+      caraVisual,
+      metodeTindakan,
+      statusKepatuhan,
+      keteranganTambahan: String(p.keteranganTambahan || '').trim(),
+      auditor: profile?.namaLengkap || 'Petugas LAB',
+    };
+    list.unshift(entry);
+    await writeLabState({ ...state, auditSkp: list });
+    return { item: entry, auditSkp: list } as T;
+  }
+
+  const skpDelMatch = rawPath.match(/^\/api\/lab\/audit-skp\/([^/]+)$/);
+  if (skpDelMatch && method === 'DELETE') {
+    if (!canDeleteLabOperation(profile)) throw new Error('Akses hapus audit SKP ditolak.');
+    const id = decodeURIComponent(skpDelMatch[1]);
+    const state = await readLabState();
+    const next = (state.auditSkp || []).filter((a) => a.idAudit !== id);
+    await writeLabState({ ...state, auditSkp: next });
+    return { auditSkp: next } as T;
   }
 
   // Signatories & PDSA

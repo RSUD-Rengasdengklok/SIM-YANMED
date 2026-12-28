@@ -1,18 +1,25 @@
 import {
   enrichLabTransaction,
   extractLabTargets,
+  formatDurasiText,
   getLabQuarter,
   getLabWibToday,
+  hitungUsiaDanKategori,
+  type LabAuditSkpPetugas,
   type LabCriticalTbakLog,
   type LabNuhaArchiveBundle,
   type LabPmiQcLog,
   type LabRefItem,
+  type LabRujukanKeluar,
   type LabSdmKendalaLog,
   type LabShiftSensus,
   type LabStateBundle,
   type LabTestMaster,
   type LabTransaction,
 } from './lab';
+import { LAB_MASTER_PERDA_253, LAB_MASTER_PERDA_VERSION } from './labMasterPerda253';
+
+export { LAB_MASTER_PERDA_253, LAB_MASTER_PERDA_VERSION };
 
 export const LAB_MASTER_85_TESTS: LabTestMaster[] = [
   // 1. HEMATOLOGI (12)
@@ -695,13 +702,162 @@ export function createInitialLabSeed(): LabStateBundle {
     },
   ];
 
+  const rujukanKeluar: LabRujukanKeluar[] = [
+    {
+      idRujukan: `RUJ-${yr}${String(mo).padStart(2, '0')}01`,
+      timestampInput: `${today}T08:15:00+07:00`,
+      tanggal: today,
+      periodeBulan: mo,
+      tahun: yr,
+      namaPasien: 'Ny. Rina Kartika',
+      noRm: '00-41-19-07',
+      tglLahir: '1986-07-12',
+      usia: hitungUsiaDanKategori('1986-07-12', today).usiaThn,
+      kategoriUsia: hitungUsiaDanKategori('1986-07-12', today).kategoriUsia,
+      namaPemeriksaan: 'ANA, Anti Ds DNA',
+      jamPengambilan: '08:10:00',
+      jamSelesai: '',
+      durasiMenit: null,
+      durasiText: 'Menunggu Hasil',
+      dokterPengirim: 'dr. Hendra Gunawan, Sp.PD',
+      asalRuangan: 'Poli Penyakit Dalam',
+      validator: 'LUTHFIYAH',
+      tempatRujukan: 'Prodia Karawang',
+      hasil: 'Menunggu hasil dari lab rujukan',
+      statusHasil: 'Menunggu Hasil',
+      petugasInput: 'LUTHFIYAH',
+    },
+    {
+      idRujukan: `RUJ-${yr}${String(mo).padStart(2, '0')}02`,
+      timestampInput: `${shiftDate(today, -1)}T09:05:00+07:00`,
+      tanggal: shiftDate(today, -1),
+      periodeBulan: Number(shiftDate(today, -1).split('-')[1]),
+      tahun: Number(shiftDate(today, -1).split('-')[0]),
+      namaPasien: 'Tn. Dedi Suryadi',
+      noRm: '00-40-88-31',
+      tglLahir: '1962-02-20',
+      usia: hitungUsiaDanKategori('1962-02-20', shiftDate(today, -1)).usiaThn,
+      kategoriUsia: hitungUsiaDanKategori('1962-02-20', shiftDate(today, -1)).kategoriUsia,
+      namaPemeriksaan: 'Biopsi Jaringan Kecil (jaringan <3 cm atau keping jaringan 6 cc)',
+      jamPengambilan: '09:00:00',
+      jamSelesai: '15:40:00',
+      durasiMenit: 400,
+      durasiText: formatDurasiText(400),
+      dokterPengirim: 'dr. Rahmat Hidayat, Sp.B',
+      asalRuangan: 'Rawat Inap Bedah',
+      validator: 'dr. Nurlisha Ardhilla, Sp.PK',
+      tempatRujukan: 'Lab PA WAS',
+      hasil: 'Hasil PDF diterima & terverifikasi DPJP',
+      statusHasil: 'Selesai',
+      petugasInput: 'MILLENIA',
+    },
+  ];
+
+  const auditSkp: LabAuditSkpPetugas[] = [
+    {
+      idAudit: `SKP-${yr}${String(mo).padStart(2, '0')}01`,
+      timestampInput: `${today}T08:30:00+07:00`,
+      tanggalObservasi: today,
+      jamObservasi: '08:30:00',
+      periodeBulan: mo,
+      tahun: yr,
+      jenisSkp: 'SKP 1',
+      namaPetugas: 'LUTHFIYAH',
+      profesiPetugas: 'Analis Lab (ATLM)',
+      unitRuangan: 'Ruang Flebotomi Rajal',
+      noRmPasien: '00-41-22-24',
+      namaPasien: 'Ny. Siti Aminah',
+      momenObservasi: 'Sebelum Pengambilan Sampel (Flebotomi)',
+      tanyaNama: 'Ya',
+      tanyaTglLahir: 'Ya',
+      caraVerbal: 'Ya',
+      caraVisual: 'Ya',
+      metodeTindakan: 'Verbal & Visual',
+      statusKepatuhan: 'Patuh',
+      keteranganTambahan: '4/4 syarat PMKP terpenuhi sebelum penusukan vena.',
+      auditor: 'dr. Nurlisha Ardhilla, Sp.PK',
+    },
+    {
+      idAudit: `SKP-${yr}${String(mo).padStart(2, '0')}02`,
+      timestampInput: `${today}T09:15:00+07:00`,
+      tanggalObservasi: today,
+      jamObservasi: '09:15:00',
+      periodeBulan: mo,
+      tahun: yr,
+      jenisSkp: 'SKP 5',
+      namaPetugas: 'MILLENIA',
+      profesiPetugas: 'Analis Lab (ATLM)',
+      unitRuangan: 'Laboratorium Sentral',
+      noRmPasien: '',
+      namaPasien: '',
+      momenObservasi: 'Momen 3: Setelah Terpapar Cairan Tubuh',
+      tanyaNama: '',
+      tanyaTglLahir: '',
+      caraVerbal: '',
+      caraVisual: '',
+      metodeTindakan: 'Handrub & Lepas APD',
+      statusKepatuhan: 'Patuh',
+      keteranganTambahan: 'Melakukan 6 langkah cuci tangan sesuai standar WHO.',
+      auditor: 'LUTHFIYAH',
+    },
+    {
+      idAudit: `SKP-${yr}${String(mo).padStart(2, '0')}03`,
+      timestampInput: `${shiftDate(today, -1)}T10:10:00+07:00`,
+      tanggalObservasi: shiftDate(today, -1),
+      jamObservasi: '10:10:00',
+      periodeBulan: Number(shiftDate(today, -1).split('-')[1]),
+      tahun: Number(shiftDate(today, -1).split('-')[0]),
+      jenisSkp: 'SKP 3',
+      namaPetugas: 'IZMY',
+      profesiPetugas: 'Analis Lab (ATLM)',
+      unitRuangan: 'Gudang Reagen',
+      noRmPasien: '',
+      namaPasien: '',
+      momenObservasi: 'Penyimpanan Suhu & Tanggal ED Reagen',
+      tanyaNama: '',
+      tanyaTglLahir: '',
+      caraVerbal: '',
+      caraVisual: '',
+      metodeTindakan: 'FIFO & Label Suhu 2–8°C',
+      statusKepatuhan: 'Patuh',
+      keteranganTambahan: 'Label ED & suhu lemari pendingin lengkap.',
+      auditor: 'dr. Nurlisha Ardhilla, Sp.PK',
+    },
+    {
+      idAudit: `SKP-${yr}${String(mo).padStart(2, '0')}04`,
+      timestampInput: `${shiftDate(today, -1)}T11:00:00+07:00`,
+      tanggalObservasi: shiftDate(today, -1),
+      jamObservasi: '11:00:00',
+      periodeBulan: Number(shiftDate(today, -1).split('-')[1]),
+      tahun: Number(shiftDate(today, -1).split('-')[0]),
+      jenisSkp: 'SKP 6',
+      namaPetugas: 'DINDA',
+      profesiPetugas: 'Analis Lab (ATLM)',
+      unitRuangan: 'Ruang Flebotomi Rajal',
+      noRmPasien: '00-40-99-12',
+      namaPasien: 'Tn. Slamet Riyadi',
+      momenObservasi: 'Pendampingan Pasien Lansia / Lemah',
+      tanyaNama: '',
+      tanyaTglLahir: '',
+      caraVerbal: '',
+      caraVisual: '',
+      metodeTindakan: 'Kursi Berpegangan & Pendampingan',
+      statusKepatuhan: 'Patuh',
+      keteranganTambahan: 'Pasien lansia dibantu duduk di kursi flebotomi berpengaman.',
+      auditor: 'LUTHFIYAH',
+    },
+  ];
+
   return {
     transactions,
     kritisLogs,
+    rujukanKeluar,
+    auditSkp,
     shiftSensus,
     pmiQcLogs,
     sdmKendala,
-    masterTests: structuredClone(LAB_MASTER_85_TESTS),
+    masterTests: structuredClone(LAB_MASTER_PERDA_253),
+    masterVersion: LAB_MASTER_PERDA_VERSION,
     referensi: structuredClone(LAB_DEFAULT_REFERENSI),
     signatories: {
       kotaTanggal: `Rengasdengklok, ${today}`,
@@ -711,6 +867,9 @@ export function createInitialLabSeed(): LabStateBundle {
       pengetahuiLabel: 'Kepala Instalasi Laboratorium',
       pengetahuiNama: 'dr. Nurlisha Ardhilla, Sp.PK',
       pengetahuiNip: 'NIP. -',
+      pejabatMengetahuiLabel: 'Kepala Bidang Pelayanan Medik & Penunjang',
+      pejabatMengetahuiNama: '',
+      pejabatMengetahuiNip: 'NIP. -',
       narasiPdsaPlan: 'Mempertahankan kepatuhan pelaporan hasil kritis ≤30 menit (TBaK) ≥100% dan ketepatan TAT reguler/CITO ≥80% pada seluruh shift.',
       narasiPdsaDo: 'Validasi cepat berbasis antrean elektronik lintas tengah malam, pencatatan PMI/QC harian 4 alat, serta pemantauan suhu kulkas reagen 2–8°C.',
       narasiPdsaStudy: 'Evaluasi seluruh 6 indikator mutu menggunakan prinsip Anti-Bug TDD sehingga data kosong tidak mendistorsi capaian persentase bulanan.',
@@ -719,6 +878,50 @@ export function createInitialLabSeed(): LabStateBundle {
     reportLogs: [],
     updatedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Auto-sync idempoten katalog lama (85+ item) ke 253 pemeriksaan resmi Perda Kab. Karawang No. 6/2025
+ * tanpa menghapus transaksi, log TBAK, shift, PMI/QC, maupun data historis lainnya.
+ */
+export function ensureLabStateUpgraded(bundle: LabStateBundle): { state: LabStateBundle; changed: boolean } {
+  let changed = false;
+  let next: LabStateBundle = bundle;
+
+  if (next.masterVersion !== LAB_MASTER_PERDA_VERSION || !Array.isArray(next.masterTests) || next.masterTests.length < 253) {
+    next = {
+      ...next,
+      masterTests: structuredClone(LAB_MASTER_PERDA_253),
+      masterVersion: LAB_MASTER_PERDA_VERSION,
+      updatedAt: new Date().toISOString(),
+    };
+    changed = true;
+  }
+
+  if (!Array.isArray(next.rujukanKeluar)) {
+    next = { ...next, rujukanKeluar: [] };
+    changed = true;
+  }
+
+  if (!Array.isArray(next.auditSkp)) {
+    next = { ...next, auditSkp: [] };
+    changed = true;
+  }
+
+  if (next.signatories && next.signatories.pejabatMengetahuiLabel === undefined) {
+    next = {
+      ...next,
+      signatories: {
+        ...next.signatories,
+        pejabatMengetahuiLabel: 'Kepala Bidang Pelayanan Medik & Penunjang',
+        pejabatMengetahuiNama: next.signatories.pejabatMengetahuiNama || '',
+        pejabatMengetahuiNip: next.signatories.pejabatMengetahuiNip || 'NIP. -',
+      },
+    };
+    changed = true;
+  }
+
+  return { state: next, changed };
 }
 
 export function createInitialLabNuhaSeed(): LabNuhaArchiveBundle {
