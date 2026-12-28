@@ -23,21 +23,39 @@ import {
 
 export const STANDARD_PONEK_BEDS: IgdBed[] = [
   { bedNumber: 'PNK-01', zone: 'PONEK', zoneLabel: 'Zona PONEK (Maternal & Neonatal)', capacityType: 'Kebidanan Darurat' },
-  { bedNumber: 'PNK-02', zone: 'PONEK', zoneLabel: 'Zona PONEK (Maternal & Neonatal)', capacityType: 'Kebidanan Darurat' },
-  { bedNumber: 'PNK-03', zone: 'PONEK', zoneLabel: 'Zona PONEK (Maternal & Neonatal)', capacityType: 'Neonatal / Inkubator' },
-  { bedNumber: 'PNK-04', zone: 'PONEK', zoneLabel: 'Zona PONEK (Maternal & Neonatal)', capacityType: 'Observasi Maternal / Isolasi' },
 ];
 
+export const STANDARD_VK_BED_CODES = ['VK-01', 'VK-02', 'VK-03', 'VK-04'] as const;
+
 export function isPonekBedCode(bedNumber?: string): boolean {
-  return /^PNK-0[1-4]$/i.test(String(bedNumber || '').trim());
+  return /^PNK-01$/i.test(String(bedNumber || '').trim());
 }
 
 /**
- * Ensures IGD always carries all 4 standardized PONEK beds (PNK-01..PNK-04).
- * Returns true if any bed was added.
+ * Returns true if persisted PONEK/VK state still uses legacy bed layouts
+ * (anything other than 1 PONEK bed PNK-01 and 4 uniform VK beds VK-01..VK-04).
  */
-export function ensureFourPonekBedsInIgd(beds: IgdBed[]): boolean {
+export function hasLegacyPonekVkBeds(pState: PonekStateBundle): boolean {
+  const ponekIds = pState.beds.filter((b) => b.subUnit === 'IGD_PONEK').map((b) => b.idBed.toUpperCase());
+  const vkIds = pState.beds.filter((b) => b.subUnit === 'VK_BERSALIN').map((b) => b.idBed.toUpperCase()).sort();
+  if (ponekIds.length !== 1 || ponekIds[0] !== 'PNK-01') return true;
+  if (vkIds.length !== 4) return true;
+  return STANDARD_VK_BED_CODES.some((code, idx) => vkIds[idx] !== code);
+}
+
+/**
+ * Ensures IGD carries exactly 1 standardized PONEK bed (PNK-01) and strips legacy PNK-02..04 beds.
+ * Returns true if the beds array was modified.
+ */
+export function ensureStandardPonekBedsInIgd(beds: IgdBed[]): boolean {
   let changed = false;
+  for (let i = beds.length - 1; i >= 0; i -= 1) {
+    const b = beds[i];
+    if (b.zone === 'PONEK' && b.bedNumber.toUpperCase() !== 'PNK-01') {
+      beds.splice(i, 1);
+      changed = true;
+    }
+  }
   for (const std of STANDARD_PONEK_BEDS) {
     if (!beds.some((b) => b.bedNumber.toUpperCase() === std.bedNumber)) {
       const insertIdx = beds.findIndex((b) => b.zone === 'ISOLASI');
@@ -326,7 +344,7 @@ export function syncPonekRecordToIgd(
   rec: PonekTrxRecord,
   igd: IgdStateBundle
 ): { synced: boolean; igdId?: string } {
-  ensureFourPonekBedsInIgd(igd.beds);
+  ensureStandardPonekBedsInIgd(igd.beds);
 
   let idx = rec.linkedIgdId ? igd.patients.findIndex((p) => p.id === rec.linkedIgdId) : -1;
   if (idx < 0) {
@@ -455,11 +473,11 @@ export function syncDeleteFromIgdToPonek(igdPatient: IgdPatient, pState: PonekSt
 }
 
 /**
- * Reconciles 4 PONEK beds (PNK-01..04) and active OBSERVASI records between IGD and PONEK & VK.
+ * Reconciles 1 PONEK bed (PNK-01) and active OBSERVASI records between IGD and PONEK & VK.
  * Idempotent: safe to run on bootstrap, reset, or cleanup.
  */
 export function reconcilePonekAndIgdStates(igd: IgdStateBundle, pState: PonekStateBundle): boolean {
-  let changed = ensureFourPonekBedsInIgd(igd.beds);
+  let changed = ensureStandardPonekBedsInIgd(igd.beds);
 
   const activePonekList = pState.ponekTrx.filter((p) => p.statusKunjungan === 'OBSERVASI');
   const activePonekIds = new Set(activePonekList.map((p) => p.idPonek));

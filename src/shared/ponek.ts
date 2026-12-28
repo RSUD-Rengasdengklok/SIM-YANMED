@@ -498,15 +498,11 @@ export const PONEK_DEFAULT_SIGNATORIES: PonekReportSignatories = {
 };
 
 export const PONEK_INITIAL_BEDS: PonekBed[] = [
-  { idBed: 'PNK-01', subUnit: 'IGD_PONEK', namaRuangan: 'IGD Kebidanan / PONEK Lt. 1', labelBed: 'PONEK 01 (Tindakan Maternal / Triase Merah)', kategoriKomplikasi: 'Emergensi', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Bed Electric, Monitor, O2' },
-  { idBed: 'PNK-02', subUnit: 'IGD_PONEK', namaRuangan: 'IGD Kebidanan / PONEK Lt. 1', labelBed: 'PONEK 02 (Infant Warmer / Resusitasi Neonatal)', kategoriKomplikasi: 'Emergensi', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Infant Warmer, Suction, Neopuff' },
-  { idBed: 'PNK-03', subUnit: 'IGD_PONEK', namaRuangan: 'IGD Kebidanan / PONEK Lt. 1', labelBed: 'PONEK 03 (Observasi Kebidanan / Kala I)', kategoriKomplikasi: 'Observasi', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'CTG, Fetal Doppler, Monitor' },
-  { idBed: 'PNK-04', subUnit: 'IGD_PONEK', namaRuangan: 'IGD Kebidanan / PONEK Lt. 1', labelBed: 'PONEK 04 (Stabilisasi Nifas & Ginekologi)', kategoriKomplikasi: 'Observasi', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Manual Bed, Lampu Periksa' },
-  { idBed: 'VKP-01', subUnit: 'VK_BERSALIN', namaRuangan: 'VK Persalinan Dengan Komplikasi', labelBed: 'VK Komplikasi 01 (Pre-Eklamsia / Labour)', kategoriKomplikasi: 'Dengan Komplikasi', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Syringe Pump MgSO4, Monitor' },
-  { idBed: 'VKP-02', subUnit: 'VK_BERSALIN', namaRuangan: 'VK Persalinan Dengan Komplikasi', labelBed: 'VK Komplikasi 02 (Pre-Eklamsia / HPP)', kategoriKomplikasi: 'Dengan Komplikasi', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Kit HPP, Infusion Pump' },
-  { idBed: 'VKP-03', subUnit: 'VK_BERSALIN', namaRuangan: 'VK Persalinan Dengan Komplikasi', labelBed: 'VK Komplikasi 03 (Observasi Penyulit)', kategoriKomplikasi: 'Dengan Komplikasi', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Pulse Oximeter, Meja Mayo' },
-  { idBed: 'VKN-01', subUnit: 'VK_BERSALIN', namaRuangan: 'VK Persalinan Tanpa Komplikasi', labelBed: 'VK Normal 01 (Kala II-III / Partus Set)', kategoriKomplikasi: 'Tanpa Komplikasi', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Partus Set Steril, CTG' },
-  { idBed: 'VKN-02', subUnit: 'VK_BERSALIN', namaRuangan: 'VK Persalinan Tanpa Komplikasi', labelBed: 'VK Normal 02 (Kala II-III / Infant Warmer)', kategoriKomplikasi: 'Tanpa Komplikasi', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Infant Warmer, Crash Cart' },
+  { idBed: 'PNK-01', subUnit: 'IGD_PONEK', namaRuangan: 'IGD Kebidanan / PONEK Lt. 1', labelBed: 'PONEK 01 (Triase & Stabilisasi Maternal-Neonatal)', kategoriKomplikasi: 'Emergensi', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Bed Electric, CTG, Infant Warmer, O2, Monitor' },
+  { idBed: 'VK-01', subUnit: 'VK_BERSALIN', namaRuangan: 'Kamar Bersalin (VK)', labelBed: 'VK 01 (Persalinan & Observasi)', kategoriKomplikasi: 'Bersalin', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Partus Set Steril, CTG, Monitor' },
+  { idBed: 'VK-02', subUnit: 'VK_BERSALIN', namaRuangan: 'Kamar Bersalin (VK)', labelBed: 'VK 02 (Persalinan & Observasi)', kategoriKomplikasi: 'Bersalin', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Syringe Pump MgSO4, Infusion Pump' },
+  { idBed: 'VK-03', subUnit: 'VK_BERSALIN', namaRuangan: 'Kamar Bersalin (VK)', labelBed: 'VK 03 (Persalinan & Observasi)', kategoriKomplikasi: 'Bersalin', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Kit HPP, Pulse Oximeter, Meja Mayo' },
+  { idBed: 'VK-04', subUnit: 'VK_BERSALIN', namaRuangan: 'Kamar Bersalin (VK)', labelBed: 'VK 04 (Persalinan & Observasi)', kategoriKomplikasi: 'Bersalin', statusAktif: true, statusBed: 'READY', idTransaksiAktif: '', catatanBed: 'Infant Warmer, Crash Cart' },
 ];
 
 export const PONEK_INITIAL_REFERENCES: PonekReferenceData = {

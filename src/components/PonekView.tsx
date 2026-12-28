@@ -633,16 +633,16 @@ export function PonekView({
         />
       )}
 
-      {/* TAB 2: DUAL-BOARD (4 EMERALD PONEK + 5 BLUE VK) */}
+      {/* TAB 2: DUAL-BOARD (1 EMERALD PONEK + 4 BLUE VK) */}
       {activeTab === 'board' && (
         <div className="space-y-5">
           {/* BOARD IGD PONEK — EMERALD */}
           <section className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-[#0F1A15] overflow-hidden">
             <div className="px-5 py-3.5 bg-emerald-700 text-white flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold">Board IGD Kebidanan / PONEK (4 Bed Stabilisasi)</h3>
+                <h3 className="text-sm font-bold">Board IGD Kebidanan / PONEK (1 Bed Stabilisasi)</h3>
                 <p className="text-[11px] text-emerald-100">
-                  Kode PNK-01 s.d. PNK-04 · Transfer 1-klik langsung ke Kamar Bersalin (VK)
+                  Kode PNK-01 · Tersinkronisasi dua arah real-time dengan Zona PONEK IGD &amp; Transfer 1-klik ke VK
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold tabular-nums">
@@ -656,7 +656,7 @@ export function PonekView({
               </div>
             </div>
 
-            <div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+            <div className="p-4 grid grid-cols-1 max-w-md gap-3.5">
               {ponekBeds.map((bed) => {
                 const patient = bed.idTransaksiAktif ? ponekById.get(bed.idTransaksiAktif) : undefined;
                 return (
@@ -758,9 +758,9 @@ export function PonekView({
           <section className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-[#0F1A15] overflow-hidden">
             <div className="px-5 py-3.5 bg-blue-700 text-white flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-bold">Board Kamar Bersalin / VK (5 Bed Bersalin &amp; Observasi)</h3>
+                <h3 className="text-sm font-bold">Board Kamar Bersalin / VK (4 Bed Bersalin &amp; Observasi)</h3>
                 <p className="text-[11px] text-blue-100">
-                  Kode VKP-01 s.d. VKP-03 (Partus) · VKN-01 s.d. VKN-02 (Nifas / Observasi Kala IV)
+                  Kode VK-01 s.d. VK-04 · Persalinan &amp; Observasi Terpadu
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold tabular-nums">
@@ -772,7 +772,7 @@ export function PonekView({
               </div>
             </div>
 
-            <div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3.5">
+            <div className="p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
               {vkBeds.map((bed) => {
                 const patient = bed.idTransaksiAktif ? vkById.get(bed.idTransaksiAktif) : undefined;
                 return (

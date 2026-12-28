@@ -379,7 +379,7 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
             IGD Umum Command Center
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-emerald-200/70">
-            Pemantauan alur pasien gawat darurat umum, boarding rawat inap, dan 4 pilar penunjang. Zona PONEK (PNK-01 s.d. PNK-04) tersinkronisasi dua arah real-time dengan modul PONEK &amp; VK.
+            Pemantauan alur pasien gawat darurat umum, boarding rawat inap, dan 4 pilar penunjang. Zona PONEK (1 bed: PNK-01) tersinkronisasi dua arah real-time dengan modul PONEK &amp; VK.
             {onOpenPonekModule && (
               <button
                 type="button"
@@ -966,7 +966,7 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
           <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-emerald-900/60 dark:bg-[#0B1F16]">
             <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">Reset Data Simulasi IGD &amp; PONEK?</h4>
             <p className="mt-2 text-xs text-slate-600 dark:text-emerald-200/80">
-              Mengembalikan 22 bed (termasuk PNK-01 s.d. PNK-04), 9 staf IGD/PONEK, dan 6 skenario pasien ke data awal demo dengan rekonsiliasi otomatis ke modul PONEK &amp; VK. Tindakan ini akan dicatat pada log audit.
+              Mengembalikan 19 bed (termasuk 1 bed PONEK: PNK-01), 9 staf IGD/PONEK, dan skenario pasien ke data awal demo dengan rekonsiliasi otomatis ke modul PONEK &amp; VK. Tindakan ini akan dicatat pada log audit.
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button

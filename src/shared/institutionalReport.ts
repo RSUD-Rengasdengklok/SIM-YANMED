@@ -1876,9 +1876,9 @@ export function buildPonekReportDataset(
     title: 'Tabel 3.1. Ringkasan Kinerja Operasional & Luaran Maternal-Neonatal (Bebas PII)',
     columns: ['Indikator Layanan', 'Nilai Aktual', 'Keterangan / Target'],
     rows: [
-      ['Kunjungan IGD Kebidanan / PONEK', String(s.totalPonek), `Kapasitas ${ponekBedCount} bed (PNK-01 s.d. PNK-04), sinkron dua arah IGD`],
+      ['Kunjungan IGD Kebidanan / PONEK', String(s.totalPonek), `Kapasitas ${ponekBedCount} bed (PNK-01), sinkron dua arah IGD`],
       ['Transfer dari PONEK ke Kamar Bersalin (VK)', String(s.totalTransferVk), 'Alur Transfer 1-Klik terintegrasi'],
-      ['Kunjungan Kamar Bersalin (VK)', String(s.totalVk), `Kapasitas ${vkBedCount} bed VK`],
+      ['Kunjungan Kamar Bersalin (VK)', String(s.totalVk), `Kapasitas ${vkBedCount} bed VK (VK-01 s.d. VK-04)`],
       ['Total Persalinan Definitif', String(s.totalPersalinan), `SC Rate (SPM 5): ${fmtEv(i8.m5_scRate)}`],
       ['Distribusi Triase PONEK (Merah / Kuning / Hijau)', `${analytics.triasePonek.Merah} / ${analytics.triasePonek.Kuning} / ${analytics.triasePonek.Hijau}`, 'Response time ≤ 5 mnt: ' + fmtEv(i8.m3_respTime)],
       ['Total Kelahiran Bayi', String(bayi.totalBayi), `Hidup Bugar: ${bayi.hidupBugar} · Asfiksia: ${bayi.asfiksia} · Stillbirth: ${bayi.stillbirth}`],
@@ -2004,7 +2004,7 @@ export function buildPonekReportDataset(
           keterangan: k.persen === null ? 'Menunggu checklist shift' : `Kesiapan ${k.persen.toFixed(1)}%`,
         }))
       : [
-          { id: 'pnk-eq-1', namaAlat: 'Infant Warmer & Neopuff Resusitasi Neonatal', jumlah: 2, kondisiLayak: 2, statusKalibrasi: 'Terkalibrasi', jadwalKalibrasi: `Tahun ${tahun}`, keterangan: 'Siaga 24/7 di PNK-02' },
+          { id: 'pnk-eq-1', namaAlat: 'Infant Warmer & Neopuff Resusitasi Neonatal', jumlah: 2, kondisiLayak: 2, statusKalibrasi: 'Terkalibrasi', jadwalKalibrasi: `Tahun ${tahun}`, keterangan: 'Siaga 24/7 di PNK-01 & VK' },
           { id: 'pnk-eq-2', namaAlat: 'CTG & Fetal Doppler Maternal', jumlah: 3, kondisiLayak: 3, statusKalibrasi: 'Terkalibrasi', jadwalKalibrasi: `Tahun ${tahun}`, keterangan: 'Monitoring kesejahteraan janin' },
           { id: 'pnk-eq-3', namaAlat: 'Syringe Pump MgSO4 & Monitor Vital', jumlah: 4, kondisiLayak: 4, statusKalibrasi: 'Terkalibrasi', jadwalKalibrasi: `Tahun ${tahun}`, keterangan: 'Protokol PEB/Eklamsia' },
           { id: 'pnk-eq-4', namaAlat: 'Set Resusitasi Maternal / Kit HPP & Sepsis', jumlah: 2, kondisiLayak: 2, statusKalibrasi: 'Terkalibrasi', jadwalKalibrasi: `Tahun ${tahun}`, keterangan: 'Tersegel & siap pakai' },
@@ -2106,7 +2106,7 @@ export function buildPonekReportDataset(
     kotaPengesahan: 'Rengasdengklok',
     kataPengantar: [
       `Puji syukur kami panjatkan ke hadirat Tuhan Yang Maha Esa atas tersusunnya laporan resmi kinerja pelayanan, mutu, dan keselamatan pasien ${unitName} UPTD RSUD Rengasdengklok Periode ${labelPeriode}.`,
-      `Laporan ini menyajikan evaluasi menyeluruh operasional IGD Kebidanan/PONEK (termasuk sinkronisasi dua arah dengan Zona PONEK IGD pada bed PNK-01 s.d. PNK-04), Kamar Bersalin (VK), capaian 8 indikator mutu, 6 Sasaran Keselamatan Pasien, kesiapan kit emergensi, serta rencana tindak lanjut PDSA tanpa memuat identitas pribadi pasien (bebas PII).`,
+      `Laporan ini menyajikan evaluasi menyeluruh operasional IGD Kebidanan/PONEK (termasuk sinkronisasi dua arah dengan Zona PONEK IGD pada bed PNK-01), Kamar Bersalin (VK-01 s.d. VK-04), capaian 8 indikator mutu, 6 Sasaran Keselamatan Pasien, kesiapan kit emergensi, serta rencana tindak lanjut PDSA tanpa memuat identitas pribadi pasien (bebas PII).`,
     ],
     jabatanPembuat: PONEK_DEFAULT_SIGNATORIES.jabatanKetua,
     namaPembuat: user.namaLengkap || PONEK_DEFAULT_SIGNATORIES.namaKetua,
@@ -2117,7 +2117,7 @@ export function buildPonekReportDataset(
 
     latarBelakang: [
       'Pelayanan Obstetri Neonatal Emergensi Komprehensif (PONEK) 24 jam merupakan layanan kritis RSUD Rengasdengklok untuk menurunkan angka kematian ibu (AKI) dan angka kematian bayi (AKB) di wilayah kerja Kabupaten Karawang.',
-      'Integrasi real-time antara Zona PONEK IGD (PNK-01 s.d. PNK-04) dan Kamar Bersalin (VK) memastikan stabilisasi cepat, transfer 1-klik terpantau, serta pencatatan indikator mutu nasional dan SPM yang akurat.',
+      'Integrasi real-time antara Zona PONEK IGD (1 bed: PNK-01) dan Kamar Bersalin (4 bed seragam: VK-01 s.d. VK-04) memastikan stabilisasi cepat, transfer 1-klik terpantau, serta pencatatan indikator mutu nasional dan SPM yang akurat.',
     ],
     tugasPokokFungsi: [
       'Melakukan triase obstetri/neonatal, stabilisasi emergensi, dan penanganan kegawatdaruratan maternal (PEB/Eklamsia, HPP, Sepsis) 24 jam.',
@@ -2134,8 +2134,8 @@ export function buildPonekReportDataset(
     orgKepalaUnit: `${PONEK_DEFAULT_SIGNATORIES.namaKetua} (${PONEK_DEFAULT_SIGNATORIES.jabatanKetua})`,
     orgTim: [
       { title: 'Dokter Spesialis', detail: '3 Sp.OG · 2 Sp.A · 1 Sp.An (dr. Muhammad Husain, Sp.An)' },
-      { title: 'IGD Kebidanan / PONEK', detail: `${ponekBedCount} bed (PNK-01 s.d. PNK-04) · Sinkron 2 arah IGD` },
-      { title: 'Kamar Bersalin (VK)', detail: `${vkBedCount} bed VK · Koordinator: ${PONEK_DEFAULT_SIGNATORIES.namaKoordinator}` },
+      { title: 'IGD Kebidanan / PONEK', detail: `${ponekBedCount} bed (PNK-01) · Sinkron 2 arah IGD` },
+      { title: 'Kamar Bersalin (VK)', detail: `${vkBedCount} bed VK (VK-01 s.d. VK-04) · Koordinator: ${PONEK_DEFAULT_SIGNATORIES.namaKoordinator}` },
     ],
 
     sdmList: sdmCertItems,
@@ -2145,7 +2145,7 @@ export function buildPonekReportDataset(
 
     evaluasiOperasional: `Pada Periode ${labelPeriode} (${scopeLabel}), tercatat ${s.totalPonek} kunjungan IGD PONEK, ${s.totalTransferVk} transfer ke VK, ${s.totalVk} kunjungan VK, dan ${s.totalPersalinan} persalinan definitif dengan ${bayi.totalBayi} bayi lahir (${bayi.hidupBugar} hidup bugar, ${bayi.asfiksia} asfiksia, ${bayi.bblr + bayi.bblsr} BBLR/BBLSR).`,
     workPrograms: [
-      { id: 'pnk-wp-1', program: 'Sinkronisasi Real-Time Zona PONEK IGD & Modul PONEK/VK', jadwal: 'Berjalan', target: '4 bed seragam (PNK-01..04)', realisasi: `${ponekBedCount} bed tersinkron`, status: 'Tercapai' },
+      { id: 'pnk-wp-1', program: 'Sinkronisasi Real-Time Zona PONEK IGD & Modul PONEK/VK', jadwal: 'Berjalan', target: '1 bed PONEK (PNK-01) & 4 bed VK', realisasi: `${ponekBedCount} PONEK · ${vkBedCount} VK tersinkron`, status: 'Tercapai' },
       { id: 'pnk-wp-2', program: 'Validasi Harian INM SC Emergensi Kategori 1 (T1–T2)', jadwal: 'Harian', target: '≥ 80% ≤ 30 menit', realisasi: fmtEv(i8.m1_scCito), status: i8.m1_scCito.status === 'TERCAPAI' ? 'Tercapai' : 'Berjalan' },
       { id: 'pnk-wp-3', program: 'Sensus & Checklist Kit Emergensi 3 Shift Terpisah', jadwal: '3 Shift/Hari', target: '≥ 95% kelengkapan', realisasi: `PONEK ${shiftMatrices.ponek.persen.toFixed(1)}% · VK ${shiftMatrices.vk.persen.toFixed(1)}%`, status: shiftMatrices.ponek.persen >= 95 && shiftMatrices.vk.persen >= 95 ? 'Tercapai' : 'Berjalan' },
     ],
@@ -2182,7 +2182,7 @@ export function buildPonekReportDataset(
       `Seluruh data laporan disajikan dalam bentuk agregat bebas PII dan terintegrasi dua arah dengan Zona PONEK IGD serta PMKP RSUD Rengasdengklok.`,
     ],
     rekomendasi: [
-      'Mempertahankan kesiapan 4 bed PONEK (PNK-01 s.d. PNK-04) dan bed VK beserta kelengkapan kit emergensi di seluruh shift.',
+      'Mempertahankan kesiapan 1 bed PONEK (PNK-01) dan 4 bed VK (VK-01 s.d. VK-04) beserta kelengkapan kit emergensi di seluruh shift.',
       'Meningkatkan koordinasi lintas unit (IGD, PONEK, VK, IBS, Anestesi, dan Perinatologi) guna mempercepat waktu tanggap SC Cito.',
       'Melaksanakan evaluasi rutin Code Green Drill dan re-sertifikasi PONEK bagi dokter, bidan, dan perawat baru.',
     ],

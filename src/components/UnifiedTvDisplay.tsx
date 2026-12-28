@@ -1408,13 +1408,13 @@ export function UnifiedTvDisplay({
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-white flex items-center gap-2">
                         <Baby className="w-4 h-4 text-emerald-300" />
-                        IGD Kebidanan / PONEK (4 Bed — Zero-PII)
+                        IGD Kebidanan / PONEK (1 Bed — Zero-PII)
                       </h3>
                       <span className="text-[11px] font-mono text-emerald-200/80">
                         Siap: {ponekData.ponek.ready} · Terisi: {ponekData.ponek.occupied}
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 gap-2.5">
                       {ponekData.ponek.beds.map((b) => (
                         <div
                           key={b.idBed}
@@ -1445,13 +1445,13 @@ export function UnifiedTvDisplay({
                     <div className="flex items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-white flex items-center gap-2">
                         <BedDouble className="w-4 h-4 text-blue-300" />
-                        Kamar Bersalin / VK (5 Bed — Zero-PII)
+                        Kamar Bersalin / VK (4 Bed — Zero-PII)
                       </h3>
                       <span className="text-[11px] font-mono text-blue-200/80">
                         Siap: {ponekData.vk.ready} · Terisi: {ponekData.vk.occupied}
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-2 gap-2.5">
                       {ponekData.vk.beds.map((b) => (
                         <div
                           key={b.idBed}

@@ -24,7 +24,7 @@ import {
 import type { IgdStateBundle } from '../shared/types';
 import type { PonekTrxRecord } from '../shared/ponek';
 import {
-  ensureFourPonekBedsInIgd,
+  ensureStandardPonekBedsInIgd,
   reconcilePonekAndIgdStates,
   syncDeleteFromIgdToPonek,
   syncIgdPatientToPonek,
@@ -233,7 +233,7 @@ async function loadIgdBundle(): Promise<IgdBootstrapResponse> {
     throw new Error(isMissingRelationOrRpc(firstErr) ? MISSING_MIGRATION_MSG : firstErr.message);
   }
   const beds = ((bedsRes.data || []) as Record<string, unknown>[]).map(mapBed);
-  ensureFourPonekBedsInIgd(beds);
+  ensureStandardPonekBedsInIgd(beds);
   const patients = ((patRes.data || []) as Record<string, unknown>[]).map(mapPatient);
   // Enrich linkedPonekId from cached ponek_state without altering Supabase igd_patients schema
   const pCached = getCachedPonekStateForPmkp();

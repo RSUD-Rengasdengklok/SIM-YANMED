@@ -218,7 +218,8 @@ import {
   VkTrxRecord,
 } from './src/shared/ponek.ts';
 import {
-  ensureFourPonekBedsInIgd,
+  ensureStandardPonekBedsInIgd,
+  hasLegacyPonekVkBeds,
   reconcilePonekAndIgdStates,
   syncDeleteFromIgdToPonek,
   syncDeleteFromPonekToIgd,
@@ -3467,13 +3468,17 @@ function reconcileIgdPonekSafe(): void {
   if (reconcilingIgdPonek) return;
   reconcilingIgdPonek = true;
   try {
+    let dirty = false;
     if (!state.igd || !Array.isArray(state.igd.beds) || !Array.isArray(state.igd.staff) || !Array.isArray(state.igd.patients)) {
       state.igd = createInitialIgdSeed();
+      dirty = true;
     }
-    if (!state.ponek) {
+    if (!state.ponek || hasLegacyPonekVkBeds(state.ponek)) {
       state.ponek = createInitialPonekSeed();
+      state.igd.patients = state.igd.patients.filter((p) => p.zone !== 'PONEK');
+      dirty = true;
     }
-    if (reconcilePonekAndIgdStates(state.igd, state.ponek)) {
+    if (reconcilePonekAndIgdStates(state.igd, state.ponek) || dirty) {
       saveState(state);
     }
   } finally {
@@ -3484,7 +3489,12 @@ function reconcileIgdPonekSafe(): void {
 function ensureIgdState(): IgdStateBundle {
   if (!state.igd || !Array.isArray(state.igd.beds) || !Array.isArray(state.igd.staff) || !Array.isArray(state.igd.patients)) {
     state.igd = createInitialIgdSeed();
-    ensureFourPonekBedsInIgd(state.igd.beds);
+    ensureStandardPonekBedsInIgd(state.igd.beds);
+    saveState(state);
+  } else if (ensureStandardPonekBedsInIgd(state.igd.beds)) {
+    state.igd.patients = state.igd.patients.filter(
+      (p) => !(p.zone === 'PONEK' && p.bedNumber.toUpperCase() !== 'PNK-01' && p.bedNumber.toUpperCase() !== 'TRIASE')
+    );
     saveState(state);
   }
   reconcileIgdPonekSafe();
@@ -3899,15 +3909,15 @@ app.post('/api/igd/reset', requireAuth, (req: AuthedRequest, res) => {
     return;
   }
   state.igd = createInitialIgdSeed();
-  ensureFourPonekBedsInIgd(state.igd.beds);
+  ensureStandardPonekBedsInIgd(state.igd.beds);
   if (state.ponek) {
     reconcilePonekAndIgdStates(state.igd, state.ponek);
   }
   saveState(state);
-  pushAudit(user, 'UPDATE', 'igd_patients', 'RESET', 'IGD', 'Mereset data operasional demo IGD & PONEK ke kondisi awal (dengan rekonsiliasi 4 bed PNK-01..04)', null, null);
+  pushAudit(user, 'UPDATE', 'igd_patients', 'RESET', 'IGD', 'Mereset data operasional demo IGD & PONEK ke kondisi awal (19 bed termasuk PNK-01)', null, null);
   broadcastEvent('igd:updated', { action: 'reset' }, 'IGD');
   broadcastEvent('ponek:updated', { action: 'reconciled_after_igd_reset' }, 'ALL');
-  res.json({ ...buildIgdBootstrapResponse(), message: 'Data simulasi IGD berhasil direset & disinkronkan ulang dengan PONEK & VK (4 bed PNK-01..04).' });
+  res.json({ ...buildIgdBootstrapResponse(), message: 'Data simulasi IGD berhasil direset & disinkronkan ulang dengan PONEK & VK (19 bed termasuk PNK-01).' });
 });
 
 // ===================== MODUL REKAM MEDIS (RM) — KODING & KLAIM =====================
@@ -8790,8 +8800,12 @@ app.post('/api/lab/nuha/batches/:batchId/rollback', requireAuth, requireLabAcces
 
 // ===================== SIM-PONEK & VK (MODUL MANDIRI) =====================
 function ensurePonekState(): PonekStateBundle {
-  if (!state.ponek) {
+  if (!state.ponek || hasLegacyPonekVkBeds(state.ponek)) {
     state.ponek = createInitialPonekSeed();
+    if (state.igd && Array.isArray(state.igd.patients)) {
+      ensureStandardPonekBedsInIgd(state.igd.beds);
+      state.igd.patients = state.igd.patients.filter((p) => p.zone !== 'PONEK');
+    }
     saveState(state);
   }
   reconcileIgdPonekSafe();

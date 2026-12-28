@@ -22,7 +22,7 @@ import {
   VkTrxRecord,
 } from '../shared/ponek';
 import { createInitialPonekSeed } from '../shared/ponekSeed';
-import { syncDeleteFromPonekToIgd, syncPonekRecordToIgd } from '../shared/ponekIgdSync';
+import { hasLegacyPonekVkBeds, syncDeleteFromPonekToIgd, syncPonekRecordToIgd } from '../shared/ponekIgdSync';
 import { trySyncPonekIntoIgdSupabase, tryDeletePonekFromIgdSupabase } from './igdSupabase';
 
 const LOCAL_FALLBACK_KEY = 'sim_yanmed_ponek_local_fallback_v1';
@@ -55,7 +55,13 @@ function loadFallbackState(): PonekStateBundle {
       const raw = window.localStorage.getItem(LOCAL_FALLBACK_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as PonekStateBundle;
-        if (parsed && Array.isArray(parsed.beds) && Array.isArray(parsed.ponekTrx) && Array.isArray(parsed.vkTrx)) {
+        if (
+          parsed &&
+          Array.isArray(parsed.beds) &&
+          Array.isArray(parsed.ponekTrx) &&
+          Array.isArray(parsed.vkTrx) &&
+          !hasLegacyPonekVkBeds(parsed)
+        ) {
           cachedState = parsed;
           return cachedState;
         }
@@ -126,8 +132,10 @@ async function readState(): Promise<{ state: PonekStateBundle; fallbackNotice?: 
     }
     if (data?.payload) {
       const parsed = data.payload as PonekStateBundle;
-      cachedState = parsed;
-      return { state: parsed };
+      if (!hasLegacyPonekVkBeds(parsed)) {
+        cachedState = parsed;
+        return { state: parsed };
+      }
     }
     const seeded = createInitialPonekSeed();
     await supabase.from('ponek_state').upsert({ id: STATE_ROW_ID, payload: seeded, updated_at: new Date().toISOString() });

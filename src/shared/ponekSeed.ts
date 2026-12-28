@@ -26,7 +26,7 @@ function fmtYmd(d: Date): string {
  * Seed realistis SIM-PONEK & VK:
  * - 65 transaksi IGD Kebidanan/PONEK & 45 persalinan VK di 2 bulan terakhir
  *   (bulan ke-3 sebelumnya sengaja kosong untuk menguji akurasi status TDD!)
- * - 4 bed aktif hari ini (PNK-01, PNK-03, VKP-01, VKN-01)
+ * - 3 bed aktif hari ini (PNK-01, VK-01, VK-02) dengan VK-03 & VK-04 siap pakai
  * - 6 SC Cito (5 <=30 mnt, 1 = 34 mnt), 8 PEB/Eklamsia, 2 HPP
  * - 10 hari tutup 3 shift & cek Kit Emergency / 6 SKP
  * - 20 Bidan (17 Terlatih PONEK, 3 Belum), IKM 89%, Code Green Drill, 1 Kendala/RTL
@@ -68,7 +68,7 @@ export function createInitialPonekSeed(): PonekStateBundle {
 
   for (let i = 1; i <= 65; i += 1) {
     const monthOffset = i <= 35 ? 0 : 1;
-    const isActiveToday = i >= 64;
+    const isActiveToday = i === 65;
     const targetDate = isActiveToday
       ? new Date(todayStr + 'T12:00:00')
       : new Date(yr, mo - monthOffset, Math.min(28, (i % 27) + 1));
@@ -125,7 +125,7 @@ export function createInitialPonekSeed(): PonekStateBundle {
           : isObsPulang
             ? 'PULANG'
             : 'SELESAI_RANAP';
-    const kodeBedPonek = isActiveToday ? (i === 64 ? 'PNK-01' : 'PNK-03') : `PNK-0${(i % 4) + 1}`;
+    const kodeBedPonek = 'PNK-01';
     const sif: PonekShiftName =
       jamDatangH >= 7 && jamDatangH < 14 ? 'SIF 1 Pagi' : jamDatangH >= 14 && jamDatangH < 21 ? 'SIF 2 Sore' : 'SIF 3 Malam';
 
@@ -205,7 +205,7 @@ export function createInitialPonekSeed(): PonekStateBundle {
         tahun: pInfo.tahun,
         sifPersalinan: sif,
         petugasInput: pRec.petugasInput,
-        kodeBedVk: isPeb ? 'VKP-01' : 'VKN-01',
+        kodeBedVk: `VK-0${(i % 4) + 1}`,
         statusVk: 'SELESAI_PINDAH_FATMAWATI',
         noRmIbu: pRec.noRm,
         namaIbu: pRec.namaPasien,
@@ -255,7 +255,7 @@ export function createInitialPonekSeed(): PonekStateBundle {
     const pVk = getPonekPeriodeInfo(dVkStr);
     const idVk2 = `VK-${pVk.tahun}-${pad(vkCounter, 5)}`;
     vkCounter += 1;
-    const kodeBedVk = k === 9 ? 'VKP-01' : k === 10 ? 'VKN-01' : 'VKN-02';
+    const kodeBedVk = k === 9 ? 'VK-01' : k === 10 ? 'VK-02' : `VK-0${(k % 4) + 1}`;
     vkTrx.push({
       idVk: idVk2,
       idPonekAsal: '',
@@ -308,11 +308,10 @@ export function createInitialPonekSeed(): PonekStateBundle {
     });
   }
 
-  // Tandai 4 bed aktif agar Dual-Board langsung hidup
-  const activePonek1 = ponekTrx.find((p) => p.idPonek.endsWith('-00064'));
-  const activePonek2 = ponekTrx.find((p) => p.idPonek.endsWith('-00065'));
-  const activeVk1 = vkTrx.find((v) => v.kodeBedVk === 'VKP-01' && v.statusVk === 'KALA_II_III');
-  const activeVk2 = vkTrx.find((v) => v.kodeBedVk === 'VKN-01' && v.statusVk === 'KALA_I');
+  // Tandai 3 bed aktif (PNK-01, VK-01, VK-02) agar Dual-Board langsung hidup & VK-03/04 siap pakai
+  const activePonek1 = ponekTrx.find((p) => p.statusKunjungan === 'OBSERVASI');
+  const activeVk1 = vkTrx.find((v) => v.kodeBedVk === 'VK-01' && v.statusVk === 'KALA_II_III');
+  const activeVk2 = vkTrx.find((v) => v.kodeBedVk === 'VK-02' && v.statusVk === 'KALA_I');
 
   const setBed = (idBed: string, idTrx: string, note: string) => {
     const b = beds.find((x) => x.idBed === idBed);
@@ -323,9 +322,8 @@ export function createInitialPonekSeed(): PonekStateBundle {
     }
   };
   if (activePonek1) setBed('PNK-01', activePonek1.idPonek, 'Pasien observasi aktif');
-  if (activePonek2) setBed('PNK-03', activePonek2.idPonek, 'Pasien observasi aktif');
-  if (activeVk1) setBed('VKP-01', activeVk1.idVk, 'Inpartu Kala II-III');
-  if (activeVk2) setBed('VKN-01', activeVk2.idVk, 'Inpartu Kala I');
+  if (activeVk1) setBed('VK-01', activeVk1.idVk, 'Inpartu Kala II-III');
+  if (activeVk2) setBed('VK-02', activeVk2.idVk, 'Inpartu Kala I');
 
   // Seed 10 hari Sensus 3 Shift (terpisah PONEK vs VK) & Log Alat/6 SKP
   const sensusShift: PonekSensusShift[] = [];

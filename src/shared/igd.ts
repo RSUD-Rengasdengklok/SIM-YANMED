@@ -102,9 +102,6 @@ export const DEFAULT_IGD_BEDS: IgdBed[] = [
   { bedNumber: 'HJ-03', zone: 'HIJAU', zoneLabel: 'Zona Hijau (Non-Urgent)', capacityType: 'Tindakan Ringan' },
   { bedNumber: 'HJ-04', zone: 'HIJAU', zoneLabel: 'Zona Hijau (Non-Urgent)', capacityType: 'Tindakan Ringan' },
   { bedNumber: 'PNK-01', zone: 'PONEK', zoneLabel: 'Zona PONEK (Maternal & Neonatal)', capacityType: 'Kebidanan Darurat' },
-  { bedNumber: 'PNK-02', zone: 'PONEK', zoneLabel: 'Zona PONEK (Maternal & Neonatal)', capacityType: 'Kebidanan Darurat' },
-  { bedNumber: 'PNK-03', zone: 'PONEK', zoneLabel: 'Zona PONEK (Maternal & Neonatal)', capacityType: 'Neonatal / Inkubator' },
-  { bedNumber: 'PNK-04', zone: 'PONEK', zoneLabel: 'Zona PONEK (Maternal & Neonatal)', capacityType: 'Observasi Maternal / Isolasi' },
   { bedNumber: 'ISO-01', zone: 'ISOLASI', zoneLabel: 'Zona Isolasi Tekanan Negatif', capacityType: 'Isolasi Airborne' },
   { bedNumber: 'ISO-02', zone: 'ISOLASI', zoneLabel: 'Zona Isolasi Tekanan Negatif', capacityType: 'Isolasi Infeksius' },
 ];

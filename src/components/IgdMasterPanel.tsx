@@ -397,7 +397,7 @@ export function IgdMasterPanel({
                 required
                 value={bedModal.form.bedNumber}
                 onChange={(e) => setBedModal({ ...bedModal, form: { ...bedModal.form, bedNumber: e.target.value } })}
-                placeholder="Misal: PNK-04"
+                placeholder="Misal: KM-06"
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm dark:border-emerald-800 dark:bg-[#071A11] dark:text-white"
               />
             </div>
