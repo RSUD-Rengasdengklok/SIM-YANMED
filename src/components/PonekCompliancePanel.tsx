@@ -80,7 +80,10 @@ export function PonekCompliancePanel({
   const [rStatus, setRStatus] = useState<'Selesai' | 'Proses' | 'Tertunda'>('Proses');
 
   const bidanList = useMemo(() => state.sdmKendala.filter((r) => r.tipeRecord === 'SDM_SERTIFIKASI_PONEK'), [state.sdmKendala]);
-  const nonBidanList = useMemo(() => state.sdmKendala.filter((r) => r.tipeRecord !== 'SDM_SERTIFIKASI_PONEK'), [state.sdmKendala]);
+  const nonBidanList = useMemo(
+    () => state.sdmKendala.filter((r) => r.tipeRecord !== 'SDM_SERTIFIKASI_PONEK' && r.tipeRecord !== 'LAPORAN'),
+    [state.sdmKendala]
+  );
 
   return (
     <div className="space-y-5">

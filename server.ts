@@ -9306,13 +9306,17 @@ app.post('/api/ponek/alat-skp', requireAuth, requirePonekAccess, (req: AuthedReq
 
 app.post('/api/ponek/sdm-kendala', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
   const user = req.user!;
-  if (!canManagePonekSdmKendala(user)) {
+  const b = (req.body || {}) as Record<string, unknown>;
+  const tipe = String(b.tipeRecord || 'KENDALA_RTL') as PonekSdmKendalaRecord['tipeRecord'];
+  const allowed =
+    tipe === 'LAPORAN'
+      ? canEditPonekOperational(user) || canManagePonekSdmKendala(user)
+      : canManagePonekSdmKendala(user);
+  if (!allowed) {
     res.status(403).json({ error: 'Anda tidak memiliki izin mengelola SDM/IKM/RTL PONEK & VK.' });
     return;
   }
   const pState = ensurePonekState();
-  const b = (req.body || {}) as Record<string, unknown>;
-  const tipe = String(b.tipeRecord || 'KENDALA_RTL') as PonekSdmKendalaRecord['tipeRecord'];
   const periodeBulan = String(b.periodeBulan || getPonekWibToday().slice(0, 7));
   const idRecord = String(b.idRecord || '').trim() || `REC-${Date.now()}`;
   const rec: PonekSdmKendalaRecord = {

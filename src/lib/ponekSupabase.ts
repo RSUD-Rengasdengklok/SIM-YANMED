@@ -553,8 +553,12 @@ export async function handlePonekSupabaseRequest<T>(
   }
 
   if (rawPath === '/api/ponek/sdm-kendala' && method === 'POST') {
-    if (!canManagePonekSdmKendala(profile)) throw new Error('Anda tidak memiliki izin mengelola SDM/IKM/RTL.');
     const tipe = String(body.tipeRecord || 'KENDALA_RTL') as PonekSdmKendalaRecord['tipeRecord'];
+    const allowed =
+      tipe === 'LAPORAN'
+        ? canEditPonekOperational(profile) || canManagePonekSdmKendala(profile)
+        : canManagePonekSdmKendala(profile);
+    if (!allowed) throw new Error('Anda tidak memiliki izin mengelola SDM/IKM/RTL.');
     const periodeBulan = String(body.periodeBulan || today.slice(0, 7));
     const idRecord = String(body.idRecord || '').trim() || `REC-${Date.now()}`;
     const rec: PonekSdmKendalaRecord = {

@@ -1331,8 +1331,18 @@ export function PonekView({
         />
       )}
 
-      {/* TAB 5: LAPORAN PDF & PPTX */}
-      {activeTab === 'report' && <PonekReportPanel state={state} onToast={onToast} />}
+      {/* TAB 5: STUDIO LAPORAN RESMI */}
+      {activeTab === 'report' && (
+        <PonekReportPanel
+          state={state}
+          user={user}
+          onRefresh={() => {
+            void fetchBootstrap(true);
+            onDataChanged?.();
+          }}
+          onToast={onToast}
+        />
+      )}
 
       {/* Modals */}
       <PonekPatientModal

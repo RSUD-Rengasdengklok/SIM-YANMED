@@ -27,7 +27,8 @@ export type PonekSdmRecordType =
   | 'SDM_SERTIFIKASI_PONEK'
   | 'KEPUASAN_BULANAN'
   | 'CODE_GREEN_DRILL'
-  | 'KENDALA_RTL';
+  | 'KENDALA_RTL'
+  | 'LAPORAN';
 
 export interface PonekBed {
   idBed: string;

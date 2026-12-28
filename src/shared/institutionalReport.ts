@@ -10,8 +10,17 @@ import type {
 } from './types';
 import { formatDmy, formatPct } from './dateUtils';
 import { UNIT_MAP } from './unitsData';
+import {
+  buildPonekAutoNarasiRtl,
+  getPonekScopeLabel,
+  PONEK_DEFAULT_SIGNATORIES,
+  type PonekAnalyticsResult,
+  type PonekMutuEval,
+  type PonekShiftMatrixUnit,
+  type PonekStateBundle,
+} from './ponek';
 
-export type ReportModuleKey = 'MAIN' | 'IPI' | 'RANAP';
+export type ReportModuleKey = 'MAIN' | 'IPI' | 'RANAP' | 'PONEK';
 
 export interface BrandLogosConfig {
   karawangLogoDataUrl: string;
@@ -1782,3 +1791,423 @@ export function buildRanapReportDataset(
     defaultForm,
   };
 }
+
+// =========================================================================
+// ADAPTER 4: INSTALASI PONEK & KAMAR BERSALIN (VK) — ZERO-PII
+// =========================================================================
+export function buildPonekReportDataset(
+  state: PonekStateBundle,
+  analytics: PonekAnalyticsResult,
+  shiftMatrices: {
+    periodeBulan: string;
+    ponek: PonekShiftMatrixUnit;
+    vk: PonekShiftMatrixUnit;
+  },
+  user: UserProfile
+): InstitutionalReportDataset {
+  const { cakupan, tipePeriode, tahun, bulan, triwulan, labelPeriode } = analytics.meta;
+  const scopeLabel = getPonekScopeLabel(cakupan);
+  const unitName = `Instalasi PONEK & Kamar Bersalin (VK) — ${scopeLabel}`;
+  const unitShortName =
+    cakupan === 'IGD_PONEK'
+      ? 'IGD Kebidanan / PONEK'
+      : cakupan === 'VK_BERSALIN'
+        ? 'Kamar Bersalin (VK)'
+        : 'PONEK & VK';
+
+  const reportCategoryLabel =
+    tipePeriode === 'BULANAN'
+      ? 'LAPORAN BULANAN'
+      : tipePeriode === 'TRIWULAN'
+        ? `LAPORAN TRIWULAN ${triwulan}`
+        : 'LAPORAN TAHUNAN';
+
+  const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
+  const todayLong = formatIndoLongDate();
+  const s = analytics.summary;
+  const i8 = analytics.indikator8;
+  const bayi = s.luaranBayi;
+
+  const fmtEv = (ev: PonekMutuEval) =>
+    ev.status === 'TDD' || ev.capaian === null ? 'TDD' : `${ev.capaian.toFixed(1)}%`;
+  const fmtNd = (ev: PonekMutuEval) => (ev.denum === 0 ? '0/0' : `${ev.num}/${ev.denum}`);
+  const fmtTarget = (ev: PonekMutuEval) => `${ev.isMax ? '≤' : '≥'} ${ev.target}%`;
+
+  const ponekBedCount = state.beds.filter((b) => b.subUnit === 'IGD_PONEK' && b.statusAktif).length;
+  const vkBedCount = state.beds.filter((b) => b.subUnit === 'VK_BERSALIN' && b.statusAktif).length;
+  const activeBedsLabel =
+    cakupan === 'IGD_PONEK'
+      ? `${ponekBedCount} Bed PONEK`
+      : cakupan === 'VK_BERSALIN'
+        ? `${vkBedCount} Bed VK`
+        : `${ponekBedCount} Bed PONEK + ${vkBedCount} Bed VK`;
+
+  const autoRtlText = buildPonekAutoNarasiRtl(analytics);
+
+  const kpiMetrics: ReportKpiMetric[] = [
+    {
+      label: cakupan === 'VK_BERSALIN' ? 'Kunjungan VK' : 'Kunjungan PONEK',
+      value: String(cakupan === 'VK_BERSALIN' ? s.totalVk : s.totalPonek),
+      target: activeBedsLabel,
+      status: 'TERPANTAU',
+    },
+    {
+      label: 'Persalinan Definitif',
+      value: String(s.totalPersalinan),
+      target: `Transfer VK: ${s.totalTransferVk}`,
+      status: 'TERPANTAU',
+    },
+    {
+      label: 'INM SC Cito ≤30 mnt',
+      value: fmtEv(i8.m1_scCito),
+      target: 'Target ≥ 80%',
+      status: i8.m1_scCito.status,
+    },
+    {
+      label: 'SC Rate (SPM 5)',
+      value: fmtEv(i8.m5_scRate),
+      target: 'Target ≤ 20%',
+      status: i8.m5_scRate.status,
+    },
+  ];
+
+  const operationalSummaryTable: ReportTableBlock = {
+    id: 'tabel-3-1',
+    title: 'Tabel 3.1. Ringkasan Kinerja Operasional & Luaran Maternal-Neonatal (Bebas PII)',
+    columns: ['Indikator Layanan', 'Nilai Aktual', 'Keterangan / Target'],
+    rows: [
+      ['Kunjungan IGD Kebidanan / PONEK', String(s.totalPonek), `Kapasitas ${ponekBedCount} bed (PNK-01 s.d. PNK-04), sinkron dua arah IGD`],
+      ['Transfer dari PONEK ke Kamar Bersalin (VK)', String(s.totalTransferVk), 'Alur Transfer 1-Klik terintegrasi'],
+      ['Kunjungan Kamar Bersalin (VK)', String(s.totalVk), `Kapasitas ${vkBedCount} bed VK`],
+      ['Total Persalinan Definitif', String(s.totalPersalinan), `SC Rate (SPM 5): ${fmtEv(i8.m5_scRate)}`],
+      ['Distribusi Triase PONEK (Merah / Kuning / Hijau)', `${analytics.triasePonek.Merah} / ${analytics.triasePonek.Kuning} / ${analytics.triasePonek.Hijau}`, 'Response time ≤ 5 mnt: ' + fmtEv(i8.m3_respTime)],
+      ['Total Kelahiran Bayi', String(bayi.totalBayi), `Hidup Bugar: ${bayi.hidupBugar} · Asfiksia: ${bayi.asfiksia} · Stillbirth: ${bayi.stillbirth}`],
+      ['Profil Berat Badan Lahir (Normal / BBLR / BBLSR / Makrosomia)', `${bayi.normalBbl} / ${bayi.bblr} / ${bayi.bblsr} / ${bayi.makrosomia}`, 'Data agregat tanpa identitas pasien'],
+      ['Kepatuhan Sensus 3 Shift (PONEK / VK)', `${shiftMatrices.ponek.persen.toFixed(1)}% / ${shiftMatrices.vk.persen.toFixed(1)}%`, `Periode ${shiftMatrices.periodeBulan}`],
+    ],
+    rightAlignCols: [1],
+  };
+
+  const operationalComparisonTable: ReportTableBlock = {
+    id: 'tabel-3-2',
+    title: 'Tabel 3.2. Tren Bulanan Kunjungan IGD PONEK & Kamar Bersalin (VK)',
+    columns: ['Periode Bulan', 'Kunjungan PONEK', 'Kunjungan VK', 'Total Gabungan'],
+    rows: analytics.trenBulanan.map((t) => [
+      t.bulan,
+      String(t.ponek),
+      String(t.vk),
+      String(t.ponek + t.vk),
+    ]),
+    totalRow: [
+      'TOTAL',
+      String(analytics.trenBulanan.reduce((acc, t) => acc + t.ponek, 0)),
+      String(analytics.trenBulanan.reduce((acc, t) => acc + t.vk, 0)),
+      String(analytics.trenBulanan.reduce((acc, t) => acc + t.ponek + t.vk, 0)),
+    ],
+    rightAlignCols: [1, 2, 3],
+  };
+
+  const operationalChart: ReportChartSpec = {
+    id: 'grafik-3-1',
+    title: `GRAFIK 3.1. TREN KUNJUNGAN IGD PONEK & KAMAR BERSALIN (VK) — ${labelPeriode.toUpperCase()}`,
+    labels: analytics.trenBulanan.map((t) => t.bulan),
+    series: [
+      { name: 'IGD PONEK', color: '#15803D', values: analytics.trenBulanan.map((t) => t.ponek) },
+      { name: 'Kamar Bersalin (VK)', color: '#2563EB', values: analytics.trenBulanan.map((t) => t.vk) },
+    ],
+  };
+
+  const qualityTable: ReportTableBlock = {
+    id: 'tabel-4-1',
+    title: 'Tabel 4.1. Capaian 8 Indikator Mutu Nasional, Unit & SPM PONEK & VK',
+    columns: ['Kode', 'Indikator Mutu PONEK & VK', 'Num / Den', 'Capaian', 'Target', 'Status'],
+    rows: [
+      ['INM-04', 'Waktu Tanggap SC Emergensi Kategori 1 (≤ 30 Menit)', fmtNd(i8.m1_scCito), fmtEv(i8.m1_scCito), fmtTarget(i8.m1_scCito), i8.m1_scCito.status],
+      ['IMU-01', 'Penanganan Pre-Eklamsia Berat / Eklamsia Sesuai SPO (MgSO4)', fmtNd(i8.m2_pebSpo), fmtEv(i8.m2_pebSpo), fmtTarget(i8.m2_pebSpo), i8.m2_pebSpo.status],
+      ['IMU-02', 'Response Time Emergensi Kebidanan ≤ 5 Menit', fmtNd(i8.m3_respTime), fmtEv(i8.m3_respTime), fmtTarget(i8.m3_respTime), i8.m3_respTime.status],
+      ['SPM-01', 'Kematian Ibu — Perdarahan Maternal', fmtNd(i8.m4_kematianIbu.perdarahan), fmtEv(i8.m4_kematianIbu.perdarahan), fmtTarget(i8.m4_kematianIbu.perdarahan), i8.m4_kematianIbu.perdarahan.status],
+      ['SPM-02', 'Kematian Ibu — Pre-Eklamsia / Eklamsia', fmtNd(i8.m4_kematianIbu.peb), fmtEv(i8.m4_kematianIbu.peb), fmtTarget(i8.m4_kematianIbu.peb), i8.m4_kematianIbu.peb.status],
+      ['SPM-03', 'Kematian Ibu — Sepsis Maternal', fmtNd(i8.m4_kematianIbu.sepsis), fmtEv(i8.m4_kematianIbu.sepsis), fmtTarget(i8.m4_kematianIbu.sepsis), i8.m4_kematianIbu.sepsis.status],
+      ['SPM-05', 'Angka Operasi Seksio Sesarea (SC Rate)', fmtNd(i8.m5_scRate), fmtEv(i8.m5_scRate), fmtTarget(i8.m5_scRate), i8.m5_scRate.status],
+      ['SPM-06', 'Asuhan Persalinan VK Sesuai Standar', fmtNd(i8.m6_asuhanVk), fmtEv(i8.m6_asuhanVk), fmtTarget(i8.m6_asuhanVk), i8.m6_asuhanVk.status],
+      ['IMU-03', 'Inisiasi Menyusu Dini (IMD) ≥ 1 Jam', fmtNd(i8.m6_imd), fmtEv(i8.m6_imd), fmtTarget(i8.m6_imd), i8.m6_imd.status],
+      ['SPM-07', 'Pemberi Pelayanan PONEK Bersertifikasi Terlatih', fmtNd(i8.m7_timTerlatih), fmtEv(i8.m7_timTerlatih), fmtTarget(i8.m7_timTerlatih), i8.m7_timTerlatih.status],
+      ['SPM-08', 'Konseling & Pelayanan KB Pasca Salin', fmtNd(i8.m8_kb), fmtEv(i8.m8_kb), fmtTarget(i8.m8_kb), i8.m8_kb.status],
+      ['IKM', 'Indeks Kepuasan Masyarakat (IKM) PONEK & VK', fmtNd(i8.m8_kepuasan), fmtEv(i8.m8_kepuasan), fmtTarget(i8.m8_kepuasan), i8.m8_kepuasan.status],
+    ],
+    rightAlignCols: [2, 3],
+    centerAlignCols: [0, 4, 5],
+  };
+
+  const safetyTable: ReportTableBlock = {
+    id: 'tabel-4-2',
+    title: 'Tabel 4.2. Kepatuhan 6 Sasaran Keselamatan Pasien (SKP) PONEK & VK',
+    columns: ['Kode', 'Sasaran Keselamatan Pasien', 'Num / Den', 'Capaian', 'Target', 'Status'],
+    rows: analytics.skp6.map((skp) => [
+      skp.kode,
+      skp.nama,
+      fmtNd(skp.res),
+      fmtEv(skp.res),
+      fmtTarget(skp.res),
+      skp.res.status,
+    ]),
+    rightAlignCols: [2, 3],
+    centerAlignCols: [0, 4, 5],
+  };
+
+  const appendixTables: ReportTableBlock[] = [
+    {
+      id: 'lampiran-1',
+      title: 'Lampiran 1. Metode Persalinan VK & Distribusi Jaminan',
+      columns: ['Kategori / Metode Persalinan', 'Jumlah'],
+      rows:
+        analytics.jenisPersalinanVk.length > 0
+          ? analytics.jenisPersalinanVk.map((j) => [j.name, String(j.value)])
+          : [['Belum ada persalinan tercatat pada periode ini', '0']],
+      rightAlignCols: [1],
+    },
+    {
+      id: 'lampiran-2',
+      title: 'Lampiran 2. Jejaring Faskes Perujuk & Top Diagnosis ICD-10 (Bebas PII)',
+      columns: ['Faskes Perujuk / Diagnosis', 'Kategori', 'Jumlah'],
+      rows: [
+        ...analytics.topRujukan.slice(0, 6).map((r) => [r.nama, 'Rujukan', String(r.jumlah)]),
+        ...analytics.topIcd10.slice(0, 6).map((d) => [d.diagnosis, 'ICD-10', String(d.jumlah)]),
+      ],
+      rightAlignCols: [2],
+    },
+    {
+      id: 'lampiran-3',
+      title: 'Lampiran 3. Kesiapan Kit Emergensi PONEK & VK',
+      columns: ['Komponen Kit Emergensi', 'Siap / Total', 'Kesiapan (%)'],
+      rows:
+        analytics.kesiapanKit.length > 0
+          ? analytics.kesiapanKit.map((k) => [
+              k.item,
+              `${k.siap}/${k.total}`,
+              k.persen === null ? 'TDD' : `${k.persen.toFixed(1)}%`,
+            ])
+          : [['Belum ada log checklist kesiapan kit', '0/0', 'TDD']],
+      rightAlignCols: [1, 2],
+    },
+  ];
+
+  const equipmentList: EquipmentItem[] =
+    analytics.kesiapanKit.length > 0
+      ? analytics.kesiapanKit.map((k, idx) => ({
+          id: `pnk-eq-${idx + 1}`,
+          namaAlat: k.item,
+          jumlah: Math.max(1, k.total),
+          kondisiLayak: k.siap,
+          statusKalibrasi: k.persen !== null && k.persen >= 100 ? 'Terkalibrasi' : 'Jadwal Ulang',
+          jadwalKalibrasi: `Triwulan berjalan ${tahun}`,
+          keterangan: k.persen === null ? 'Menunggu checklist shift' : `Kesiapan ${k.persen.toFixed(1)}%`,
+        }))
+      : [
+          { id: 'pnk-eq-1', namaAlat: 'Infant Warmer & Neopuff Resusitasi Neonatal', jumlah: 2, kondisiLayak: 2, statusKalibrasi: 'Terkalibrasi', jadwalKalibrasi: `Tahun ${tahun}`, keterangan: 'Siaga 24/7 di PNK-02' },
+          { id: 'pnk-eq-2', namaAlat: 'CTG & Fetal Doppler Maternal', jumlah: 3, kondisiLayak: 3, statusKalibrasi: 'Terkalibrasi', jadwalKalibrasi: `Tahun ${tahun}`, keterangan: 'Monitoring kesejahteraan janin' },
+          { id: 'pnk-eq-3', namaAlat: 'Syringe Pump MgSO4 & Monitor Vital', jumlah: 4, kondisiLayak: 4, statusKalibrasi: 'Terkalibrasi', jadwalKalibrasi: `Tahun ${tahun}`, keterangan: 'Protokol PEB/Eklamsia' },
+          { id: 'pnk-eq-4', namaAlat: 'Set Resusitasi Maternal / Kit HPP & Sepsis', jumlah: 2, kondisiLayak: 2, statusKalibrasi: 'Terkalibrasi', jadwalKalibrasi: `Tahun ${tahun}`, keterangan: 'Tersegel & siap pakai' },
+        ];
+
+  const sdmCertItems: SdmItem[] =
+    analytics.sdmSertifikasi.length > 0
+      ? analytics.sdmSertifikasi.map((r, idx) => ({
+          id: `pnk-sdm-${idx + 1}`,
+          profesi: `${r.judulAtauNama} (${r.kategoriAtauJabatan || 'Tim PONEK'})`,
+          jumlah: 1,
+          pendidikanKompetensi: r.detailDeskripsi || 'Kompetensi PONEK & VK',
+          sertifikasiPelatihan: r.rencanaTindakLanjut || 'Tersertifikasi PONEK',
+          keterangan: `Status: ${r.statusRtl}`,
+        }))
+      : [
+          { id: 'pnk-sdm-1', profesi: 'Dokter Spesialis Obstetri & Ginekologi (Sp.OG)', jumlah: 3, pendidikanKompetensi: 'DPJP Obstetri & Emergensi Maternal', sertifikasiPelatihan: 'Pelatihan PONEK', keterangan: 'Jadwal jaga & konsul 24/7' },
+          { id: 'pnk-sdm-2', profesi: 'Dokter Spesialis Anak (Sp.A)', jumlah: 2, pendidikanKompetensi: 'DPJP Perinatologi & Resusitasi Bayi', sertifikasiPelatihan: 'Resusitasi Neonatal', keterangan: 'Standby risiko tinggi' },
+          { id: 'pnk-sdm-3', profesi: 'Dokter Spesialis Anestesi (Sp.An)', jumlah: 1, pendidikanKompetensi: 'dr. Muhammad Husain, Sp.An', sertifikasiPelatihan: 'SC Cito & Stabilisasi Kritis', keterangan: 'Kolaborasi IBS' },
+          { id: 'pnk-sdm-4', profesi: 'Dokter Umum IGD / PONEK', jumlah: 2, pendidikanKompetensi: 'Triase & Stabilisasi Awal Maternal', sertifikasiPelatihan: 'ACLS / PPGDON', keterangan: 'Siaga 3 shift' },
+          { id: 'pnk-sdm-5', profesi: 'Perawat & Bidan PONEK / VK', jumlah: 2, pendidikanKompetensi: 'Asuhan Persalinan & PONEK', sertifikasiPelatihan: 'APN / PPGDON / PONEK', keterangan: 'Koordinasi 24/7' },
+        ];
+
+  const kendalaLogs = analytics.kendalaRtl.filter((r) => r.tipeRecord === 'KENDALA_RTL');
+  const drillLogs = analytics.kendalaRtl.filter((r) => r.tipeRecord === 'CODE_GREEN_DRILL');
+
+  const issuesList: IssueItem[] =
+    kendalaLogs.length > 0
+      ? kendalaLogs.slice(0, 6).map((k, idx) => ({
+          id: `pnk-is-${idx + 1}`,
+          aspek: 'Bottleneck Layanan',
+          uraian: k.judulAtauNama,
+          akarMasalah: k.detailDeskripsi || 'Evaluasi internal shift PONEK & VK',
+          dampak: `Status RTL: ${k.statusRtl}`,
+        }))
+      : [
+          {
+            id: 'pnk-is-1',
+            aspek: 'Bottleneck Layanan',
+            uraian: 'Variasi kelengkapan dokumentasi waktu keputusan–insisi (T1–T2) pada rujukan SC Cito kategori 1.',
+            akarMasalah: 'Transisi cepat antara ruang PONEK, IBS, dan tim anestesi saat jam sibuk.',
+            dampak: 'Mempengaruhi akurasi capaian INM-04 waktu tanggap SC emergensi ≤ 30 menit.',
+          },
+          {
+            id: 'pnk-is-2',
+            aspek: 'Keterbatasan Alat/Ruang',
+            uraian: 'Lonjakan pasien rujukan obstetri risiko tinggi secara bersamaan pada shift sore dan malam.',
+            akarMasalah: 'Keterbatasan tempat tidur observasi maternal dan alur konfirmasi pra-rujukan faskes primer.',
+            dampak: 'Berpotensi memperpanjang waktu tunggu transfer dari IGD PONEK ke VK.',
+          },
+        ];
+
+  const rtlList: RtlItem[] = [
+    ...kendalaLogs
+      .filter((k) => k.rencanaTindakLanjut)
+      .slice(0, 4)
+      .map((k, idx) => ({
+        id: `pnk-rtl-${idx + 1}`,
+        program: k.rencanaTindakLanjut,
+        kategori: 'Perbaikan Layanan' as const,
+        targetCapaian: `Tindak lanjut ${k.judulAtauNama}`,
+        jadwal: k.periodeBulan || `${tahun}`,
+        pic: k.pembuat || 'Koordinator VK & PONEK',
+      })),
+    ...drillLogs.slice(0, 2).map((d, idx) => ({
+      id: `pnk-drill-${idx + 1}`,
+      program: `Simulasi Code Green Drill: ${d.judulAtauNama}`,
+      kategori: 'Mutu & Keselamatan' as const,
+      targetCapaian: d.rencanaTindakLanjut || 'Respon tim emergensi ≤ 5 menit',
+      jadwal: d.periodeBulan || `${tahun}`,
+      pic: d.pembuat || 'Tim PONEK & VK',
+    })),
+  ];
+
+  if (rtlList.length === 0) {
+    rtlList.push(
+      {
+        id: 'pnk-rtl-def-1',
+        program: 'Optimasi alur aktivasi Code Green & komunikasi T1–T2 SC Cito bersama IBS dan Anestesi',
+        kategori: 'Mutu & Keselamatan',
+        targetCapaian: 'INM SC Cito ≤ 30 menit ≥ 80%',
+        jadwal: `Periode berjalan ${tahun}`,
+        pic: 'Ketua Tim PONEK & Ka. IBS',
+      },
+      {
+        id: 'pnk-rtl-def-2',
+        program: 'Penguatan kepatuhan pengisian sensus 3 shift terpisah serta checklist kit emergensi maternal-neonatal',
+        kategori: 'Perbaikan Layanan',
+        targetCapaian: 'Kepatuhan sensus ≥ 95% & Kit Siap 100%',
+        jadwal: `Bulanan ${tahun}`,
+        pic: 'Koordinator VK & PONEK',
+      }
+    );
+  }
+
+  const defaultForm: InstitutionalReportFormState = {
+    cutoffDate: todayDmy,
+    tanggalPengesahan: todayLong,
+    kotaPengesahan: 'Rengasdengklok',
+    kataPengantar: [
+      `Puji syukur kami panjatkan ke hadirat Tuhan Yang Maha Esa atas tersusunnya laporan resmi kinerja pelayanan, mutu, dan keselamatan pasien ${unitName} UPTD RSUD Rengasdengklok Periode ${labelPeriode}.`,
+      `Laporan ini menyajikan evaluasi menyeluruh operasional IGD Kebidanan/PONEK (termasuk sinkronisasi dua arah dengan Zona PONEK IGD pada bed PNK-01 s.d. PNK-04), Kamar Bersalin (VK), capaian 8 indikator mutu, 6 Sasaran Keselamatan Pasien, kesiapan kit emergensi, serta rencana tindak lanjut PDSA tanpa memuat identitas pribadi pasien (bebas PII).`,
+    ],
+    jabatanPembuat: PONEK_DEFAULT_SIGNATORIES.jabatanKetua,
+    namaPembuat: user.namaLengkap || PONEK_DEFAULT_SIGNATORIES.namaKetua,
+    nipPembuat: PONEK_DEFAULT_SIGNATORIES.nipKetua,
+    jabatanMengetahui: PONEK_DEFAULT_SIGNATORIES.jabatanKabid,
+    namaMengetahui: PONEK_DEFAULT_SIGNATORIES.namaKabid,
+    nipMengetahui: PONEK_DEFAULT_SIGNATORIES.nipKabid,
+
+    latarBelakang: [
+      'Pelayanan Obstetri Neonatal Emergensi Komprehensif (PONEK) 24 jam merupakan layanan kritis RSUD Rengasdengklok untuk menurunkan angka kematian ibu (AKI) dan angka kematian bayi (AKB) di wilayah kerja Kabupaten Karawang.',
+      'Integrasi real-time antara Zona PONEK IGD (PNK-01 s.d. PNK-04) dan Kamar Bersalin (VK) memastikan stabilisasi cepat, transfer 1-klik terpantau, serta pencatatan indikator mutu nasional dan SPM yang akurat.',
+    ],
+    tugasPokokFungsi: [
+      'Melakukan triase obstetri/neonatal, stabilisasi emergensi, dan penanganan kegawatdaruratan maternal (PEB/Eklamsia, HPP, Sepsis) 24 jam.',
+      'Menyelenggarakan pertolongan persalinan normal maupun berisiko tinggi di Kamar Bersalin (VK) beserta asuhan bayi baru lahir dan IMD 1 jam.',
+      'Mengkoordinasikan aktivasi SC Emergensi Kategori 1 bersama IBS & Anestesi serta jejaring rujukan maternal-neonatal.',
+    ],
+    tujuanUmum: `Mengevaluasi kinerja pelayanan, mutu klinis, kesiapan sumber daya, dan keselamatan pasien ${unitName} pada Periode ${labelPeriode}.`,
+    tujuanKhusus: [
+      'Menyajikan statistik agregat kunjungan IGD PONEK, transfer VK, persalinan definitif, dan luaran bayi bebas PII.',
+      'Mengukur capaian INM SC Cito ≤30 mnt, IMU PEB/Eklamsia sesuai SPO, Response Time ≤5 mnt, SPM persalinan, IMD, KB, dan IKM.',
+      'Merumuskan kendala operasional dan rencana tindak lanjut PDSA bersama manajemen RS.',
+    ],
+    orgAtasan: 'Kepala Bidang Pelayanan Kesehatan',
+    orgKepalaUnit: `${PONEK_DEFAULT_SIGNATORIES.namaKetua} (${PONEK_DEFAULT_SIGNATORIES.jabatanKetua})`,
+    orgTim: [
+      { title: 'Dokter Spesialis', detail: '3 Sp.OG · 2 Sp.A · 1 Sp.An (dr. Muhammad Husain, Sp.An)' },
+      { title: 'IGD Kebidanan / PONEK', detail: `${ponekBedCount} bed (PNK-01 s.d. PNK-04) · Sinkron 2 arah IGD` },
+      { title: 'Kamar Bersalin (VK)', detail: `${vkBedCount} bed VK · Koordinator: ${PONEK_DEFAULT_SIGNATORIES.namaKoordinator}` },
+    ],
+
+    sdmList: sdmCertItems,
+    jamOperasional: '24 Jam / 7 Hari (Layanan PONEK & VK Siaga Penuh)',
+    pengaturanShift: '3 Shift Terpisah: SIF 1 Pagi (07.00–14.00) · SIF 2 Sore (14.00–21.00) · SIF 3 Malam (21.00–07.00)',
+    equipmentList,
+
+    evaluasiOperasional: `Pada Periode ${labelPeriode} (${scopeLabel}), tercatat ${s.totalPonek} kunjungan IGD PONEK, ${s.totalTransferVk} transfer ke VK, ${s.totalVk} kunjungan VK, dan ${s.totalPersalinan} persalinan definitif dengan ${bayi.totalBayi} bayi lahir (${bayi.hidupBugar} hidup bugar, ${bayi.asfiksia} asfiksia, ${bayi.bblr + bayi.bblsr} BBLR/BBLSR).`,
+    workPrograms: [
+      { id: 'pnk-wp-1', program: 'Sinkronisasi Real-Time Zona PONEK IGD & Modul PONEK/VK', jadwal: 'Berjalan', target: '4 bed seragam (PNK-01..04)', realisasi: `${ponekBedCount} bed tersinkron`, status: 'Tercapai' },
+      { id: 'pnk-wp-2', program: 'Validasi Harian INM SC Emergensi Kategori 1 (T1–T2)', jadwal: 'Harian', target: '≥ 80% ≤ 30 menit', realisasi: fmtEv(i8.m1_scCito), status: i8.m1_scCito.status === 'TERCAPAI' ? 'Tercapai' : 'Berjalan' },
+      { id: 'pnk-wp-3', program: 'Sensus & Checklist Kit Emergensi 3 Shift Terpisah', jadwal: '3 Shift/Hari', target: '≥ 95% kelengkapan', realisasi: `PONEK ${shiftMatrices.ponek.persen.toFixed(1)}% · VK ${shiftMatrices.vk.persen.toFixed(1)}%`, status: shiftMatrices.ponek.persen >= 95 && shiftMatrices.vk.persen >= 95 ? 'Tercapai' : 'Berjalan' },
+    ],
+
+    evaluasiMutu: autoRtlText,
+    ringkasanIkp: `Pemantauan kejadian maternal kritis mencatat total kematian ibu pada periode ini sebanyak ${i8.m4_kematianIbu.totalMeninggal} kasus (Perdarahan: ${fmtNd(i8.m4_kematianIbu.perdarahan)}, PEB: ${fmtNd(i8.m4_kematianIbu.peb)}, Sepsis: ${fmtNd(i8.m4_kematianIbu.sepsis)}).`,
+    ringkasanAuditMutu: `Audit 6 Sasaran Keselamatan Pasien (SKP) dan kesiapan kit emergensi dilaksanakan secara berkala per shift. Capaian IKM periode ini: ${fmtEv(i8.m8_kepuasan)}.`,
+    feedbackList: [
+      {
+        id: 'pnk-fb-1',
+        sumber: 'Survei Kepuasan Pasien (IKM)',
+        uraian: 'Evaluasi kecepatan respons pelayanan emergensi kebidanan dan kenyamanan ruang bersalin.',
+        jumlah: i8.m8_kepuasan.denum || 0,
+        tindakLanjut: 'Peningkatan komunikasi SBAR saat serah terima dan optimalisasi edukasi IMD serta KB pasca salin.',
+        status: 'Dalam Proses',
+      },
+    ],
+
+    includeBudget: false,
+    catatanAnggaran: 'Kebutuhan BMHP emergensi obstetri-neonatal, pemeliharaan kit PONEK, dan pelatihan kompetensi diusulkan melalui rencana kerja Bidang Pelayanan RSUD (opsional — aktifkan saklar di atas untuk menampilkan pada Daftar Isi, PDF, dan Slide).',
+    budgetList: [
+      { id: 'pnk-bg-1', kategori: 'Belanja Operasional', uraian: 'BMHP Persalinan, Obat High Alert (MgSO4, Oksitosin) & Kit Emergensi', pagu: 280_000_000, realisasi: 242_000_000 },
+      { id: 'pnk-bg-2', kategori: 'Belanja Operasional', uraian: 'Pelatihan/Re-Sertifikasi PONEK, APN & Resusitasi Neonatal', pagu: 75_000_000, realisasi: 64_000_000 },
+      { id: 'pnk-bg-3', kategori: 'Belanja Modal', uraian: 'Peremajaan CTG, Infant Warmer & Syringe Pump VK/PONEK', pagu: 210_000_000, realisasi: 168_000_000 },
+    ],
+
+    catatanKendala: 'Daftar kendala ditarik otomatis dari catatan KENDALA_RTL aktif pada modul PONEK & VK dan dapat disunting sebelum laporan disahkan.',
+    issuesList,
+    rtlList,
+
+    kesimpulan: [
+      `Pada Periode ${labelPeriode} (${scopeLabel}), layanan PONEK & VK mencatat ${s.totalPonek} kunjungan PONEK, ${s.totalTransferVk} transfer ke VK, ${s.totalVk} kunjungan VK, dan ${s.totalPersalinan} persalinan definitif dengan ${bayi.totalBayi} kelahiran bayi.`,
+      `Indikator mutu utama: INM SC Cito ≤30 mnt (${fmtEv(i8.m1_scCito)}), PEB/Eklamsia SPO (${fmtEv(i8.m2_pebSpo)}), Response Time ≤5 mnt (${fmtEv(i8.m3_respTime)}), SC Rate (${fmtEv(i8.m5_scRate)}), dan KB Pasca Salin (${fmtEv(i8.m8_kb)}).`,
+      `Seluruh data laporan disajikan dalam bentuk agregat bebas PII dan terintegrasi dua arah dengan Zona PONEK IGD serta PMKP RSUD Rengasdengklok.`,
+    ],
+    rekomendasi: [
+      'Mempertahankan kesiapan 4 bed PONEK (PNK-01 s.d. PNK-04) dan bed VK beserta kelengkapan kit emergensi di seluruh shift.',
+      'Meningkatkan koordinasi lintas unit (IGD, PONEK, VK, IBS, Anestesi, dan Perinatologi) guna mempercepat waktu tanggap SC Cito.',
+      'Melaksanakan evaluasi rutin Code Green Drill dan re-sertifikasi PONEK bagi dokter, bidan, dan perawat baru.',
+    ],
+    kalimatPenutup: `Demikian laporan resmi ${unitName} UPTD RSUD Rengasdengklok Periode ${labelPeriode} ini disusun sebagai bahan evaluasi manajemen, komite mutu PMKP, dan peningkatan pelayanan ibu serta bayi berkelanjutan.`,
+  };
+
+  return {
+    moduleKey: 'PONEK',
+    scopeKey: cakupan,
+    periodKey: `${tipePeriode}_${tahun}_${bulan}_${triwulan}`,
+    unitName,
+    unitShortName,
+    reportCategoryLabel,
+    periodLabel: labelPeriode,
+    year: tahun,
+    docTitleMain: `${reportCategoryLabel}\nTAHUN ${tahun}\nINSTALASI ${unitShortName.toUpperCase()}`,
+    docSubtitle: `${scopeLabel} · Periode ${labelPeriode} · Bebas PII`,
+    kpiMetrics,
+    operationalSummaryTable,
+    operationalComparisonTable,
+    operationalChart,
+    qualityTable,
+    safetyTable,
+    appendixTables,
+    defaultForm,
+  };
+}
+
