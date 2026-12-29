@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { exportPonekCsv, exportPonekHistoryPdf } from '../lib/ponekExports';
+
 import type { UserProfile } from '../shared/types';
 import {
   buildPonekMultiRekap,
@@ -462,14 +462,16 @@ export function PonekView({
     };
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     const exp = getActiveRekapExport();
+    const { exportPonekCsv } = await import('../lib/ponekExports');
     exportPonekCsv(`${exp.slug}-${fStart}-${fEnd}`, exp.headers, exp.rows);
     onToast(`CSV ${exp.title} berhasil diunduh.`, 'success');
   };
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
     const exp = getActiveRekapExport();
+    const { exportPonekHistoryPdf } = await import('../lib/ponekExports');
     exportPonekHistoryPdf(
       exp.title,
       `Periode: ${fStart} s.d. ${fEnd} · Total Baris: ${exp.rows.length}`,

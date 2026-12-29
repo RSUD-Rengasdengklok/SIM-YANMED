@@ -24,7 +24,7 @@ import {
   getWibToday,
   RAJAL_PPTX_SLIDES_OUTLINE,
 } from '../shared/rajal';
-import { exportRajalPdfA4, exportRajalPptx11Slides } from '../lib/rajalExports';
+
 import { formatDmy } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
 
@@ -148,6 +148,7 @@ export function RajalReportPanel({
   const handleDownloadPdf = async () => {
     setExporting('pdf');
     try {
+      const { exportRajalPdfA4 } = await import('../lib/rajalExports');
       exportRajalPdfA4(analytics, polis, logs, signatories, periodLabel);
       await recordReportLog('PDF A4');
       onToast('Laporan PDF A4 berhasil diunduh.', 'success');
@@ -161,6 +162,7 @@ export function RajalReportPanel({
   const handleDownloadPptx = async () => {
     setExporting('pptx');
     try {
+      const { exportRajalPptx11Slides } = await import('../lib/rajalExports');
       await exportRajalPptx11Slides(analytics, polis, logs, signatories, periodLabel);
       await recordReportLog('PPTX 11 Slide');
       onToast('Presentasi PPTX 11 Slide berhasil diunduh.', 'success');

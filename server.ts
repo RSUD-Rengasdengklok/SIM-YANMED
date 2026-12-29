@@ -4,6 +4,7 @@ import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import zlib from 'zlib';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   AuditLogItem,
@@ -592,6 +593,84 @@ function nextRecordId(unitCode: UnitCode, isoDate: string): string {
 }
 
 // ===================== MIDDLEWARE =====================
+const COMPRESSIBLE_CT_RE =
+  /^(?:application\/json|application\/javascript|text\/|image\/svg\+xml|application\/xml)/i;
+
+// Zero-dependency gzip compression for JSON API & text/JS/CSS responses >= 1 KB.
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.path.startsWith('/api/')) {
+    res.setHeader('Cache-Control', 'no-store');
+  }
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (
+    req.method === 'HEAD' ||
+    !acceptEncoding.includes('gzip') ||
+    req.headers.upgrade
+  ) {
+    next();
+    return;
+  }
+
+  const origJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    if (res.headersSent || res.getHeader('Content-Encoding')) {
+      return origJson(body);
+    }
+    const payload = Buffer.from(JSON.stringify(body), 'utf8');
+    if (payload.length < 1024) {
+      return origJson(body);
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Vary', 'Accept-Encoding');
+    zlib.gzip(payload, { level: zlib.constants.Z_BEST_SPEED }, (err, compressed) => {
+      if (res.headersSent) return;
+      if (err || compressed.length >= payload.length) {
+        res.setHeader('Content-Length', String(payload.length));
+        res.end(payload);
+        return;
+      }
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Length', String(compressed.length));
+      res.end(compressed);
+    });
+    return res;
+  }) as typeof res.json;
+
+  const origSend = res.send.bind(res);
+  res.send = ((body: unknown) => {
+    if (
+      res.headersSent ||
+      res.getHeader('Content-Encoding') ||
+      !(typeof body === 'string' || Buffer.isBuffer(body))
+    ) {
+      return origSend(body as Parameters<typeof origSend>[0]);
+    }
+    const ct = String(res.getHeader('Content-Type') || '');
+    if (ct && !COMPRESSIBLE_CT_RE.test(ct)) {
+      return origSend(body as Parameters<typeof origSend>[0]);
+    }
+    const payload = Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8');
+    if (payload.length < 1024) {
+      return origSend(body as Parameters<typeof origSend>[0]);
+    }
+    res.setHeader('Vary', 'Accept-Encoding');
+    zlib.gzip(payload, { level: zlib.constants.Z_BEST_SPEED }, (err, compressed) => {
+      if (res.headersSent) return;
+      if (err || compressed.length >= payload.length) {
+        res.setHeader('Content-Length', String(payload.length));
+        res.end(payload);
+        return;
+      }
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Length', String(compressed.length));
+      res.end(compressed);
+    });
+    return res;
+  }) as typeof res.send;
+
+  next();
+});
+
 // Scoped larger JSON limit solely for multimodal SIMRS document/photo upload
 app.use('/api/ai/parse-simrs-batch', express.json({ limit: '16mb' }));
 app.use(express.json({ limit: '2mb' }));
@@ -9379,8 +9458,29 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    const assetsDir = path.join(distDir, 'assets');
+    app.use(
+      '/assets',
+      express.static(assetsDir, {
+        maxAge: '1y',
+        immutable: true,
+        fallthrough: true,
+      })
+    );
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (/\.(js|css|woff2?|png|jpe?g|svg|webp|ico)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

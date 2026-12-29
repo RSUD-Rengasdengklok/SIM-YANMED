@@ -8,7 +8,7 @@ import type {
   UserProfile,
 } from '../shared/types';
 import { computeRanapAnalytics, MONTH_LABELS_ID, RANAP_ZONES } from '../shared/ranap';
-import { exportRanapExcel, exportRanapPdf, exportRanapPptx } from '../lib/ranapExports';
+
 
 interface RanapAnalyticsPanelProps {
   ranap: RanapBootstrapBundle;
@@ -399,7 +399,8 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
+              const { exportRanapExcel } = await import('../lib/ranapExports');
               exportRanapExcel(analytics, ranap.settings, ranap.bayiRawatGabung || []);
               onToast('Laporan Excel Rawat Inap berhasil diunduh.', 'success');
             }}
@@ -410,7 +411,8 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
           </button>
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
+              const { exportRanapPdf } = await import('../lib/ranapExports');
               exportRanapPdf(analytics, ranap.settings, user);
               onToast('Laporan PDF Rawat Inap berhasil diunduh.', 'success');
             }}
@@ -422,6 +424,7 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
           <button
             type="button"
             onClick={async () => {
+              const { exportRanapPptx } = await import('../lib/ranapExports');
               await exportRanapPptx(analytics, ranap.settings, user);
               onToast('Presentasi PPTX Rawat Inap (10 slide) berhasil diunduh.', 'success');
             }}

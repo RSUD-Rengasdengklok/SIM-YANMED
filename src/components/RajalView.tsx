@@ -49,11 +49,7 @@ import {
 import { MONTH_NAMES_ID } from '../shared/unitsData';
 import { formatDmy } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
-import {
-  exportRajalSurveyInmCsv,
-  exportRajalSurveyInmPdf,
-  exportRajalVisitsCsv,
-} from '../lib/rajalExports';
+
 import { RajalDashboardPanel } from './RajalDashboardPanel';
 import { RajalCompliancePanel } from './RajalCompliancePanel';
 import { RajalMasterPanel, RajalReportPanel } from './RajalReportMasterPanel';
@@ -963,7 +959,8 @@ export function RajalView({
             </div>
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
+                const { exportRajalVisitsCsv } = await import('../lib/rajalExports');
                 exportRajalVisitsCsv(historyVisits, bundle.polis, periodLabel);
                 onToast('Riwayat kunjungan CSV berhasil diunduh.', 'success');
               }}
@@ -1156,7 +1153,8 @@ export function RajalView({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
+                      const { exportRajalSurveyInmCsv } = await import('../lib/rajalExports');
                       exportRajalSurveyInmCsv(filteredIdentifikasi, bundle.polis, periodLabel);
                       onToast('CSV Survey INM berhasil diunduh.', 'success');
                     }}
@@ -1166,7 +1164,8 @@ export function RajalView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
+                      const { exportRajalSurveyInmPdf } = await import('../lib/rajalExports');
                       exportRajalSurveyInmPdf(
                         analytics,
                         filteredIdentifikasi,

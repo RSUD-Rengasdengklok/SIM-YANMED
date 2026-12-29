@@ -7,7 +7,7 @@ import {
   type IbsSignatories,
   type IbsTargets,
 } from '../shared/ibs';
-import { downloadIbsOperationsCsv, exportIbsInmPdf } from '../lib/ibsExports';
+
 
 interface IbsHistoryPanelProps {
   periodeLabel: string;
@@ -136,12 +136,14 @@ export function IbsHistoryPanel({
     return out;
   }, [tahun, bulan, filtered, targets.scCitoMenit]);
 
-  const handleCsv = () => {
+  const handleCsv = async () => {
+    const { downloadIbsOperationsCsv } = await import('../lib/ibsExports');
     downloadIbsOperationsCsv(filtered, periodeLabel);
     onLogReport('CSV', `Ekspor ${filtered.length} baris operasi`);
   };
 
-  const handlePdfInm = () => {
+  const handlePdfInm = async () => {
+    const { exportIbsInmPdf } = await import('../lib/ibsExports');
     exportIbsInmPdf(periodeLabel, dailyInmRows, signatories);
     onLogReport('PDF_INM', `Lampiran Validasi INM (${dailyInmRows.length} hari)`);
   };

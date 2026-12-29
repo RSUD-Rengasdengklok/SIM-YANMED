@@ -5,7 +5,7 @@ import {
   type IbsReportLog,
   type IbsSignatories,
 } from '../shared/ibs';
-import { exportIbsPdfA4, exportIbsPptx12Slides, type IbsExportContext } from '../lib/ibsExports';
+import type { IbsExportContext } from '../lib/ibsExports';
 
 interface IbsReportPanelProps {
   exportCtx: IbsExportContext;
@@ -56,14 +56,21 @@ export function IbsReportPanel({
     }
   };
 
-  const handleDownloadPdf = () => {
-    exportIbsPdfA4({ ...exportCtx, signatories: sig });
-    onLogReport('PDF_A4', `Unduh PDF A4 ${exportCtx.periodeLabel}`);
+  const handleDownloadPdf = async () => {
+    setExporting(true);
+    try {
+      const { exportIbsPdfA4 } = await import('../lib/ibsExports');
+      exportIbsPdfA4({ ...exportCtx, signatories: sig });
+      onLogReport('PDF_A4', `Unduh PDF A4 ${exportCtx.periodeLabel}`);
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handleDownloadPptx = async () => {
     setExporting(true);
     try {
+      const { exportIbsPptx12Slides } = await import('../lib/ibsExports');
       await exportIbsPptx12Slides({ ...exportCtx, signatories: sig });
       onLogReport('PPTX_12', `Unduh PPTX 12 Slide ${exportCtx.periodeLabel}`);
     } finally {

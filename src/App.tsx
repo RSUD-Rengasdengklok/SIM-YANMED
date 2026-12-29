@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Baby,
@@ -70,34 +70,77 @@ import { detectActiveShift, formatDmy, formatPct } from './shared/dateUtils';
 import { apiFetch, buildFilterQuery, getAuthToken, setAuthToken } from './lib/api';
 import { isSupabaseEnabled, supabase } from './lib/supabase';
 import { mapDbAudit, mapDbNotification, mapDbRecord, mapDbReferral } from './lib/supabaseService';
-import { exportReportExcel } from './lib/exports';
 import { LoginView } from './components/LoginView';
 import { OverviewBento } from './components/OverviewBento';
 import { OverviewRightRail } from './components/OverviewRightRail';
 import { useOverviewUnitDashboards } from './hooks/useOverviewUnitDashboards';
-import { ChartsSuite } from './components/ChartsSuite';
-import { RecordModal } from './components/RecordModal';
-import { VerifyModal } from './components/VerifyModal';
-import { ReferralsView } from './components/ReferralsView';
-import { ReportsView } from './components/ReportsView';
-import { MasterDataView } from './components/MasterDataView';
-import { AuditLogView } from './components/AuditLogView';
-import { UsersRbacView } from './components/UsersRbacView';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { EditProfileModal } from './components/EditProfileModal';
-import { SimrsImportModal } from './components/SimrsImportModal';
-import { BdrsView } from './components/BdrsView';
-import { RanapView } from './components/RanapView';
-import { IgdView } from './components/IgdView';
-import { PonekView } from './components/PonekView';
-import { IpiView } from './components/IpiView';
-import { RmView } from './components/RmView';
-import { PmkpView } from './components/PmkpView';
-import { RajalView } from './components/RajalView';
-import { RadiologiView } from './components/RadiologiView';
-import { IbsView } from './components/IbsView';
-import { LabView } from './components/LabView';
-import { TvSlideTab, UnifiedTvDisplay } from './components/UnifiedTvDisplay';
+import type { TvSlideTab } from './components/UnifiedTvDisplay';
+
+const ChartsSuite = lazy(() =>
+  import('./components/ChartsSuite').then((m) => ({ default: m.ChartsSuite }))
+);
+const RecordModal = lazy(() =>
+  import('./components/RecordModal').then((m) => ({ default: m.RecordModal }))
+);
+const VerifyModal = lazy(() =>
+  import('./components/VerifyModal').then((m) => ({ default: m.VerifyModal }))
+);
+const ReferralsView = lazy(() =>
+  import('./components/ReferralsView').then((m) => ({ default: m.ReferralsView }))
+);
+const ReportsView = lazy(() =>
+  import('./components/ReportsView').then((m) => ({ default: m.ReportsView }))
+);
+const MasterDataView = lazy(() =>
+  import('./components/MasterDataView').then((m) => ({ default: m.MasterDataView }))
+);
+const AuditLogView = lazy(() =>
+  import('./components/AuditLogView').then((m) => ({ default: m.AuditLogView }))
+);
+const UsersRbacView = lazy(() =>
+  import('./components/UsersRbacView').then((m) => ({ default: m.UsersRbacView }))
+);
+const SimrsImportModal = lazy(() =>
+  import('./components/SimrsImportModal').then((m) => ({ default: m.SimrsImportModal }))
+);
+const BdrsView = lazy(() =>
+  import('./components/BdrsView').then((m) => ({ default: m.BdrsView }))
+);
+const RanapView = lazy(() =>
+  import('./components/RanapView').then((m) => ({ default: m.RanapView }))
+);
+const IgdView = lazy(() =>
+  import('./components/IgdView').then((m) => ({ default: m.IgdView }))
+);
+const PonekView = lazy(() =>
+  import('./components/PonekView').then((m) => ({ default: m.PonekView }))
+);
+const IpiView = lazy(() =>
+  import('./components/IpiView').then((m) => ({ default: m.IpiView }))
+);
+const RmView = lazy(() =>
+  import('./components/RmView').then((m) => ({ default: m.RmView }))
+);
+const PmkpView = lazy(() =>
+  import('./components/PmkpView').then((m) => ({ default: m.PmkpView }))
+);
+const RajalView = lazy(() =>
+  import('./components/RajalView').then((m) => ({ default: m.RajalView }))
+);
+const RadiologiView = lazy(() =>
+  import('./components/RadiologiView').then((m) => ({ default: m.RadiologiView }))
+);
+const IbsView = lazy(() =>
+  import('./components/IbsView').then((m) => ({ default: m.IbsView }))
+);
+const LabView = lazy(() =>
+  import('./components/LabView').then((m) => ({ default: m.LabView }))
+);
+const UnifiedTvDisplay = lazy(() =>
+  import('./components/UnifiedTvDisplay').then((m) => ({ default: m.UnifiedTvDisplay }))
+);
 import rsudLogo from './assets/images/logo-rsud-rengasdengklok.png';
 
 type NavTab =
@@ -213,6 +256,7 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const skipBootstrapAnalyticsRef = useRef(false);
 
   const pushToast = useCallback((text: string, type: 'success' | 'error' | 'info' = 'info') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -284,6 +328,7 @@ export default function App() {
       try {
         const query = buildFilterQuery(scopeOverride ?? unitScope, filter);
         const data = await apiFetch<BootstrapResponse>(`/api/bootstrap?${query}`);
+        skipBootstrapAnalyticsRef.current = true;
         setUser(data.user);
         setPermissions(data.permissions);
         setMaster(data.master);
@@ -365,6 +410,10 @@ export default function App() {
   // Refresh analytics when scope or period filter changes
   useEffect(() => {
     if (!user) return;
+    if (skipBootstrapAnalyticsRef.current) {
+      skipBootstrapAnalyticsRef.current = false;
+      return;
+    }
     refreshAnalytics(unitScope, filter);
   }, [unitScope, filter, user, refreshAnalytics]);
 
@@ -588,6 +637,7 @@ export default function App() {
 
   const handleQuickExcelExport = async () => {
     if (!analytics) return;
+    const { exportReportExcel } = await import('./lib/exports');
     exportReportExcel(analytics, filter, records, auditLogs, can('audit_log'));
     pushToast('Workbook Excel berhasil diunduh (data teranonimisasi UU PDP).', 'success');
     try {
@@ -647,16 +697,30 @@ export default function App() {
   const canLabSafe = user ? canAccessLabModule(user) : false;
   const canRmSafe = user ? canAccessRmModule(user) : false;
 
-  const overviewRefreshTick =
-    bdrsRefreshTick +
-    ranapRefreshTick +
-    igdRefreshTick +
-    ponekRefreshTick +
-    ipiRefreshTick +
-    rajalRefreshTick +
-    ibsRefreshTick +
-    labRefreshTick +
-    rmRefreshTick;
+  const overviewUnitTicks = useMemo(
+    () => ({
+      rajal: rajalRefreshTick,
+      igd: igdRefreshTick,
+      ponek: ponekRefreshTick,
+      ranap: ranapRefreshTick,
+      ipi: ipiRefreshTick,
+      bdrs: bdrsRefreshTick,
+      ibs: ibsRefreshTick,
+      lab: labRefreshTick,
+      rm: rmRefreshTick,
+    }),
+    [
+      rajalRefreshTick,
+      igdRefreshTick,
+      ponekRefreshTick,
+      ranapRefreshTick,
+      ipiRefreshTick,
+      bdrsRefreshTick,
+      ibsRefreshTick,
+      labRefreshTick,
+      rmRefreshTick,
+    ]
+  );
 
   const {
     summaries: unitDashboards,
@@ -664,7 +728,7 @@ export default function App() {
     totals: liveOverviewTotals,
     loading: unitDashboardsLoading,
   } = useOverviewUnitDashboards({
-    enabled: Boolean(user),
+    enabled: Boolean(user) && activeTab === 'ringkasan',
     canAccessRajal: canRajalSafe,
     canAccessIgd: canIgdSafe,
     canAccessPonek: canPonekSafe,
@@ -676,7 +740,7 @@ export default function App() {
     canAccessLab: canLabSafe,
     canAccessRm: canRmSafe,
     analytics,
-    refreshSignal: overviewRefreshTick,
+    unitTicks: overviewUnitTicks,
   });
 
   if (checkingSession) {
@@ -698,11 +762,13 @@ export default function App() {
     return (
       <>
         {tvState.open ? (
-          <UnifiedTvDisplay
-            defaultTab={tvState.defaultTab}
-            isPublic={true}
-            onClose={() => setTvState((s) => ({ ...s, open: false }))}
-          />
+          <Suspense fallback={<TvLoadingOverlay />}>
+            <UnifiedTvDisplay
+              defaultTab={tvState.defaultTab}
+              isPublic={true}
+              onClose={() => setTvState((s) => ({ ...s, open: false }))}
+            />
+          </Suspense>
         ) : (
           <LoginView
             onSuccess={handleLoginSuccess}
@@ -1256,7 +1322,9 @@ export default function App() {
                 )}
 
                 {/* Full Multi-Unit 12-Month Chart.js Analytics Suite */}
-                <ChartsSuite analytics={analytics} darkMode={darkMode} />
+                <Suspense fallback={<ChartLoadingSkeleton />}>
+                  <ChartsSuite analytics={analytics} darkMode={darkMode} />
+                </Suspense>
               </div>
             )}
 
@@ -1419,221 +1487,223 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'integrasi' && can('integrasi_rujukan') && (
-              <ReferralsView
-                referrals={referrals}
-                user={user}
-                master={master}
-                unitScope={unitScope}
-                canCreate={can('integrasi_rujukan')}
-                canInputRecord={can('input_data')}
-                onReferralCreated={(rf) =>
-                  setReferrals((prev) => (prev.some((p) => p.id === rf.id) ? prev : [rf, ...prev]))
-                }
-                onReferralUpdated={(rf) =>
-                  setReferrals((prev) => prev.map((p) => (p.id === rf.id ? rf : p)))
-                }
-                onProcessToRecord={(rf) => {
-                  setEditingRecord(null);
-                  setReferralForRecord(rf);
-                  setRecordModalAi(false);
-                  setRecordModalOpen(true);
-                }}
-                onToast={pushToast}
-              />
-            )}
-
-            {activeTab === 'laporan' && can('generate_laporan') && (
-              <ReportsView
-                analytics={analytics}
-                filter={filter}
-                onFilterChange={setFilter}
-                records={records}
-                auditLogs={auditLogs}
-                reportLogs={reportLogs}
-                user={user}
-                canIncludeAudit={can('audit_log')}
-                onReportLogged={setReportLogs}
-                onToast={pushToast}
-              />
-            )}
-
-            {activeTab === 'master' && can('master_data') && (
-              <MasterDataView
-                master={master}
-                targets={targets}
-                onMasterUpdated={setMaster}
-                onTargetsUpdated={(nextT) => {
-                  setTargets(nextT);
-                  refreshAnalytics(unitScope, filter);
-                }}
-                onToast={pushToast}
-              />
-            )}
-
-            {activeTab === 'audit' && can('audit_log') && (
-              <AuditLogView logs={auditLogs} unitScope={unitScope} />
-            )}
-
-            {activeTab === 'igd' && canAccessIgdModule(user) && (
-              <IgdView
-                user={user}
-                master={master}
-                refreshTick={igdRefreshTick}
-                onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'igd' })}
-                onOpenPonekModule={
-                  canPonek
-                    ? (id) => {
-                        setFocusPonekId(id || null);
-                        setActiveTab('ponek');
-                      }
-                    : undefined
-                }
-                onToast={pushToast}
-              />
-            )}
-
-            {activeTab === 'ponek' && canPonek && (
-              <PonekView
-                user={user}
-                refreshTick={ponekRefreshTick}
-                focusPonekId={focusPonekId}
-                onFocusHandled={() => setFocusPonekId(null)}
-                onDataChanged={() => {
-                  setPonekRefreshTick((n) => n + 1);
-                  setIgdRefreshTick((n) => n + 1);
-                  setPmkpRefreshTick((n) => n + 1);
-                }}
-                onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ponek' })}
-                onToast={pushToast}
-              />
-            )}
-
-            {activeTab === 'ranap' &&
-              (user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode)) && (
-                <RanapView
+            <Suspense fallback={<ModuleLoadingSkeleton />}>
+              {activeTab === 'integrasi' && can('integrasi_rujukan') && (
+                <ReferralsView
+                  referrals={referrals}
                   user={user}
                   master={master}
-                  isDark={darkMode}
-                  onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ranap' })}
+                  unitScope={unitScope}
+                  canCreate={can('integrasi_rujukan')}
+                  canInputRecord={can('input_data')}
+                  onReferralCreated={(rf) =>
+                    setReferrals((prev) => (prev.some((p) => p.id === rf.id) ? prev : [rf, ...prev]))
+                  }
+                  onReferralUpdated={(rf) =>
+                    setReferrals((prev) => prev.map((p) => (p.id === rf.id ? rf : p)))
+                  }
+                  onProcessToRecord={(rf) => {
+                    setEditingRecord(null);
+                    setReferralForRecord(rf);
+                    setRecordModalAi(false);
+                    setRecordModalOpen(true);
+                  }}
                   onToast={pushToast}
-                  refreshTrigger={ranapRefreshTick}
                 />
               )}
 
-            {activeTab === 'ipi' && canIpi && (
-              <IpiView
-                user={user}
-                master={master}
-                refreshTrigger={ipiRefreshTick}
-                onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ipi' })}
-                onToast={pushToast}
-              />
-            )}
+              {activeTab === 'laporan' && can('generate_laporan') && (
+                <ReportsView
+                  analytics={analytics}
+                  filter={filter}
+                  onFilterChange={setFilter}
+                  records={records}
+                  auditLogs={auditLogs}
+                  reportLogs={reportLogs}
+                  user={user}
+                  canIncludeAudit={can('audit_log')}
+                  onReportLogged={setReportLogs}
+                  onToast={pushToast}
+                />
+              )}
 
-            {activeTab === 'bdrs' && (user.unitCode === 'ALL' || user.unitCode === 'BDR') && (
-              <BdrsView
-                user={user}
-                master={master}
-                isDark={darkMode}
-                onToast={pushToast}
-                refreshTrigger={bdrsRefreshTick}
-              />
-            )}
+              {activeTab === 'master' && can('master_data') && (
+                <MasterDataView
+                  master={master}
+                  targets={targets}
+                  onMasterUpdated={setMaster}
+                  onTargetsUpdated={(nextT) => {
+                    setTargets(nextT);
+                    refreshAnalytics(unitScope, filter);
+                  }}
+                  onToast={pushToast}
+                />
+              )}
 
-            {activeTab === 'radiologi' && canRadiologi && (
-              <RadiologiView
-                user={user}
-                records={records}
-                master={master}
-                targets={targets}
-                reportLogs={reportLogs}
-                darkMode={darkMode}
-                canInput={can('input_data')}
-                canEdit={can('edit_data')}
-                canDelete={can('hapus_data')}
-                canVerify={can('verifikasi_hasil')}
-                canGenerateReport={can('generate_laporan')}
-                canManageMaster={can('master_data')}
-                onInputNew={() => {
-                  setEditingRecord(null);
-                  setReferralForRecord(null);
-                  setRecordModalForceUnit('RAD');
-                  setRecordModalAi(false);
-                  setRecordModalOpen(true);
-                }}
-                onEditRecord={(rec) => {
-                  setEditingRecord(rec);
-                  setReferralForRecord(null);
-                  setRecordModalForceUnit('RAD');
-                  setRecordModalAi(false);
-                  setRecordModalOpen(true);
-                }}
-                onVerifyRecord={(rec) => setVerifyingRecord(rec)}
-                onDeleteRecord={(rec) => setDeleteTarget(rec)}
-                onMasterUpdated={setMaster}
-                onTargetsUpdated={(nextT) => {
-                  setTargets(nextT);
-                  refreshAnalytics(unitScope, filter);
-                }}
-                onReportLogsUpdated={setReportLogs}
-                onToast={pushToast}
-              />
-            )}
+              {activeTab === 'audit' && can('audit_log') && (
+                <AuditLogView logs={auditLogs} unitScope={unitScope} />
+              )}
 
-            {activeTab === 'ibs' && canIbs && (
-              <IbsView
-                user={user}
-                refreshTrigger={ibsRefreshTick}
-                onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ibs' })}
-              />
-            )}
+              {activeTab === 'igd' && canAccessIgdModule(user) && (
+                <IgdView
+                  user={user}
+                  master={master}
+                  refreshTick={igdRefreshTick}
+                  onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'igd' })}
+                  onOpenPonekModule={
+                    canPonek
+                      ? (id) => {
+                          setFocusPonekId(id || null);
+                          setActiveTab('ponek');
+                        }
+                      : undefined
+                  }
+                  onToast={pushToast}
+                />
+              )}
 
-            {activeTab === 'laboratorium' && canLab && (
-              <LabView
-                user={user}
-                refreshTick={labRefreshTick}
-                onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'lab' })}
-                onToast={pushToast}
-              />
-            )}
+              {activeTab === 'ponek' && canPonek && (
+                <PonekView
+                  user={user}
+                  refreshTick={ponekRefreshTick}
+                  focusPonekId={focusPonekId}
+                  onFocusHandled={() => setFocusPonekId(null)}
+                  onDataChanged={() => {
+                    setPonekRefreshTick((n) => n + 1);
+                    setIgdRefreshTick((n) => n + 1);
+                    setPmkpRefreshTick((n) => n + 1);
+                  }}
+                  onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ponek' })}
+                  onToast={pushToast}
+                />
+              )}
 
-            {activeTab === 'rm' && canAccessRmModule(user) && (
-              <RmView
-                user={user}
-                master={master}
-                isDark={darkMode}
-                refreshTrigger={rmRefreshTick}
-                onToast={pushToast}
-              />
-            )}
+              {activeTab === 'ranap' &&
+                (user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode)) && (
+                  <RanapView
+                    user={user}
+                    master={master}
+                    isDark={darkMode}
+                    onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ranap' })}
+                    onToast={pushToast}
+                    refreshTrigger={ranapRefreshTick}
+                  />
+                )}
 
-            {activeTab === 'pmkp' && can('dashboard') && (
-              <PmkpView
-                user={user}
-                isDark={darkMode}
-                refreshTrigger={pmkpRefreshTick}
-                onToast={pushToast}
-              />
-            )}
+              {activeTab === 'ipi' && canIpi && (
+                <IpiView
+                  user={user}
+                  master={master}
+                  refreshTrigger={ipiRefreshTick}
+                  onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ipi' })}
+                  onToast={pushToast}
+                />
+              )}
 
-            {activeTab === 'rajal' && canRajal && (
-              <RajalView
-                user={user}
-                refreshTrigger={rajalRefreshTick}
-                onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'rajal' })}
-                onToast={pushToast}
-              />
-            )}
+              {activeTab === 'bdrs' && (user.unitCode === 'ALL' || user.unitCode === 'BDR') && (
+                <BdrsView
+                  user={user}
+                  master={master}
+                  isDark={darkMode}
+                  onToast={pushToast}
+                  refreshTrigger={bdrsRefreshTick}
+                />
+              )}
 
-            {activeTab === 'rbac' && can('manajemen_user_role') && (
-              <UsersRbacView
-                onRbacUpdated={(map) => {
-                  if (user && map[user.role]) setPermissions(map[user.role]);
-                }}
-                onToast={pushToast}
-              />
-            )}
+              {activeTab === 'radiologi' && canRadiologi && (
+                <RadiologiView
+                  user={user}
+                  records={records}
+                  master={master}
+                  targets={targets}
+                  reportLogs={reportLogs}
+                  darkMode={darkMode}
+                  canInput={can('input_data')}
+                  canEdit={can('edit_data')}
+                  canDelete={can('hapus_data')}
+                  canVerify={can('verifikasi_hasil')}
+                  canGenerateReport={can('generate_laporan')}
+                  canManageMaster={can('master_data')}
+                  onInputNew={() => {
+                    setEditingRecord(null);
+                    setReferralForRecord(null);
+                    setRecordModalForceUnit('RAD');
+                    setRecordModalAi(false);
+                    setRecordModalOpen(true);
+                  }}
+                  onEditRecord={(rec) => {
+                    setEditingRecord(rec);
+                    setReferralForRecord(null);
+                    setRecordModalForceUnit('RAD');
+                    setRecordModalAi(false);
+                    setRecordModalOpen(true);
+                  }}
+                  onVerifyRecord={(rec) => setVerifyingRecord(rec)}
+                  onDeleteRecord={(rec) => setDeleteTarget(rec)}
+                  onMasterUpdated={setMaster}
+                  onTargetsUpdated={(nextT) => {
+                    setTargets(nextT);
+                    refreshAnalytics(unitScope, filter);
+                  }}
+                  onReportLogsUpdated={setReportLogs}
+                  onToast={pushToast}
+                />
+              )}
+
+              {activeTab === 'ibs' && canIbs && (
+                <IbsView
+                  user={user}
+                  refreshTrigger={ibsRefreshTick}
+                  onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ibs' })}
+                />
+              )}
+
+              {activeTab === 'laboratorium' && canLab && (
+                <LabView
+                  user={user}
+                  refreshTick={labRefreshTick}
+                  onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'lab' })}
+                  onToast={pushToast}
+                />
+              )}
+
+              {activeTab === 'rm' && canAccessRmModule(user) && (
+                <RmView
+                  user={user}
+                  master={master}
+                  isDark={darkMode}
+                  refreshTrigger={rmRefreshTick}
+                  onToast={pushToast}
+                />
+              )}
+
+              {activeTab === 'pmkp' && can('dashboard') && (
+                <PmkpView
+                  user={user}
+                  isDark={darkMode}
+                  refreshTrigger={pmkpRefreshTick}
+                  onToast={pushToast}
+                />
+              )}
+
+              {activeTab === 'rajal' && canRajal && (
+                <RajalView
+                  user={user}
+                  refreshTrigger={rajalRefreshTick}
+                  onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'rajal' })}
+                  onToast={pushToast}
+                />
+              )}
+
+              {activeTab === 'rbac' && can('manajemen_user_role') && (
+                <UsersRbacView
+                  onRbacUpdated={(map) => {
+                    if (user && map[user.role]) setPermissions(map[user.role]);
+                  }}
+                  onToast={pushToast}
+                />
+              )}
+            </Suspense>
           </main>
         </div>
 
@@ -1690,68 +1760,80 @@ export default function App() {
         })}
       </nav>
 
-      {/* Modals */}
-      <RecordModal
-        open={recordModalOpen}
-        onClose={() => {
-          setRecordModalOpen(false);
-          setEditingRecord(null);
-          setReferralForRecord(null);
-          setRecordModalForceUnit(null);
-        }}
-        onSaved={(rec, isEdit) => {
-          setRecords((prev) =>
-            isEdit ? prev.map((p) => (p.id === rec.id ? rec : p)) : prev.some((p) => p.id === rec.id) ? prev : [rec, ...prev]
-          );
-          refreshAnalytics(unitScope, filter);
-          pushToast(
-            isEdit ? `Data ${rec.id} berhasil diperbarui.` : `Data baru ${rec.id} berhasil disimpan.`,
-            'success'
-          );
-        }}
-        master={master}
-        defaultUnit={modalDefaultUnit}
-        canChooseUnit={recordModalForceUnit ? false : can('akses_lintas_unit')}
-        defaultStaffName={user.namaLengkap}
-        editRecord={editingRecord}
-        fromReferral={referralForRecord}
-        initialOpenAi={recordModalAi}
-        onOpenSimrsImport={() => setSimrsImportOpen(true)}
-        onToast={pushToast}
-      />
+      {/* Modals (lazy-loaded on first open) */}
+      {recordModalOpen && (
+        <Suspense fallback={null}>
+          <RecordModal
+            open={recordModalOpen}
+            onClose={() => {
+              setRecordModalOpen(false);
+              setEditingRecord(null);
+              setReferralForRecord(null);
+              setRecordModalForceUnit(null);
+            }}
+            onSaved={(rec, isEdit) => {
+              setRecords((prev) =>
+                isEdit ? prev.map((p) => (p.id === rec.id ? rec : p)) : prev.some((p) => p.id === rec.id) ? prev : [rec, ...prev]
+              );
+              refreshAnalytics(unitScope, filter);
+              pushToast(
+                isEdit ? `Data ${rec.id} berhasil diperbarui.` : `Data baru ${rec.id} berhasil disimpan.`,
+                'success'
+              );
+            }}
+            master={master}
+            defaultUnit={modalDefaultUnit}
+            canChooseUnit={recordModalForceUnit ? false : can('akses_lintas_unit')}
+            defaultStaffName={user.namaLengkap}
+            editRecord={editingRecord}
+            fromReferral={referralForRecord}
+            initialOpenAi={recordModalAi}
+            onOpenSimrsImport={() => setSimrsImportOpen(true)}
+            onToast={pushToast}
+          />
+        </Suspense>
+      )}
 
-      <SimrsImportModal
-        open={simrsImportOpen}
-        onClose={() => setSimrsImportOpen(false)}
-        master={master}
-        existingRecords={records}
-        defaultUnit={modalDefaultUnit}
-        canChooseUnit={can('akses_lintas_unit')}
-        defaultStaffName={user.namaLengkap}
-        onImported={(res) => {
-          if (res.inserted.length > 0) {
-            setRecords((prev) => {
-              const existingIds = new Set(prev.map((p) => p.id));
-              const fresh = res.inserted.filter((r) => !existingIds.has(r.id));
-              return [...fresh, ...prev];
-            });
-            refreshAnalytics(unitScope, filter);
-          }
-          pushToast(res.message, res.insertedCount > 0 ? 'success' : 'info');
-        }}
-        onToast={pushToast}
-      />
+      {simrsImportOpen && (
+        <Suspense fallback={null}>
+          <SimrsImportModal
+            open={simrsImportOpen}
+            onClose={() => setSimrsImportOpen(false)}
+            master={master}
+            existingRecords={records}
+            defaultUnit={modalDefaultUnit}
+            canChooseUnit={can('akses_lintas_unit')}
+            defaultStaffName={user.namaLengkap}
+            onImported={(res) => {
+              if (res.inserted.length > 0) {
+                setRecords((prev) => {
+                  const existingIds = new Set(prev.map((p) => p.id));
+                  const fresh = res.inserted.filter((r) => !existingIds.has(r.id));
+                  return [...fresh, ...prev];
+                });
+                refreshAnalytics(unitScope, filter);
+              }
+              pushToast(res.message, res.insertedCount > 0 ? 'success' : 'info');
+            }}
+            onToast={pushToast}
+          />
+        </Suspense>
+      )}
 
-      <VerifyModal
-        record={verifyingRecord}
-        onClose={() => setVerifyingRecord(null)}
-        onUpdated={(rec) => {
-          setRecords((prev) => prev.map((p) => (p.id === rec.id ? rec : p)));
-          refreshAnalytics(unitScope, filter);
-          pushToast(`Verifikasi ${rec.id} selesai (${rec.durasiMenit} mnt · ${rec.statusWaktuTunggu}).`, 'success');
-        }}
-        onToast={pushToast}
-      />
+      {verifyingRecord && (
+        <Suspense fallback={null}>
+          <VerifyModal
+            record={verifyingRecord}
+            onClose={() => setVerifyingRecord(null)}
+            onUpdated={(rec) => {
+              setRecords((prev) => prev.map((p) => (p.id === rec.id ? rec : p)));
+              refreshAnalytics(unitScope, filter);
+              pushToast(`Verifikasi ${rec.id} selesai (${rec.durasiMenit} mnt · ${rec.statusWaktuTunggu}).`, 'success');
+            }}
+            onToast={pushToast}
+          />
+        </Suspense>
+      )}
 
       <ChangePasswordModal
         open={changePassOpen}
@@ -1797,11 +1879,13 @@ export default function App() {
       )}
 
       {tvState.open && (
-        <UnifiedTvDisplay
-          defaultTab={tvState.defaultTab}
-          isPublic={false}
-          onClose={() => setTvState((s) => ({ ...s, open: false }))}
-        />
+        <Suspense fallback={<TvLoadingOverlay />}>
+          <UnifiedTvDisplay
+            defaultTab={tvState.defaultTab}
+            isPublic={false}
+            onClose={() => setTvState((s) => ({ ...s, open: false }))}
+          />
+        </Suspense>
       )}
 
       <ToastStack toasts={toasts} />
@@ -1814,6 +1898,37 @@ function getInitials(fullName: string): string {
   if (parts.length === 0) return 'U';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function ModuleLoadingSkeleton() {
+  return (
+    <div className="space-y-4 animate-pulse" aria-label="Memuat modul">
+      <div className="h-24 rounded-3xl bg-white/80 dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31]" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div
+            key={i}
+            className="h-28 rounded-2xl bg-white/80 dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31]"
+          />
+        ))}
+      </div>
+      <div className="h-72 rounded-3xl bg-white/80 dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31]" />
+    </div>
+  );
+}
+
+function ChartLoadingSkeleton() {
+  return (
+    <div className="h-64 rounded-3xl bg-white/80 dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] animate-pulse" />
+  );
+}
+
+function TvLoadingOverlay() {
+  return (
+    <div className="fixed inset-0 z-50 bg-[#0A130F] flex items-center justify-center">
+      <p className="text-sm font-semibold text-[#9BB2A5]">Memuat Layar TV Informasi...</p>
+    </div>
+  );
 }
 
 function ToastStack({ toasts }: { toasts: ToastMessage[] }) {

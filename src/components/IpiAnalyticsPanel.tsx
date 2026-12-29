@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chart, registerables, type Plugin } from 'chart.js';
-import * as XLSX from 'xlsx';
+
 import {
   Activity,
   AlertTriangle,
@@ -930,7 +930,8 @@ export function IpiAnalyticsPanel({
     onToast('Rekap 12 bulan berhasil diunduh (CSV).', 'success');
   };
 
-  const handleExportRekapExcel = () => {
+  const handleExportRekapExcel = async () => {
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
     const months = monthShortLabels;
     REKAP_TABS.forEach(({ key }) => {

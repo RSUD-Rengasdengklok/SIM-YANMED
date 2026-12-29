@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import * as XLSX from 'xlsx';
+
 import { ArrowLeft, Download, Lock, Pencil, Plus, Users } from 'lucide-react';
 import type { RmClaimInap, RmClaimJalan, RmDataLock } from '../shared/types';
 import {
@@ -181,7 +181,8 @@ export function RmKonsulPanel({
     return { total: konsulRows.length, ranap, rajal, coded, uncoded: konsulRows.length - coded, linked };
   }, [konsulRows]);
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
       wb,

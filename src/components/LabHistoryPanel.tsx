@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, Plus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { downloadLabCsv, exportLabRekapPdf } from '../lib/labExports';
+
 import {
   computeLabFormatNuha83,
   computeLabRekapAnalisDokter,
@@ -136,7 +136,8 @@ export function LabHistoryPanel({
     }
   };
 
-  const exportCurrentRekap = (format: 'CSV' | 'PDF') => {
+  const exportCurrentRekap = async (format: 'CSV' | 'PDF') => {
+    const { downloadLabCsv, exportLabRekapPdf } = await import('../lib/labExports');
     if (rekapTab === 'LOG') {
       const headers = ['Tanggal', 'SIF', 'No RM', 'Pasien', 'Instalasi', 'Request', 'Pemeriksaan', 'TAT (mnt)', 'Status TAT', 'Tarif'];
       const rows = txFiltered.map((t) => [t.tanggalDaftar, t.sif, t.noRm, t.namaPasien, t.instalasiAsal, t.jenisRequest, t.daftarPemeriksaan.join('; '), t.tatMenit ?? '-', t.statusTat, t.estimasiTarifRikjang]);

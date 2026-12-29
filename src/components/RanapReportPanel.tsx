@@ -5,7 +5,7 @@ import type {
   UserProfile,
 } from '../shared/types';
 import { computeRanapAnalytics, MONTH_LABELS_ID, RANAP_ZONES } from '../shared/ranap';
-import { exportRanapExcel } from '../lib/ranapExports';
+
 import { buildRanapReportDataset } from '../shared/institutionalReport';
 import { InstitutionalReportStudio } from './InstitutionalReportStudio';
 
@@ -148,7 +148,8 @@ export function RanapReportPanel({ ranap, user, onToast }: RanapReportPanelProps
     <InstitutionalReportStudio
       dataset={dataset}
       filterSlot={filterSlot}
-      onExportExcel={() => {
+      onExportExcel={async () => {
+        const { exportRanapExcel } = await import('../lib/ranapExports');
         exportRanapExcel(analytics, ranap.settings, ranap.bayiRawatGabung || []);
         onToast('Workbook Excel Rawat Inap (.xlsx) berhasil diunduh.', 'success');
       }}

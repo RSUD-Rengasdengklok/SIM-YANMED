@@ -8,7 +8,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { downloadLabCsv } from '../lib/labExports';
+
 import {
   formatDateIdDisplay,
   formatPctTdd,
@@ -245,7 +245,8 @@ export function LabAuditSkpPanel({
     }
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
+    const { downloadLabCsv } = await import('../lib/labExports');
     const headers = [
       'ID Audit',
       'Tanggal',

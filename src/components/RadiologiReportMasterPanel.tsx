@@ -21,7 +21,7 @@ import type {
 } from '../shared/types';
 import { formatDmy, formatPct } from '../shared/dateUtils';
 import { getRadiologiPeriodLabel } from '../shared/radiologi';
-import { exportRadiologiPdfA4, exportRadiologiPptx8Slides } from '../lib/radiologiExports';
+
 import { apiFetch } from '../lib/api';
 
 /* ============================================================================
@@ -78,6 +78,7 @@ export function RadiologiReportPanel({
   const handleDownloadPdf = async () => {
     setDownloading('PDF');
     try {
+      const { exportRadiologiPdfA4 } = await import('../lib/radiologiExports');
       exportRadiologiPdfA4(analytics, periodLabel, user.namaLengkap);
       await logExport('PDF');
       onToast(`Laporan PDF A4 Radiologi (${periodLabel}) berhasil diunduh.`, 'success');
@@ -91,6 +92,7 @@ export function RadiologiReportPanel({
   const handleDownloadPptx = async () => {
     setDownloading('PPTX');
     try {
+      const { exportRadiologiPptx8Slides } = await import('../lib/radiologiExports');
       exportRadiologiPptx8Slides(analytics, periodLabel, user.namaLengkap);
       await logExport('PPTX');
       onToast(`Presentasi PPTX 8 Slide (${periodLabel}) berhasil diunduh.`, 'success');

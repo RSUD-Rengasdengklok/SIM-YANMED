@@ -30,11 +30,6 @@ import {
   saveBrandLogos,
   saveReportDraft,
 } from '../shared/institutionalReport';
-import {
-  exportInstitutionalPdf16x9,
-  exportInstitutionalPdfA4,
-  exportInstitutionalPptx16x9,
-} from '../lib/institutionalReportExporter';
 import { InstitutionalReportPreview } from './InstitutionalReportPreview';
 
 export type EditorTabKey =
@@ -147,6 +142,7 @@ export function InstitutionalReportStudio({
   const handleExportPdfA4 = async () => {
     setExporting('pdf_a4');
     try {
+      const { exportInstitutionalPdfA4 } = await import('../lib/institutionalReportExporter');
       await exportInstitutionalPdfA4(dataset, form, brandLogos);
       onExportCompleted?.('PDF_A4');
       onToast(`Dokumen PDF A4 resmi (${dataset.periodLabel}) berhasil diunduh.`, 'success');
@@ -160,6 +156,7 @@ export function InstitutionalReportStudio({
   const handleExportPdfSlide = async () => {
     setExporting('pdf_slide');
     try {
+      const { exportInstitutionalPdf16x9 } = await import('../lib/institutionalReportExporter');
       await exportInstitutionalPdf16x9(dataset, form, brandLogos);
       onExportCompleted?.('PDF_16x9');
       onToast(`PDF Presentasi 16:9 (${dataset.periodLabel}) berhasil diunduh.`, 'success');
@@ -173,6 +170,7 @@ export function InstitutionalReportStudio({
   const handleExportPptx = async () => {
     setExporting('pptx');
     try {
+      const { exportInstitutionalPptx16x9 } = await import('../lib/institutionalReportExporter');
       await exportInstitutionalPptx16x9(dataset, form, brandLogos);
       onExportCompleted?.('PPTX_16x9');
       onToast(`Presentasi PowerPoint PPTX 16:9 (${dataset.periodLabel}) berhasil diunduh.`, 'success');

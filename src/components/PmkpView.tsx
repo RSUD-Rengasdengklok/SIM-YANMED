@@ -25,7 +25,7 @@ import {
   PmkpValidationStatus,
 } from '../shared/pmkp';
 import { apiFetch } from '../lib/api';
-import { exportPmkpWorkbook } from '../lib/pmkpExport';
+
 import { PmkpDetailDrawer } from './PmkpDetailDrawer';
 import { PmkpIkpTab } from './PmkpIkpTab';
 import { PmkpCultureTab } from './PmkpCultureTab';
@@ -118,9 +118,10 @@ export const PmkpView: React.FC<PmkpViewProps> = ({ user, isDark, refreshTrigger
     }
   }, [fetchSummary, month, refreshTrigger]);
 
-  const handleExport = () => {
+  const handleExport = async () => {
     if (!data) return;
     try {
+      const { exportPmkpWorkbook } = await import('../lib/pmkpExport');
       const filename = exportPmkpWorkbook({
         month: data.month,
         monthLabel: data.monthLabel,

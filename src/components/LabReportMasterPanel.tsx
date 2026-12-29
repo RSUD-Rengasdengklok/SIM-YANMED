@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Download, FileBarChart2, Plus, Presentation, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { downloadLabCsv, exportLabExecutivePdfA4, exportLabExecutivePptx12 } from '../lib/labExports';
+
 import {
   formatPctTdd,
   formatRupiah,
@@ -83,6 +83,7 @@ export function LabReportMasterPanel({
 
     const handleDownloadPdf = async () => {
       await apiFetch('/api/lab/signatories', { method: 'PUT', body: JSON.stringify(sig) }).catch(() => {});
+      const { exportLabExecutivePdfA4 } = await import('../lib/labExports');
       exportLabExecutivePdfA4(stats, { ...state, signatories: sig }, state.transactions);
       await apiFetch('/api/lab/reports/log', {
         method: 'POST',
@@ -93,6 +94,7 @@ export function LabReportMasterPanel({
 
     const handleDownloadPptx = async () => {
       await apiFetch('/api/lab/signatories', { method: 'PUT', body: JSON.stringify(sig) }).catch(() => {});
+      const { exportLabExecutivePptx12 } = await import('../lib/labExports');
       await exportLabExecutivePptx12(stats, { ...state, signatories: sig });
       await apiFetch('/api/lab/reports/log', {
         method: 'POST',
@@ -232,7 +234,8 @@ export function LabReportMasterPanel({
     );
   });
 
-  const handleExportMasterCsv = () => {
+  const handleExportMasterCsv = async () => {
+    const { downloadLabCsv } = await import('../lib/labExports');
     downloadLabCsv(
       'Master_Data_Lab_Perda_6_2025_253_Item.csv',
       ['Kode', 'Nama Pemeriksaan', 'Sub-Kelompok Perda', 'Kategori Utilitas', 'TAT Reg (mnt)', 'TAT CITO (mnt)', 'Rujukan Luar', 'Lab Rujukan', 'Tarif Perda (Rp)', 'Status'],

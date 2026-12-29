@@ -29,7 +29,7 @@ import {
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
-import { downloadLabCsv } from '../lib/labExports';
+
 import {
   formatDateIdDisplay,
   formatPctTdd,
@@ -236,7 +236,8 @@ export function LabDashboardPanel({
   const totalAsurCount = useMemo(() => stats.byAsuransi.reduce((s, c) => s + c.count, 0), [stats.byAsuransi]);
 
   // CSV Exports
-  const exportDailyCsv = () => {
+  const exportDailyCsv = async () => {
+    const { downloadLabCsv } = await import('../lib/labExports');
     downloadLabCsv(
       `REKAP_PEMERIKSAAN_HARIAN_LAB_${safePeriodSlug}.csv`,
       [
@@ -276,7 +277,8 @@ export function LabDashboardPanel({
     );
   };
 
-  const exportShiftCsv = () => {
+  const exportShiftCsv = async () => {
+    const { downloadLabCsv } = await import('../lib/labExports');
     downloadLabCsv(
       `REKAP_BEBAN_SIF_LAB_${filterYear}.csv`,
       [
@@ -304,7 +306,8 @@ export function LabDashboardPanel({
     );
   };
 
-  const exportAllTestsCsv = () => {
+  const exportAllTestsCsv = async () => {
+    const { downloadLabCsv } = await import('../lib/labExports');
     downloadLabCsv(
       `REKAP_JENIS_PEMERIKSAAN_LAB_${safePeriodSlug}.csv`,
       ['No', 'Nama Pemeriksaan', 'Kategori', 'Rujukan', 'Rawat Jalan', 'Rawat Darurat', 'Rawat Inap', 'Jumlah'],

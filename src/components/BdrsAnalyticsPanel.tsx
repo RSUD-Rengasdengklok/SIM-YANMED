@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Chart from 'chart.js/auto';
-import * as XLSX from 'xlsx';
+
 import { Download } from 'lucide-react';
 import type { BdrsComponentItem, BdrsRequest, BdrsSettings } from '../shared/types';
 import { computeBdrsAnalytics, formatRupiah } from '../shared/bdrs';
@@ -175,7 +175,8 @@ export function BdrsAnalyticsPanel({
     };
   }, [analytics, isDark]);
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
     const monthlySheet = XLSX.utils.json_to_sheet(
       analytics.months.map((m) => ({

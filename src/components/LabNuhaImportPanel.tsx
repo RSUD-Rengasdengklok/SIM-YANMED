@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+
 import { ArrowLeftRight, FileSpreadsheet, RotateCcw, Upload } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import {
@@ -80,6 +80,7 @@ export function LabNuhaImportPanel({
     setImporting(true);
     setProgressText(`Membaca ${file.name}...`);
     try {
+      const XLSX = await import('xlsx');
       const buffer = await file.arrayBuffer();
       const wb = XLSX.read(buffer, { type: 'array' });
       const firstSheet = wb.Sheets[wb.SheetNames[0]];

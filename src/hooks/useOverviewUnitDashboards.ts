@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../lib/api';
 import type {
   AnalyticsSummary,
@@ -50,6 +50,18 @@ export interface UnitDashboardSummary {
   tvTab?: TvSlideTab;
 }
 
+export interface OverviewUnitTicks {
+  rajal: number;
+  igd: number;
+  ponek: number;
+  ranap: number;
+  ipi: number;
+  bdrs: number;
+  ibs: number;
+  lab: number;
+  rm: number;
+}
+
 export interface UseOverviewUnitDashboardsParams {
   enabled: boolean;
   canAccessRajal: boolean;
@@ -63,7 +75,7 @@ export interface UseOverviewUnitDashboardsParams {
   canAccessLab: boolean;
   canAccessRm: boolean;
   analytics: AnalyticsSummary | null;
-  refreshSignal: number;
+  unitTicks: OverviewUnitTicks;
 }
 
 type BdrsApiResponse =
@@ -125,57 +137,155 @@ export function useOverviewUnitDashboards({
   canAccessLab,
   canAccessRm,
   analytics,
-  refreshSignal,
+  unitTicks,
 }: UseOverviewUnitDashboardsParams) {
   const [raw, setRaw] = useState<LiveRawState>(EMPTY_RAW);
   const [loading, setLoading] = useState(false);
+  const prevTicksRef = useRef<OverviewUnitTicks | null>(null);
+  const wasEnabledRef = useRef(false);
+  const pendingUnitsRef = useRef<Set<keyof OverviewUnitTicks>>(new Set());
+  const debounceTimerRef = useRef<number | null>(null);
+  const requestSeqRef = useRef<Partial<Record<keyof OverviewUnitTicks, number>>>({});
+
+  const accessMap = useMemo(
+    () => ({
+      rajal: canAccessRajal,
+      igd: canAccessIgd,
+      ponek: canAccessPonek,
+      ranap: canAccessRanap,
+      ipi: canAccessIpi,
+      bdrs: canAccessBdrs,
+      ibs: canAccessIbs,
+      lab: canAccessLab,
+      rm: canAccessRm,
+    }),
+    [
+      canAccessRajal,
+      canAccessIgd,
+      canAccessPonek,
+      canAccessRanap,
+      canAccessIpi,
+      canAccessBdrs,
+      canAccessIbs,
+      canAccessLab,
+      canAccessRm,
+    ]
+  );
+
+  const fetchUnit = useCallback(async (key: keyof OverviewUnitTicks) => {
+    const seq = (requestSeqRef.current[key] ?? 0) + 1;
+    requestSeqRef.current[key] = seq;
+    try {
+      let data: unknown = null;
+      switch (key) {
+        case 'rajal':
+          data = await apiFetch<RajalPublicTvPayload>('/api/public/rajal-tv');
+          break;
+        case 'igd':
+          data = await apiFetch<IgdPublicTvPayload>('/api/public/igd-tv');
+          break;
+        case 'ponek':
+          data = await apiFetch<PonekPublicTvPayload>('/api/public/ponek-tv');
+          break;
+        case 'ranap':
+          data = await apiFetch<RanapPublicTvSummary>('/api/public/ranap-tv');
+          break;
+        case 'ipi':
+          data = await apiFetch<IpiPublicTvPayload>('/api/public/ipi-tv');
+          break;
+        case 'bdrs':
+          data = await apiFetch<BdrsApiResponse>('/api/bdrs/bootstrap');
+          break;
+        case 'ibs':
+          data = await apiFetch<IbsPublicTvPayload>('/api/public/ibs-tv');
+          break;
+        case 'lab':
+          data = await apiFetch<LabPublicTvPayload>('/api/public/lab-tv');
+          break;
+        case 'rm':
+          data = await apiFetch<RmBootstrapBundle>('/api/rm/bootstrap');
+          break;
+      }
+      if (requestSeqRef.current[key] !== seq) return;
+      setRaw((prev) => ({ ...prev, [key]: data }));
+    } catch {
+      // Keep prior view state untouched on transient error
+    }
+  }, []);
+
+  const loadUnits = useCallback(
+    async (keys: Array<keyof OverviewUnitTicks>, showLoading = false) => {
+      if (!enabled) return;
+      const allowed = keys.filter((k) => accessMap[k]);
+      if (allowed.length === 0) return;
+      if (showLoading) setLoading(true);
+      try {
+        await Promise.allSettled(allowed.map((k) => fetchUnit(k)));
+      } finally {
+        if (showLoading) setLoading(false);
+      }
+    },
+    [enabled, accessMap, fetchUnit]
+  );
 
   const loadAll = useCallback(async () => {
-    if (!enabled) return;
-    setLoading(true);
-    try {
-      const [rajal, igd, ponek, ranap, ipi, bdrs, ibs, lab, rm] = await Promise.allSettled([
-        canAccessRajal ? apiFetch<RajalPublicTvPayload>('/api/public/rajal-tv') : Promise.resolve(null),
-        canAccessIgd ? apiFetch<IgdPublicTvPayload>('/api/public/igd-tv') : Promise.resolve(null),
-        canAccessPonek ? apiFetch<PonekPublicTvPayload>('/api/public/ponek-tv') : Promise.resolve(null),
-        canAccessRanap ? apiFetch<RanapPublicTvSummary>('/api/public/ranap-tv') : Promise.resolve(null),
-        canAccessIpi ? apiFetch<IpiPublicTvPayload>('/api/public/ipi-tv') : Promise.resolve(null),
-        canAccessBdrs ? apiFetch<BdrsApiResponse>('/api/bdrs/bootstrap') : Promise.resolve(null),
-        canAccessIbs ? apiFetch<IbsPublicTvPayload>('/api/public/ibs-tv') : Promise.resolve(null),
-        canAccessLab ? apiFetch<LabPublicTvPayload>('/api/public/lab-tv') : Promise.resolve(null),
-        canAccessRm ? apiFetch<RmBootstrapBundle>('/api/rm/bootstrap') : Promise.resolve(null),
-      ]);
+    await loadUnits(
+      ['rajal', 'igd', 'ponek', 'ranap', 'ipi', 'bdrs', 'ibs', 'lab', 'rm'],
+      true
+    );
+  }, [loadUnits]);
 
-      setRaw({
-        rajal: rajal.status === 'fulfilled' ? rajal.value : null,
-        igd: igd.status === 'fulfilled' ? igd.value : null,
-        ponek: ponek.status === 'fulfilled' ? ponek.value : null,
-        ranap: ranap.status === 'fulfilled' ? ranap.value : null,
-        ipi: ipi.status === 'fulfilled' ? ipi.value : null,
-        bdrs: bdrs.status === 'fulfilled' ? bdrs.value : null,
-        ibs: ibs.status === 'fulfilled' ? ibs.value : null,
-        lab: lab.status === 'fulfilled' ? lab.value : null,
-        rm: rm.status === 'fulfilled' ? rm.value : null,
-      });
-    } finally {
-      setLoading(false);
+  // Always fetch fresh data whenever the Overview tab becomes active.
+  useEffect(() => {
+    if (!enabled) {
+      wasEnabledRef.current = false;
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      pendingUnitsRef.current.clear();
+      return;
     }
-  }, [
-    enabled,
-    canAccessRajal,
-    canAccessIgd,
-    canAccessPonek,
-    canAccessRanap,
-    canAccessIpi,
-    canAccessBdrs,
-    canAccessIbs,
-    canAccessLab,
-    canAccessRm,
-  ]);
+
+    const prevTicks = prevTicksRef.current;
+    if (!wasEnabledRef.current || !prevTicks) {
+      wasEnabledRef.current = true;
+      prevTicksRef.current = { ...unitTicks };
+      void loadAll();
+      return;
+    }
+
+    const changedKeys: Array<keyof OverviewUnitTicks> = [];
+    (Object.keys(unitTicks) as Array<keyof OverviewUnitTicks>).forEach((key) => {
+      if (unitTicks[key] !== prevTicks[key] && accessMap[key]) {
+        changedKeys.push(key);
+      }
+    });
+    prevTicksRef.current = { ...unitTicks };
+    if (changedKeys.length === 0) return;
+
+    // Debounce bursty WebSocket updates and refresh only the affected unit(s).
+    for (const k of changedKeys) pendingUnitsRef.current.add(k);
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      const batch = Array.from(pendingUnitsRef.current);
+      pendingUnitsRef.current.clear();
+      if (batch.length > 0) {
+        void loadUnits(batch, false);
+      }
+    }, 250);
+  }, [enabled, unitTicks, accessMap, loadAll, loadUnits]);
 
   useEffect(() => {
-    loadAll();
-  }, [loadAll, refreshSignal]);
+    return () => {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, []);
 
   const summaries = useMemo<UnitDashboardSummary[]>(() => {
     const list: UnitDashboardSummary[] = [];
@@ -484,7 +594,9 @@ export function useOverviewUnitDashboards({
       const d = raw.ponek;
       const hasData = Boolean(d);
       const readyTotal = hasData ? d!.ponek.ready + d!.vk.ready : 0;
-      const bedTotal = hasData ? d!.ponek.totalBeds + d!.vk.totalBeds : 9;
+      const ponekTotal = hasData ? d!.ponek.totalBeds : 1;
+      const vkTotal = hasData ? d!.vk.totalBeds : 4;
+      const bedTotal = ponekTotal + vkTotal;
       const activeTotal = hasData ? d!.ponek.occupied + d!.vk.occupied : 0;
       const merah = hasData ? d!.ponek.merah : 0;
       const lahir = hasData ? d!.vk.lahirHidupToday : 0;
@@ -498,7 +610,7 @@ export function useOverviewUnitDashboards({
         subtitle: hasData ? `${readyTotal} bed siap dari ${bedTotal} bed` : 'IGD Kebidanan & Bersalin',
         primaryLabel: 'Pasien Aktif',
         primaryValue: hasData ? String(activeTotal) : '—',
-        primarySub: hasData ? `PONEK ${d!.ponek.occupied}/4 · VK ${d!.vk.occupied}/5` : 'Memuat status bed',
+        primarySub: hasData ? `PONEK ${d!.ponek.occupied}/${ponekTotal} · VK ${d!.vk.occupied}/${vkTotal}` : 'Memuat status bed',
         statusText: merah > 0 ? `${merah} Merah` : hasData ? 'Stabil' : '—',
         statusTone: merah > 0 ? 'rose' : hasData ? 'emerald' : 'neutral',
         metrics: [

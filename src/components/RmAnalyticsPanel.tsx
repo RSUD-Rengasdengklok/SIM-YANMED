@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Chart from 'chart.js/auto';
-import * as XLSX from 'xlsx';
+
 import {
   Activity,
   Ambulance,
@@ -238,7 +238,8 @@ export function RmAnalyticsPanel({
     return () => chart.destroy();
   }, [topIcd9, darkMode]);
 
-  const handleExportPendingAnalytics = () => {
+  const handleExportPendingAnalytics = async () => {
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
       wb,

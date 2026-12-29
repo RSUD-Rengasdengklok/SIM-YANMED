@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import { downloadLabCsv } from '../lib/labExports';
+
 import {
   formatDateIdDisplay,
   formatDurasiText,
@@ -211,7 +211,8 @@ export function LabRujukanKeluarPanel({
     }
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
+    const { downloadLabCsv } = await import('../lib/labExports');
     const headers = [
       'No',
       'Tanggal',

@@ -8,9 +8,16 @@ import {
   UserProfile,
 } from '../shared/types';
 import { apiFetch } from '../lib/api';
-import { exportReportExcel, getPeriodLabel } from '../lib/exports';
+import { formatDmy } from '../shared/dateUtils';
 import { buildMainReportDataset } from '../shared/institutionalReport';
 import { InstitutionalReportStudio } from './InstitutionalReportStudio';
+
+function getPeriodLabel(filter: PeriodFilter): string {
+  if (filter.periodeTipe === 'Bulanan') return `Bulan ${filter.periodeBulan}`;
+  if (filter.periodeTipe === 'Triwulan') return `Triwulan ${filter.triwulan} Tahun ${filter.tahun}`;
+  if (filter.periodeTipe === 'Tahunan') return `Tahun ${filter.tahun}`;
+  return `${formatDmy(filter.startDate)} s.d. ${formatDmy(filter.endDate)}`;
+}
 
 interface ReportsViewProps {
   analytics: AnalyticsSummary;
@@ -69,6 +76,7 @@ export function ReportsView({
   };
 
   const handleDownloadExcel = async () => {
+    const { exportReportExcel } = await import('../lib/exports');
     exportReportExcel(analytics, filter, records, auditLogs, canIncludeAudit);
     await logExport('EXCEL');
     onToast(`Workbook Excel (${periodLabel}) berhasil diunduh (teranonimisasi UU PDP).`, 'success');

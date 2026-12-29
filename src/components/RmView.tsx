@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+
 import {
   ArrowUpRight,
   BarChart3,
@@ -913,7 +913,7 @@ export function RmView({ user, master, isDark, refreshTrigger, onToast }: RmView
     }
   };
 
-  const handleExportMonitoring = (format: 'xlsx' | 'csv') => {
+  const handleExportMonitoring = async (format: 'xlsx' | 'csv') => {
     setExportMenuOpen(false);
     if (filteredMonitoringRows.length === 0) {
       onToast('Tidak ada data pada filter saat ini untuk diekspor.', 'info');
@@ -959,6 +959,7 @@ export function RmView({ user, master, isDark, refreshTrigger, onToast }: RmView
 
     const stamp = new Date().toISOString().slice(0, 10);
     if (format === 'xlsx') {
+      const XLSX = await import('xlsx');
       const wb = XLSX.utils.book_new();
       const ws = XLSX.utils.json_to_sheet(exportRows);
       XLSX.utils.book_append_sheet(wb, ws, 'Monitoring_RM');

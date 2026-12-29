@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+
 import { AlertTriangle, CheckCircle2, FileSpreadsheet, UploadCloud } from 'lucide-react';
 import type {
   MasterDataBundle,
@@ -113,6 +113,7 @@ export function RmImportPanel({ master, locks, canWrite, onExecuteImport }: RmIm
     setParsing(true);
     setFileName(file.name);
     try {
+      const XLSX = await import('xlsx');
       const ext = file.name.toLowerCase().split('.').pop() || '';
       let rawRows: Record<string, unknown>[] = [];
       if (ext === 'txt' || ext === 'tsv') {

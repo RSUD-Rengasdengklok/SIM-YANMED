@@ -1,5 +1,5 @@
 import { ChangeEvent, DragEvent, useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+import type * as XLSX from 'xlsx';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -230,9 +230,10 @@ export function SimrsImportModal({
     [draftRows, editingRowId]
   );
 
-  const loadSheetData = (wb: XLSX.WorkBook, sheetName: string) => {
+  const loadSheetData = async (wb: XLSX.WorkBook, sheetName: string) => {
     const ws = wb.Sheets[sheetName];
     if (!ws) return;
+    const XLSX = await import('xlsx');
     const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
     if (matrix.length === 0) {
       setErrorMsg('Sheet yang dipilih kosong.');
@@ -297,6 +298,7 @@ export function SimrsImportModal({
       return;
     }
     try {
+      const XLSX = await import('xlsx');
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: 'array' });
       if (wb.SheetNames.length === 0) {
@@ -306,7 +308,7 @@ export function SimrsImportModal({
       setWorkbookRef(wb);
       setSheetNames(wb.SheetNames);
       setSpreadsheetName(file.name);
-      loadSheetData(wb, wb.SheetNames[0]);
+      await loadSheetData(wb, wb.SheetNames[0]);
     } catch {
       setErrorMsg('Gagal membaca file Excel/CSV. Pastikan file tidak rusak atau terenkripsi password.');
     }
