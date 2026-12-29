@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Baby,
   BedDouble,
   ClipboardCheck,
+  ClipboardList,
   Download,
   FileBarChart2,
   FileDown,
@@ -26,18 +27,25 @@ import {
   canDeletePonek,
   canEditPonekOperational,
   canManagePonekSdmKendala,
+  computeAsuhanChecklistStats,
   computePonekAnalytics,
+  computePonekAsuhanKinerja,
   getPonekShiftReminders,
   getPonekWibToday,
   PONEK_ASAL_RUJUKAN_OPTIONS,
+  PONEK_ASUHAN_LABELS,
   PONEK_JENIS_PERSALINAN_OPTIONS,
+  PONEK_KINERJA_DEFS,
   PONEK_TRIASE_OPTIONS,
+  PonekAsuhanPrefill,
   PonekBed,
   PonekBedStatus,
   PonekPeriodeTipe,
   PonekScopeMode,
   PonekStateBundle,
   PonekTrxRecord,
+  suggestAsuhanFromPonek,
+  suggestAsuhanFromVk,
   VkTrxRecord,
 } from '../shared/ponek';
 import { PonekCompliancePanel } from './PonekCompliancePanel';
@@ -45,8 +53,12 @@ import { PonekDashboardPanel } from './PonekDashboardPanel';
 import { PonekPatientModal, TransferVkModal, VkPatientModal } from './PonekModals';
 import { PonekReportPanel } from './PonekReportPanel';
 
-type PonekTab = 'dashboard' | 'board' | 'history' | 'compliance' | 'report';
-type RekapSubTab = 'ponek' | 'vk' | 'emergensi' | 'rujukan' | 'tim' | 'inmSc';
+const PonekAsuhanPanel = lazy(() =>
+  import('./PonekAsuhanPanel').then((m) => ({ default: m.PonekAsuhanPanel }))
+);
+
+type PonekTab = 'dashboard' | 'board' | 'asuhan' | 'history' | 'compliance' | 'report';
+type RekapSubTab = 'ponek' | 'vk' | 'asuhan' | 'emergensi' | 'rujukan' | 'tim' | 'inmSc';
 
 interface PonekViewProps {
   user: UserProfile;
@@ -149,10 +161,16 @@ export function PonekView({
     idRecord: string;
     label: string;
   } | null>(null);
+  const [asuhanPrefill, setAsuhanPrefill] = useState<PonekAsuhanPrefill | null>(null);
 
   const canEdit = canEditPonekOperational(user);
   const canManageSdm = canManagePonekSdmKendala(user);
   const canDelete = canDeletePonek(user);
+
+  const openAsuhanWithPrefill = useCallback((prefill: PonekAsuhanPrefill) => {
+    setAsuhanPrefill(prefill);
+    setActiveTab('asuhan');
+  }, []);
 
   const fetchBootstrap = useCallback(
     async (silent = false) => {
@@ -210,6 +228,39 @@ export function PonekView({
       jenisPersalinan: fJenisPersalinan,
     });
   }, [state, fStart, fEnd, fKeyword, fSubUnit, fTriase, fJaminan, fAsalRujukan, fDpjp, fEmergensi, fJenisPersalinan]);
+
+  const asuhanRekap = useMemo(() => {
+    if (!state) return null;
+    return computePonekAsuhanKinerja(state, {
+      tglAwal: fStart,
+      tglAkhir: fEnd,
+      cakupan: fSubUnit,
+    });
+  }, [state, fStart, fEnd, fSubUnit]);
+
+  const filteredAsuhanHistory = useMemo(() => {
+    if (!asuhanRekap) return [];
+    const kw = fKeyword.trim().toLowerCase();
+    if (!kw) return asuhanRekap.filteredAsuhan;
+    return asuhanRekap.filteredAsuhan.filter((a) =>
+      [
+        a.idAsuhan,
+        a.noRm,
+        a.namaPasien,
+        a.bidanPenanggungJawab,
+        a.jenisAsuhan,
+        PONEK_ASUHAN_LABELS[a.jenisAsuhan].label,
+        a.soapA,
+        a.metodeKb,
+        a.linkedPonekId,
+        a.linkedVkId,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(kw)
+    );
+  }, [asuhanRekap, fKeyword]);
 
   const ponekBeds = useMemo(() => (state ? state.beds.filter((b) => b.subUnit === 'IGD_PONEK') : []), [state]);
   const vkBeds = useMemo(() => (state ? state.beds.filter((b) => b.subUnit === 'VK_BERSALIN') : []), [state]);
@@ -437,12 +488,90 @@ export function PonekView({
         ]),
       };
     }
+    if (rekapTab === 'asuhan') {
+      return {
+        title: 'Riwayat Asuhan Kebidanan PONEK & VK',
+        slug: 'history-asuhan-kebidanan',
+        headers: ['ID', 'Tanggal', 'Jam', 'Sub-Unit', 'Jenis Asuhan', 'No RM', 'Nama Pasien', 'Kondisi', 'Gawat', 'KB Pasca Nifas', 'Checklist %', 'SOAP', 'Bidan', 'Status'],
+        rows: filteredAsuhanHistory.map((a) => {
+          const ck = computeAsuhanChecklistStats(a);
+          return [
+            a.idAsuhan,
+            a.tanggal,
+            a.jam,
+            a.subUnit === 'IGD_PONEK' ? 'IGD PONEK' : 'VK',
+            PONEK_ASUHAN_LABELS[a.jenisAsuhan].label,
+            a.noRm,
+            a.namaPasien,
+            a.statusKondisi === 'DENGAN_PENYULIT' ? 'Dengan Penyulit' : 'Normal',
+            a.isGawatMaternal,
+            a.kbPascaNifas === 'Ya' ? a.metodeKb || 'Ya' : 'Tidak',
+            `${ck.pct}%`,
+            ck.soapComplete ? 'Lengkap' : 'Belum',
+            a.bidanPenanggungJawab,
+            a.statusAsuhan,
+          ];
+        }),
+      };
+    }
     if (rekapTab === 'tim') {
       return {
-        title: 'Rekap Kinerja Tim & Sertifikasi PONEK',
+        title: 'Rekap Kinerja Tim & 7 Poin Kinerja VK PONEK',
         slug: 'rekap-kinerja-tim-ponek',
-        headers: ['Nama Tenaga Kesehatan', 'Peran', 'Kasus PONEK', 'Kasus VK', 'SC Cito', 'Total'],
-        rows: multiRekap.rekapKinerjaTim.map((t) => [t.nama, t.peran, t.ponek, t.vk, t.scCito, t.ponek + t.vk]),
+        headers: [
+          'Nama Tenaga Kesehatan',
+          'Peran',
+          'Kasus PONEK',
+          'Kasus VK',
+          'SC Cito',
+          'Total Kasus',
+          ...PONEK_KINERJA_DEFS.map((d) => `${d.nomor}. ${d.shortLabel}`),
+          'Total 7 Kinerja',
+          'Checklist %',
+          'SOAP %',
+        ],
+        rows: [
+          ...multiRekap.rekapKinerjaTim.map((t) => {
+            const bMatch = asuhanRekap?.bidanRows.find(
+              (b) => b.nama.toLowerCase() === t.nama.toLowerCase()
+            );
+            return [
+              t.nama,
+              t.peran,
+              t.ponek,
+              t.vk,
+              t.scCito,
+              t.ponek + t.vk,
+              ...PONEK_KINERJA_DEFS.map((d) => bMatch?.kinerja[d.key] ?? 0),
+              bMatch?.totalKinerja ?? 0,
+              bMatch?.checklistPct !== null && bMatch?.checklistPct !== undefined
+                ? `${bMatch.checklistPct.toFixed(1)}%`
+                : 'TDD',
+              bMatch?.soapLengkapPct !== null && bMatch?.soapLengkapPct !== undefined
+                ? `${bMatch.soapLengkapPct.toFixed(1)}%`
+                : 'TDD',
+            ];
+          }),
+          ...(asuhanRekap?.bidanRows
+            .filter(
+              (b) =>
+                !multiRekap.rekapKinerjaTim.some(
+                  (t) => t.nama.toLowerCase() === b.nama.toLowerCase()
+                )
+            )
+            .map((b) => [
+              b.nama,
+              'Bidan Asuhan',
+              0,
+              0,
+              0,
+              0,
+              ...PONEK_KINERJA_DEFS.map((d) => b.kinerja[d.key]),
+              b.totalKinerja,
+              b.checklistPct !== null ? `${b.checklistPct.toFixed(1)}%` : 'TDD',
+              b.soapLengkapPct !== null ? `${b.soapLengkapPct.toFixed(1)}%` : 'TDD',
+            ]) || []),
+        ],
       };
     }
     return {
@@ -508,7 +637,7 @@ export function PonekView({
             PONEK &amp; Kamar Bersalin (VK)
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Modul mandiri layanan maternal-neonatal: <span className="font-semibold text-emerald-700 dark:text-emerald-400">4 bed IGD PONEK</span> &amp; <span className="font-semibold text-blue-700 dark:text-blue-400">5 bed Kamar Bersalin (VK)</span> dengan 8 indikator mutu TDD dan sinkron otomatis ke PMKP.
+            Modul mandiri layanan maternal-neonatal: <span className="font-semibold text-emerald-700 dark:text-emerald-400">1 bed IGD PONEK (PNK-01)</span> &amp; <span className="font-semibold text-blue-700 dark:text-blue-400">4 bed Kamar Bersalin (VK-01 s.d. VK-04)</span> dengan 8 indikator mutu TDD, Asuhan Kebidanan, dan 7 poin Kinerja VK &amp; PONEK.
           </p>
         </div>
 
@@ -593,7 +722,8 @@ export function PonekView({
           [
             { key: 'dashboard', label: 'Dashboard & 8 Mutu', icon: LayoutDashboard },
             { key: 'board', label: 'Papan Bed (Dual-Board)', icon: BedDouble },
-            { key: 'history', label: 'Riwayat & 6 Rekap', icon: History },
+            { key: 'asuhan', label: 'Asuhan Kebidanan', icon: ClipboardList },
+            { key: 'history', label: 'Riwayat & 7 Rekap', icon: History },
             { key: 'compliance', label: 'Shift, Kit, 6 SKP & SDM', icon: ClipboardCheck },
             { key: 'report', label: 'Laporan PDF & PPTX', icon: FileBarChart2 },
           ] as Array<{ key: PonekTab; label: string; icon: typeof LayoutDashboard }>
@@ -717,23 +847,32 @@ export function PonekView({
                         </select>
                       )}
                       {patient && canEdit && (
-                        <div className="flex items-center gap-1.5">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingPonek(patient);
+                                setPonekModalOpen(true);
+                              }}
+                              className="flex-1 inline-flex items-center justify-center gap-1 h-8 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-[#13201A] text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" /> Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setTransferSource(patient)}
+                              className="flex-1 inline-flex items-center justify-center gap-1 h-8 rounded-lg bg-blue-600 hover:bg-blue-700 text-[11px] font-semibold text-white cursor-pointer"
+                            >
+                              <ArrowRight className="w-3 h-3" /> Ke VK
+                            </button>
+                          </div>
                           <button
                             type="button"
-                            onClick={() => {
-                              setEditingPonek(patient);
-                              setPonekModalOpen(true);
-                            }}
-                            className="flex-1 inline-flex items-center justify-center gap-1 h-8 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-[#13201A] text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 cursor-pointer"
+                            onClick={() => openAsuhanWithPrefill(suggestAsuhanFromPonek(patient))}
+                            className="w-full inline-flex items-center justify-center gap-1 h-7 rounded-lg bg-teal-600 hover:bg-teal-700 text-[11px] font-semibold text-white cursor-pointer"
                           >
-                            <Pencil className="w-3 h-3" /> Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setTransferSource(patient)}
-                            className="flex-1 inline-flex items-center justify-center gap-1 h-8 rounded-lg bg-blue-600 hover:bg-blue-700 text-[11px] font-semibold text-white cursor-pointer"
-                          >
-                            <ArrowRight className="w-3 h-3" /> Ke VK
+                            <ClipboardList className="w-3 h-3" /> + Asuhan Kebidanan
                           </button>
                         </div>
                       )}
@@ -827,16 +966,38 @@ export function PonekView({
                         </select>
                       )}
                       {patient && canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingVk(patient);
-                            setVkModalOpen(true);
-                          }}
-                          className="w-full inline-flex items-center justify-center gap-1 h-8 rounded-lg border border-blue-300 dark:border-blue-700 bg-white dark:bg-[#13201A] text-[11px] font-semibold text-blue-800 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" /> Update / Partus
-                        </button>
+                        <div className="space-y-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingVk(patient);
+                              setVkModalOpen(true);
+                            }}
+                            className="w-full inline-flex items-center justify-center gap-1 h-8 rounded-lg border border-blue-300 dark:border-blue-700 bg-white dark:bg-[#13201A] text-[11px] font-semibold text-blue-800 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer"
+                          >
+                            <Pencil className="w-3 h-3" /> Update / Partus
+                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openAsuhanWithPrefill(suggestAsuhanFromVk(patient, 'POST_PARTUM'))
+                              }
+                              className="flex-1 inline-flex items-center justify-center gap-1 h-7 rounded-lg bg-teal-600 hover:bg-teal-700 text-[11px] font-semibold text-white cursor-pointer"
+                            >
+                              <ClipboardList className="w-3 h-3" /> + Nifas
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openAsuhanWithPrefill(suggestAsuhanFromVk(patient, 'BAYI_SEHAT'))
+                              }
+                              className="flex-1 inline-flex items-center justify-center gap-1 h-7 rounded-lg bg-sky-600 hover:bg-sky-700 text-[11px] font-semibold text-white cursor-pointer"
+                            >
+                              <Baby className="w-3 h-3" /> + Bayi
+                            </button>
+                          </div>
+                        </div>
                       )}
                       {!patient && canEdit && bed.statusBed === 'READY' && (
                         <button
@@ -891,6 +1052,9 @@ export function PonekView({
                             <div className="inline-flex items-center gap-1">
                               {canEdit && (
                                 <>
+                                  <button type="button" onClick={() => openAsuhanWithPrefill(suggestAsuhanFromPonek(p))} className="px-2 py-1 rounded-md bg-teal-600 text-white text-[11px] font-semibold cursor-pointer">
+                                    + Asuhan
+                                  </button>
                                   <button type="button" onClick={() => setTransferSource(p)} className="px-2 py-1 rounded-md bg-blue-600 text-white text-[11px] font-semibold cursor-pointer">
                                     Ke VK
                                   </button>
@@ -943,9 +1107,14 @@ export function PonekView({
                           <td className="py-2 pl-2 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1">
                               {canEdit && (
-                                <button type="button" onClick={() => { setEditingVk(v); setVkModalOpen(true); }} className="p-1.5 rounded-md border border-slate-200 dark:border-[#243B30] cursor-pointer" aria-label="Edit VK">
-                                  <Pencil className="w-3 h-3" />
-                                </button>
+                                <>
+                                  <button type="button" onClick={() => openAsuhanWithPrefill(suggestAsuhanFromVk(v, 'POST_PARTUM'))} className="px-2 py-1 rounded-md bg-teal-600 text-white text-[11px] font-semibold cursor-pointer">
+                                    + Asuhan
+                                  </button>
+                                  <button type="button" onClick={() => { setEditingVk(v); setVkModalOpen(true); }} className="p-1.5 rounded-md border border-slate-200 dark:border-[#243B30] cursor-pointer" aria-label="Edit VK">
+                                    <Pencil className="w-3 h-3" />
+                                  </button>
+                                </>
                               )}
                               {canDelete && (
                                 <button type="button" onClick={() => setDeleteTarget({ target: 'VK', idRecord: v.idVk, label: `${v.idVk} — ${v.namaIbu}` })} className="p-1.5 rounded-md border border-rose-200 dark:border-rose-900 text-rose-600 cursor-pointer" aria-label="Hapus VK">
@@ -965,7 +1134,33 @@ export function PonekView({
         </div>
       )}
 
-      {/* TAB 3: RIWAYAT & 6 MULTI-REKAP */}
+      {/* TAB 3: ASUHAN KEBIDANAN & 7 KINERJA VK/PONEK */}
+      {activeTab === 'asuhan' && (
+        <Suspense
+          fallback={
+            <div className="rounded-2xl border border-slate-200 dark:border-[#1E3328] bg-white dark:bg-[#0F1A15] p-10 text-center text-xs text-slate-500 dark:text-slate-400">
+              Memuat panel Asuhan Kebidanan &amp; 7 Poin Kinerja...
+            </div>
+          }
+        >
+          <PonekAsuhanPanel
+            state={state}
+            user={user}
+            canEdit={canEdit}
+            canDelete={canDelete}
+            canManageTargets={canManageSdm}
+            prefill={asuhanPrefill}
+            onPrefillHandled={() => setAsuhanPrefill(null)}
+            onChanged={() => {
+              void fetchBootstrap(true);
+              onDataChanged?.();
+            }}
+            onToast={onToast}
+          />
+        </Suspense>
+      )}
+
+      {/* TAB 4: RIWAYAT & 7 MULTI-REKAP */}
       {activeTab === 'history' && multiRekap && (
         <div className="space-y-4">
           {/* Filter Bar */}
@@ -1045,6 +1240,7 @@ export function PonekView({
                   [
                     { key: 'ponek', label: `History PONEK (${multiRekap.historyPonek.length})` },
                     { key: 'vk', label: `Persalinan VK & Bayi (${multiRekap.historyVkDanBayi.length})` },
+                    { key: 'asuhan', label: `Asuhan Kebidanan (${filteredAsuhanHistory.length})` },
                     { key: 'emergensi', label: 'Kegawatdaruratan' },
                     { key: 'rujukan', label: 'Jejaring Rujukan' },
                     { key: 'tim', label: 'Kinerja Tim & Sertifikasi' },
@@ -1115,9 +1311,14 @@ export function PonekView({
                       <td className="py-2 pl-2 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
                           {canEdit && (
-                            <button type="button" onClick={() => { setEditingPonek(p); setPonekModalOpen(true); }} className="p-1.5 rounded-md border border-slate-200 dark:border-[#243B30] cursor-pointer" aria-label="Edit">
-                              <Pencil className="w-3 h-3" />
-                            </button>
+                            <>
+                              <button type="button" onClick={() => openAsuhanWithPrefill(suggestAsuhanFromPonek(p))} className="px-2 py-1 rounded-md bg-teal-600 text-white text-[11px] font-semibold cursor-pointer" title="Catat Asuhan Kebidanan">
+                                + Asuhan
+                              </button>
+                              <button type="button" onClick={() => { setEditingPonek(p); setPonekModalOpen(true); }} className="p-1.5 rounded-md border border-slate-200 dark:border-[#243B30] cursor-pointer" aria-label="Edit">
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            </>
                           )}
                           {canDelete && (
                             <button type="button" onClick={() => setDeleteTarget({ target: 'PONEK', idRecord: p.idPonek, label: `${p.idPonek} — ${p.namaPasien}` })} className="p-1.5 rounded-md border border-rose-200 dark:border-rose-900 text-rose-600 cursor-pointer" aria-label="Hapus">
@@ -1174,9 +1375,14 @@ export function PonekView({
                       <td className="py-2 pl-2 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
                           {canEdit && (
-                            <button type="button" onClick={() => { setEditingVk(v); setVkModalOpen(true); }} className="p-1.5 rounded-md border border-slate-200 dark:border-[#243B30] cursor-pointer" aria-label="Edit">
-                              <Pencil className="w-3 h-3" />
-                            </button>
+                            <>
+                              <button type="button" onClick={() => openAsuhanWithPrefill(suggestAsuhanFromVk(v, 'POST_PARTUM'))} className="px-2 py-1 rounded-md bg-teal-600 text-white text-[11px] font-semibold cursor-pointer" title="Catat Asuhan Kebidanan">
+                                + Asuhan
+                              </button>
+                              <button type="button" onClick={() => { setEditingVk(v); setVkModalOpen(true); }} className="p-1.5 rounded-md border border-slate-200 dark:border-[#243B30] cursor-pointer" aria-label="Edit">
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            </>
                           )}
                           {canDelete && (
                             <button type="button" onClick={() => setDeleteTarget({ target: 'VK', idRecord: v.idVk, label: `${v.idVk} — ${v.namaIbu}` })} className="p-1.5 rounded-md border border-rose-200 dark:border-rose-900 text-rose-600 cursor-pointer" aria-label="Hapus">
@@ -1192,6 +1398,71 @@ export function PonekView({
                   )}
                 </tbody>
               </table>
+            )}
+
+            {rekapTab === 'asuhan' && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  <span>
+                    Menampilkan <strong>{filteredAsuhanHistory.length}</strong> catatan Asuhan Kebidanan (Hamil: <strong>{asuhanRekap?.byJenis.HAMIL ?? 0}</strong>, Post Partum: <strong>{asuhanRekap?.byJenis.POST_PARTUM ?? 0}</strong>, Bayi Sehat: <strong>{asuhanRekap?.byJenis.BAYI_SEHAT ?? 0}</strong>, Abortus: <strong>{asuhanRekap?.byJenis.ABORTUS ?? 0}</strong>).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('asuhan')}
+                    className="px-3 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold cursor-pointer"
+                  >
+                    Buka Form Asuhan Lengkap
+                  </button>
+                </div>
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-[#1E3328] text-left text-slate-500 dark:text-slate-400">
+                      <th className="py-2 pr-2">ID / Tanggal</th>
+                      <th className="py-2 px-2">Jenis Asuhan</th>
+                      <th className="py-2 px-2">Pasien</th>
+                      <th className="py-2 px-2">Kondisi / Gawat / KB</th>
+                      <th className="py-2 px-2 text-center">Checklist</th>
+                      <th className="py-2 px-2">Bidan</th>
+                      <th className="py-2 pl-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-[#1A2D24]">
+                    {filteredAsuhanHistory.map((a) => {
+                      const ck = computeAsuhanChecklistStats(a);
+                      return (
+                        <tr key={a.idAsuhan}>
+                          <td className="py-2 pr-2 font-mono whitespace-nowrap">
+                            <div className="font-semibold text-slate-900 dark:text-white">{a.idAsuhan}</div>
+                            <div className="text-[11px] text-slate-500">{a.tanggal} · {a.jam}</div>
+                          </td>
+                          <td className="py-2 px-2">
+                            <div className="font-semibold text-teal-700 dark:text-teal-300">{PONEK_ASUHAN_LABELS[a.jenisAsuhan].label}</div>
+                            <div className="text-[11px] text-slate-500">{a.subUnit === 'IGD_PONEK' ? 'IGD PONEK' : 'VK'}</div>
+                          </td>
+                          <td className="py-2 px-2">
+                            <div className="font-semibold">{a.namaPasien}</div>
+                            <div className="text-[11px] text-slate-500 font-mono">RM {a.noRm}</div>
+                          </td>
+                          <td className="py-2 px-2 text-[11px]">
+                            <div>{a.statusKondisi === 'DENGAN_PENYULIT' ? 'Dengan Penyulit' : 'Normal'}{a.isGawatMaternal === 'Ya' ? ' · Gawat Maternal' : ''}</div>
+                            {a.kbPascaNifas === 'Ya' && (
+                              <div className="text-emerald-700 dark:text-emerald-400 font-semibold">KB: {a.metodeKb || 'Ya'}</div>
+                            )}
+                          </td>
+                          <td className="py-2 px-2 text-center font-mono tabular-nums font-bold">
+                            {ck.checked}/{ck.total} ({ck.pct}%)
+                          </td>
+                          <td className="py-2 px-2">{a.bidanPenanggungJawab}</td>
+                          <td className="py-2 pl-2 font-semibold text-[11px]">{a.statusAsuhan}</td>
+                        </tr>
+                      );
+                    })}
+                    {filteredAsuhanHistory.length === 0 && (
+                      <tr><td colSpan={7} className="py-8 text-center text-slate-400">Tidak ada catatan Asuhan Kebidanan sesuai filter.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             )}
 
             {rekapTab === 'emergensi' && (
@@ -1241,31 +1512,138 @@ export function PonekView({
             )}
 
             {rekapTab === 'tim' && (
-              <div className="space-y-4">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-[#1E3328] text-left text-slate-500">
-                      <th className="py-2 pr-3">Nama Tenaga Kesehatan</th>
-                      <th className="py-2 px-3">Peran</th>
-                      <th className="py-2 px-3 text-right">PONEK</th>
-                      <th className="py-2 px-3 text-right">VK</th>
-                      <th className="py-2 px-3 text-right">SC Cito</th>
-                      <th className="py-2 pl-3 text-right">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-[#1A2D24]">
-                    {multiRekap.rekapKinerjaTim.map((t) => (
-                      <tr key={`${t.nama}-${t.peran}`}>
-                        <td className="py-2 pr-3 font-semibold">{t.nama}</td>
-                        <td className="py-2 px-3 text-slate-500">{t.peran}</td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums">{t.ponek}</td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums text-blue-700 dark:text-blue-300">{t.vk}</td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums">{t.scCito}</td>
-                        <td className="py-2 pl-3 text-right font-mono tabular-nums font-bold">{t.ponek + t.vk}</td>
+              <div className="space-y-5">
+                {asuhanRekap && (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                          7 Poin Kinerja VK &amp; PONEK (Otomatis dari Asuhan &amp; Transaksi)
+                        </h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Periode {fStart} s.d. {fEnd} · Rata-rata Checklist: <strong>{asuhanRekap.avgChecklistPct !== null ? `${asuhanRekap.avgChecklistPct.toFixed(1)}%` : 'TDD'}</strong> · Kelengkapan SOAP: <strong>{asuhanRekap.soapLengkapPct !== null ? `${asuhanRekap.soapLengkapPct.toFixed(1)}%` : 'TDD'}</strong>
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('asuhan')}
+                        className="px-3 py-1 rounded-lg border border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300 text-xs font-semibold hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
+                      >
+                        Atur Target &amp; Input Asuhan
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+                      {asuhanRekap.kinerjaItems.map((it) => (
+                        <div
+                          key={it.key}
+                          className="rounded-xl border border-slate-200 dark:border-[#1E3328] bg-slate-50/70 dark:bg-[#13201A] p-3 flex flex-col justify-between gap-1.5"
+                        >
+                          <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 leading-tight">
+                            {it.nomor}. {it.shortLabel}
+                          </p>
+                          <div className="flex items-baseline justify-between gap-1">
+                            <span className="text-xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
+                              {it.realisasi}
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-500">
+                              {it.target !== null ? `/${it.target}` : 'TDD'}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold ${
+                              it.status === 'TERCAPAI'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : it.status === 'EVALUASI'
+                                  ? 'text-amber-700 dark:text-amber-400'
+                                  : 'text-slate-400'
+                            }`}
+                          >
+                            {it.status === 'TDD'
+                              ? 'Target opsional'
+                              : `${it.capaianPct?.toFixed(0) ?? 0}% · ${it.status}`}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="overflow-x-auto pt-1">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b border-slate-200 dark:border-[#1E3328] text-left text-slate-500">
+                            <th className="py-2 pr-2">Bidan / Petugas</th>
+                            {PONEK_KINERJA_DEFS.map((d) => (
+                              <th key={d.key} className="py-2 px-1.5 text-center whitespace-nowrap" title={d.label}>
+                                {d.nomor}. {d.shortLabel}
+                              </th>
+                            ))}
+                            <th className="py-2 px-2 text-right">Total</th>
+                            <th className="py-2 px-2 text-right">Checklist</th>
+                            <th className="py-2 pl-2 text-right">SOAP</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-[#1A2D24]">
+                          {asuhanRekap.bidanRows.map((b) => (
+                            <tr key={b.nama}>
+                              <td className="py-2 pr-2 font-semibold whitespace-nowrap">{b.nama}</td>
+                              {PONEK_KINERJA_DEFS.map((d) => (
+                                <td key={d.key} className="py-2 px-1.5 text-center font-mono tabular-nums">
+                                  {b.kinerja[d.key]}
+                                </td>
+                              ))}
+                              <td className="py-2 px-2 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                                {b.totalKinerja}
+                              </td>
+                              <td className="py-2 px-2 text-right font-mono tabular-nums">
+                                {b.checklistPct !== null ? `${b.checklistPct.toFixed(0)}%` : 'TDD'}
+                              </td>
+                              <td className="py-2 pl-2 text-right font-mono tabular-nums">
+                                {b.soapLengkapPct !== null ? `${b.soapLengkapPct.toFixed(0)}%` : 'TDD'}
+                              </td>
+                            </tr>
+                          ))}
+                          {asuhanRekap.bidanRows.length === 0 && (
+                            <tr>
+                              <td colSpan={11} className="py-5 text-center text-slate-400">
+                                Belum ada catatan kinerja bidan pada rentang tanggal ini.
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-slate-200 dark:border-[#1E3328] space-y-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                    Volume Kasus DPJP &amp; Tim Medis
+                  </h4>
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-[#1E3328] text-left text-slate-500">
+                        <th className="py-2 pr-3">Nama Tenaga Kesehatan</th>
+                        <th className="py-2 px-3">Peran</th>
+                        <th className="py-2 px-3 text-right">PONEK</th>
+                        <th className="py-2 px-3 text-right">VK</th>
+                        <th className="py-2 px-3 text-right">SC Cito</th>
+                        <th className="py-2 pl-3 text-right">Total</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1A2D24]">
+                      {multiRekap.rekapKinerjaTim.map((t) => (
+                        <tr key={`${t.nama}-${t.peran}`}>
+                          <td className="py-2 pr-3 font-semibold">{t.nama}</td>
+                          <td className="py-2 px-3 text-slate-500">{t.peran}</td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums">{t.ponek}</td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums text-blue-700 dark:text-blue-300">{t.vk}</td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums">{t.scCito}</td>
+                          <td className="py-2 pl-3 text-right font-mono tabular-nums font-bold">{t.ponek + t.vk}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
                 <div className="pt-3 border-t border-slate-200 dark:border-[#1E3328] flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                   <ShieldCheck className="w-4 h-4 text-emerald-600" />
                   <span>

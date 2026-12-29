@@ -12,7 +12,9 @@ import { formatDmy, formatPct } from './dateUtils';
 import { UNIT_MAP } from './unitsData';
 import {
   buildPonekAutoNarasiRtl,
+  computePonekAsuhanKinerja,
   getPonekScopeLabel,
+  PONEK_ASUHAN_LABELS,
   PONEK_DEFAULT_SIGNATORIES,
   type PonekAnalyticsResult,
   type PonekMutuEval,
@@ -1844,6 +1846,24 @@ export function buildPonekReportDataset(
 
   const autoRtlText = buildPonekAutoNarasiRtl(analytics);
 
+  // Derive date range matching analytics.meta for Asuhan Kebidanan & 7 Kinerja VK/PONEK (Zero-PII)
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+  const lastDayOfMonth = (y: number, m: number) => new Date(y, m, 0).getDate();
+  let tglAwal = `${tahun}-01-01`;
+  let tglAkhir = `${tahun}-12-31`;
+  if (tipePeriode === 'BULANAN') {
+    tglAwal = `${tahun}-${pad2(bulan)}-01`;
+    tglAkhir = `${tahun}-${pad2(bulan)}-${pad2(lastDayOfMonth(tahun, bulan))}`;
+  } else if (tipePeriode === 'TRIWULAN') {
+    const qStartMap: Record<'Q1' | 'Q2' | 'Q3' | 'Q4', number> = { Q1: 1, Q2: 4, Q3: 7, Q4: 10 };
+    const mStart = qStartMap[triwulan] || 1;
+    const mEnd = mStart + 2;
+    tglAwal = `${tahun}-${pad2(mStart)}-01`;
+    tglAkhir = `${tahun}-${pad2(mEnd)}-${pad2(lastDayOfMonth(tahun, mEnd))}`;
+  }
+  const asuhanKinerja = computePonekAsuhanKinerja(state, { tglAwal, tglAkhir, cakupan });
+  const fmtPctOrTdd = (val: number | null) => (val === null ? 'TDD' : `${val.toFixed(1)}%`);
+
   const kpiMetrics: ReportKpiMetric[] = [
     {
       label: cakupan === 'VK_BERSALIN' ? 'Kunjungan VK' : 'Kunjungan PONEK',
@@ -1884,6 +1904,8 @@ export function buildPonekReportDataset(
       ['Total Kelahiran Bayi', String(bayi.totalBayi), `Hidup Bugar: ${bayi.hidupBugar} · Asfiksia: ${bayi.asfiksia} · Stillbirth: ${bayi.stillbirth}`],
       ['Profil Berat Badan Lahir (Normal / BBLR / BBLSR / Makrosomia)', `${bayi.normalBbl} / ${bayi.bblr} / ${bayi.bblsr} / ${bayi.makrosomia}`, 'Data agregat tanpa identitas pasien'],
       ['Kepatuhan Sensus 3 Shift (PONEK / VK)', `${shiftMatrices.ponek.persen.toFixed(1)}% / ${shiftMatrices.vk.persen.toFixed(1)}%`, `Periode ${shiftMatrices.periodeBulan}`],
+      ['Total Asuhan Kebidanan (Hamil / Post Partum / Bayi Sehat / Abortus)', `${asuhanKinerja.totalAsuhan} (${asuhanKinerja.byJenis.HAMIL} / ${asuhanKinerja.byJenis.POST_PARTUM} / ${asuhanKinerja.byJenis.BAYI_SEHAT} / ${asuhanKinerja.byJenis.ABORTUS})`, `Checklist: ${fmtPctOrTdd(asuhanKinerja.avgChecklistPct)} · SOAP: ${fmtPctOrTdd(asuhanKinerja.soapLengkapPct)}`],
+      ['Total Capaian 7 Poin Kinerja VK & PONEK', String(asuhanKinerja.totalKinerja), 'Agregat otomatis bebas PII (terdeduplikasi)'],
     ],
     rightAlignCols: [1],
   };
@@ -1989,6 +2011,46 @@ export function buildPonekReportDataset(
             ])
           : [['Belum ada log checklist kesiapan kit', '0/0', 'TDD']],
       rightAlignCols: [1, 2],
+    },
+    {
+      id: 'lampiran-4',
+      title: 'Lampiran 4. Rekapitulasi Asuhan Kebidanan (4 Jenis Layanan, Bebas PII)',
+      columns: ['Jenis Asuhan Kebidanan / Metode KB', 'Jumlah', 'Keterangan'],
+      rows: [
+        ...(['HAMIL', 'POST_PARTUM', 'BAYI_SEHAT', 'ABORTUS'] as const).map((j) => [
+          PONEK_ASUHAN_LABELS[j].label,
+          String(asuhanKinerja.byJenis[j]),
+          `Total Periode: ${asuhanKinerja.totalAsuhan} asuhan`,
+        ]),
+        [
+          'Kepatuhan Checklist Klinis & Kelengkapan SOAP',
+          fmtPctOrTdd(asuhanKinerja.avgChecklistPct),
+          `SOAP Lengkap: ${fmtPctOrTdd(asuhanKinerja.soapLengkapPct)}`,
+        ],
+        ...(asuhanKinerja.kbByMetode.length > 0
+          ? asuhanKinerja.kbByMetode.map((kb) => [
+              `KB Pasca Nifas — ${kb.metode}`,
+              String(kb.count),
+              'Agregat layanan KB pasca nifas',
+            ])
+          : [['KB Pasca Nifas (Metode)', '0', 'Belum ada pelayanan KB tercatat pada periode ini']]),
+      ],
+      rightAlignCols: [1],
+    },
+    {
+      id: 'lampiran-5',
+      title: 'Lampiran 5. Capaian 7 Poin Kinerja VK & PONEK (Bebas PII)',
+      columns: ['No', 'Indikator Kinerja VK & PONEK', 'Realisasi', 'Target', 'Capaian', 'Status'],
+      rows: asuhanKinerja.kinerjaItems.map((it) => [
+        String(it.nomor),
+        it.label,
+        String(it.realisasi),
+        it.target !== null ? String(it.target) : 'TDD',
+        it.capaianPct !== null ? `${it.capaianPct.toFixed(1)}%` : 'TDD',
+        it.status,
+      ]),
+      rightAlignCols: [2, 3, 4],
+      centerAlignCols: [0, 5],
     },
   ];
 
@@ -2143,7 +2205,7 @@ export function buildPonekReportDataset(
     pengaturanShift: '3 Shift Terpisah: SIF 1 Pagi (07.00–14.00) · SIF 2 Sore (14.00–21.00) · SIF 3 Malam (21.00–07.00)',
     equipmentList,
 
-    evaluasiOperasional: `Pada Periode ${labelPeriode} (${scopeLabel}), tercatat ${s.totalPonek} kunjungan IGD PONEK, ${s.totalTransferVk} transfer ke VK, ${s.totalVk} kunjungan VK, dan ${s.totalPersalinan} persalinan definitif dengan ${bayi.totalBayi} bayi lahir (${bayi.hidupBugar} hidup bugar, ${bayi.asfiksia} asfiksia, ${bayi.bblr + bayi.bblsr} BBLR/BBLSR).`,
+    evaluasiOperasional: `Pada Periode ${labelPeriode} (${scopeLabel}), tercatat ${s.totalPonek} kunjungan IGD PONEK, ${s.totalTransferVk} transfer ke VK, ${s.totalVk} kunjungan VK, dan ${s.totalPersalinan} persalinan definitif dengan ${bayi.totalBayi} bayi lahir (${bayi.hidupBugar} hidup bugar, ${bayi.asfiksia} asfiksia, ${bayi.bblr + bayi.bblsr} BBLR/BBLSR). Selain itu, terdokumentasi ${asuhanKinerja.totalAsuhan} Asuhan Kebidanan (rata-rata checklist ${fmtPctOrTdd(asuhanKinerja.avgChecklistPct)}, kelengkapan SOAP ${fmtPctOrTdd(asuhanKinerja.soapLengkapPct)}) dengan total ${asuhanKinerja.totalKinerja} poin realisasi Kinerja VK & PONEK (bebas PII).`,
     workPrograms: [
       { id: 'pnk-wp-1', program: 'Sinkronisasi Real-Time Zona PONEK IGD & Modul PONEK/VK', jadwal: 'Berjalan', target: '1 bed PONEK (PNK-01) & 4 bed VK', realisasi: `${ponekBedCount} PONEK · ${vkBedCount} VK tersinkron`, status: 'Tercapai' },
       { id: 'pnk-wp-2', program: 'Validasi Harian INM SC Emergensi Kategori 1 (T1–T2)', jadwal: 'Harian', target: '≥ 80% ≤ 30 menit', realisasi: fmtEv(i8.m1_scCito), status: i8.m1_scCito.status === 'TERCAPAI' ? 'Tercapai' : 'Berjalan' },

@@ -209,8 +209,14 @@ import {
   getPonekPeriodeInfo,
   getPonekWibToday,
   getVkActiveStatuses,
+  PONEK_KINERJA_DEFS,
   PonekAlatSkpLog,
+  PonekAsuhanJenis,
+  PonekAsuhanKondisi,
+  PonekAsuhanRecord,
+  PonekAsuhanStatus,
   PonekBedStatus,
+  PonekKinerjaKey,
   PonekSdmKendalaRecord,
   PonekSensusShift,
   PonekStateBundle,
@@ -8887,6 +8893,13 @@ function ensurePonekState(): PonekStateBundle {
     }
     saveState(state);
   }
+  if (!Array.isArray(state.ponek.asuhanKebidanan)) {
+    state.ponek.asuhanKebidanan = createInitialPonekSeed().asuhanKebidanan || [];
+    saveState(state);
+  }
+  if (!state.ponek.kinerjaTargets || typeof state.ponek.kinerjaTargets !== 'object') {
+    state.ponek.kinerjaTargets = {};
+  }
   reconcileIgdPonekSafe();
   return state.ponek;
 }
@@ -9435,6 +9448,167 @@ app.post('/api/ponek/sdm-kendala', requireAuth, requirePonekAccess, (req: Authed
   pushAudit(user, idx >= 0 ? 'UPDATE' : 'INSERT', 'ponek_sdm_kendala', rec.idRecord, 'VK', `Simpan ${tipe}: ${rec.judulAtauNama}`, null, null);
   broadcastEvent('ponek:updated', { action: 'sdm_kendala_saved', id: rec.idRecord }, 'ALL');
   res.json({ success: true, record: rec, message: `Data ${tipe} berhasil disimpan.` });
+});
+
+app.post('/api/ponek/asuhan', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditPonekOperational(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin menambah atau mengubah Asuhan Kebidanan.' });
+    return;
+  }
+  const b = (req.body || {}) as Record<string, unknown>;
+  const namaPasien = String(b.namaPasien || '').trim();
+  if (!namaPasien) {
+    res.status(400).json({ error: 'Nama pasien wajib diisi.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const list = pState.asuhanKebidanan || (pState.asuhanKebidanan = []);
+  const tanggal = String(b.tanggal || getPonekWibToday()).slice(0, 10);
+  const pInfo = getPonekPeriodeInfo(tanggal);
+  const validJenis: PonekAsuhanJenis[] = ['HAMIL', 'POST_PARTUM', 'BAYI_SEHAT', 'ABORTUS'];
+  const jenisRaw = String(b.jenisAsuhan || 'HAMIL') as PonekAsuhanJenis;
+  const jenisAsuhan: PonekAsuhanJenis = validJenis.includes(jenisRaw) ? jenisRaw : 'HAMIL';
+  const validStatus: PonekAsuhanStatus[] = ['PEMANTAUAN', 'SELESAI', 'DIRUJUK'];
+  const statusRaw = String(b.statusAsuhan || 'PEMANTAUAN') as PonekAsuhanStatus;
+  const statusAsuhan: PonekAsuhanStatus = validStatus.includes(statusRaw) ? statusRaw : 'PEMANTAUAN';
+  const statusKondisi: PonekAsuhanKondisi =
+    String(b.statusKondisi || 'NORMAL') === 'DENGAN_PENYULIT' ? 'DENGAN_PENYULIT' : 'NORMAL';
+  const subUnit: PonekAsuhanRecord['subUnit'] =
+    String(b.subUnit || 'VK_BERSALIN') === 'IGD_PONEK' ? 'IGD_PONEK' : 'VK_BERSALIN';
+  const rawId = String(b.idAsuhan || '').trim();
+  const existingIdx = rawId ? list.findIndex((r) => r.idAsuhan === rawId) : -1;
+  const existing = existingIdx >= 0 ? list[existingIdx] : null;
+  const idAsuhan =
+    rawId ||
+    generatePonekSeqId(
+      list.map((r) => r.idAsuhan),
+      'ASH',
+      pInfo.tahun
+    );
+  const checklistInput = b.checklist && typeof b.checklist === 'object' ? (b.checklist as Record<string, unknown>) : {};
+  const checklist: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(checklistInput)) {
+    checklist[k] = Boolean(v);
+  }
+  const paramInput =
+    b.parameterKhusus && typeof b.parameterKhusus === 'object' ? (b.parameterKhusus as Record<string, unknown>) : {};
+  const parameterKhusus: Record<string, string> = {};
+  for (const [k, v] of Object.entries(paramInput)) {
+    parameterKhusus[k] = String(v ?? '').trim();
+  }
+  const kbPascaNifas: 'Ya' | 'Tidak' =
+    (jenisAsuhan === 'POST_PARTUM' || jenisAsuhan === 'ABORTUS') && String(b.kbPascaNifas || 'Tidak') === 'Ya'
+      ? 'Ya'
+      : 'Tidak';
+  const isGawatMaternal: 'Ya' | 'Tidak' =
+    jenisAsuhan === 'ABORTUS'
+      ? 'Ya'
+      : jenisAsuhan === 'BAYI_SEHAT'
+        ? 'Tidak'
+        : String(b.isGawatMaternal || 'Tidak') === 'Ya'
+          ? 'Ya'
+          : 'Tidak';
+
+  const rec: PonekAsuhanRecord = {
+    idAsuhan,
+    timestampInput: existing?.timestampInput || new Date().toISOString().replace('T', ' ').slice(0, 19),
+    tanggal,
+    jam: String(b.jam || '08:00').slice(0, 5),
+    periodeBulan: pInfo.periodeBulan,
+    tahun: pInfo.tahun,
+    shift: String(b.shift || 'SIF 1 Pagi') as PonekAsuhanRecord['shift'],
+    subUnit,
+    jenisAsuhan,
+    statusAsuhan,
+    statusKondisi,
+    isGawatMaternal,
+    kbPascaNifas,
+    metodeKb: kbPascaNifas === 'Ya' ? String(b.metodeKb || 'Konseling Saja').trim() : '',
+    linkedPonekId: String(b.linkedPonekId || '').trim(),
+    linkedVkId: String(b.linkedVkId || '').trim(),
+    kodeBed: String(b.kodeBed || '').trim(),
+    noRm: String(b.noRm || '').trim(),
+    namaPasien,
+    bidanPenanggungJawab: String(b.bidanPenanggungJawab || user.namaLengkap).trim() || user.namaLengkap,
+    tdSistolik: String(b.tdSistolik || '').trim(),
+    tdDiastolik: String(b.tdDiastolik || '').trim(),
+    nadi: String(b.nadi || '').trim(),
+    suhu: String(b.suhu || '').trim(),
+    rr: String(b.rr || '').trim(),
+    parameterKhusus,
+    soapS: String(b.soapS || '').trim(),
+    soapO: String(b.soapO || '').trim(),
+    soapA: String(b.soapA || '').trim(),
+    soapP: String(b.soapP || '').trim(),
+    checklist,
+    catatanTambahan: String(b.catatanTambahan || '').trim(),
+  };
+
+  if (existingIdx >= 0) list[existingIdx] = rec;
+  else list.unshift(rec);
+  saveState(state);
+  pushAudit(
+    user,
+    existingIdx >= 0 ? 'UPDATE' : 'INSERT',
+    'ponek_asuhan',
+    rec.idAsuhan,
+    'VK',
+    `Asuhan Kebidanan ${rec.jenisAsuhan} (${rec.subUnit})`,
+    null,
+    null
+  );
+  broadcastEvent('ponek:updated', { action: 'asuhan_saved', id: rec.idAsuhan }, 'ALL');
+  res.json({
+    success: true,
+    record: rec,
+    message: existingIdx >= 0 ? `Asuhan ${rec.idAsuhan} berhasil diperbarui.` : `Asuhan ${rec.idAsuhan} berhasil disimpan.`,
+  });
+});
+
+app.delete('/api/ponek/asuhan/:idAsuhan', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeletePonek(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin menghapus catatan Asuhan Kebidanan.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const list = pState.asuhanKebidanan || (pState.asuhanKebidanan = []);
+  const idAsuhan = String(req.params.idAsuhan || '').trim();
+  const idx = list.findIndex((r) => r.idAsuhan === idAsuhan);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Catatan Asuhan Kebidanan tidak ditemukan.' });
+    return;
+  }
+  const [removed] = list.splice(idx, 1);
+  saveState(state);
+  pushAudit(user, 'DELETE', 'ponek_asuhan', idAsuhan, 'VK', `Hapus Asuhan ${removed.jenisAsuhan}`, null, null);
+  broadcastEvent('ponek:updated', { action: 'asuhan_deleted', id: idAsuhan }, 'ALL');
+  res.json({ success: true, message: `Asuhan ${idAsuhan} berhasil dihapus.` });
+});
+
+app.put('/api/ponek/kinerja-targets', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canManagePonekSdmKendala(user)) {
+    res.status(403).json({ error: 'Anda tidak memiliki izin mengatur target Kinerja VK & PONEK.' });
+    return;
+  }
+  const pState = ensurePonekState();
+  const body = (req.body || {}) as Record<string, unknown>;
+  const nextTargets: Partial<Record<PonekKinerjaKey, number>> = {};
+  for (const def of PONEK_KINERJA_DEFS) {
+    const raw = body[def.key];
+    if (raw === '' || raw === null || raw === undefined) continue;
+    const num = Number(raw);
+    if (Number.isFinite(num) && num > 0) {
+      nextTargets[def.key] = Math.round(num);
+    }
+  }
+  pState.kinerjaTargets = nextTargets;
+  saveState(state);
+  pushAudit(user, 'UPDATE', 'ponek_kinerja_targets', 'default', 'VK', 'Perbarui target opsional 7 Kinerja VK & PONEK', null, null);
+  broadcastEvent('ponek:updated', { action: 'kinerja_targets_saved' }, 'ALL');
+  res.json({ success: true, kinerjaTargets: nextTargets, message: 'Target opsional 7 Kinerja VK & PONEK tersimpan.' });
 });
 
 // ===================== AUDIT LOGS =====================

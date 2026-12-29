@@ -30,6 +30,106 @@ export type PonekSdmRecordType =
   | 'KENDALA_RTL'
   | 'LAPORAN';
 
+export type PonekAsuhanJenis = 'HAMIL' | 'POST_PARTUM' | 'BAYI_SEHAT' | 'ABORTUS';
+export type PonekAsuhanStatus = 'PEMANTAUAN' | 'SELESAI' | 'DIRUJUK';
+export type PonekAsuhanKondisi = 'NORMAL' | 'DENGAN_PENYULIT';
+export type PonekKinerjaKey =
+  | 'obs_hamil'
+  | 'obs_lahir_normal'
+  | 'obs_lahir_penyulit'
+  | 'obs_nifas_normal'
+  | 'obs_nifas_penyulit'
+  | 'tindakan_gawat_maternal'
+  | 'kb_pasca_nifas';
+
+export interface PonekAsuhanChecklistDef {
+  key: string;
+  label: string;
+}
+
+export interface PonekAsuhanRecord {
+  idAsuhan: string;
+  timestampInput: string;
+  tanggal: string; // YYYY-MM-DD
+  jam: string; // HH:mm
+  periodeBulan: string; // YYYY-MM
+  tahun: number;
+  shift: PonekShiftName;
+  subUnit: PonekSubUnit;
+  jenisAsuhan: PonekAsuhanJenis;
+  statusAsuhan: PonekAsuhanStatus;
+  statusKondisi: PonekAsuhanKondisi;
+  isGawatMaternal: 'Ya' | 'Tidak';
+  kbPascaNifas: 'Ya' | 'Tidak';
+  metodeKb: string;
+  linkedPonekId: string;
+  linkedVkId: string;
+  kodeBed: string;
+  noRm: string;
+  namaPasien: string;
+  bidanPenanggungJawab: string;
+  // Tanda vital & parameter klinis khusus (ringan & fleksibel per jenis)
+  tdSistolik: string;
+  tdDiastolik: string;
+  nadi: string;
+  suhu: string;
+  rr: string;
+  parameterKhusus: Record<string, string>;
+  // SOAP terstruktur
+  soapS: string;
+  soapO: string;
+  soapA: string;
+  soapP: string;
+  // Checklist klinis
+  checklist: Record<string, boolean>;
+  catatanTambahan: string;
+}
+
+export interface PonekKinerjaDef {
+  key: PonekKinerjaKey;
+  nomor: number;
+  label: string;
+  shortLabel: string;
+  sumber: string;
+}
+
+export interface PonekKinerjaItemSummary {
+  key: PonekKinerjaKey;
+  nomor: number;
+  label: string;
+  shortLabel: string;
+  realisasi: number;
+  target: number | null;
+  capaianPct: number | null;
+  status: 'TERCAPAI' | 'EVALUASI' | 'TDD';
+}
+
+export interface PonekKinerjaBidanRow {
+  nama: string;
+  totalAsuhan: number;
+  hamil: number;
+  postPartum: number;
+  bayiSehat: number;
+  abortus: number;
+  checklistPct: number | null;
+  soapLengkapPct: number | null;
+  kinerja: Record<PonekKinerjaKey, number>;
+  totalKinerja: number;
+}
+
+export interface PonekAsuhanKinerjaResult {
+  totalAsuhan: number;
+  byJenis: Record<PonekAsuhanJenis, number>;
+  byStatus: Record<PonekAsuhanStatus, number>;
+  avgChecklistPct: number | null;
+  soapLengkapPct: number | null;
+  kbByMetode: Array<{ metode: string; count: number }>;
+  kinerjaItems: PonekKinerjaItemSummary[];
+  bidanRows: PonekKinerjaBidanRow[];
+  totalKinerja: number;
+  filteredAsuhan: PonekAsuhanRecord[];
+}
+
 export interface PonekBed {
   idBed: string;
   subUnit: PonekSubUnit;
@@ -234,6 +334,8 @@ export interface PonekStateBundle {
   sensusShift: PonekSensusShift[];
   alatSkp: PonekAlatSkpLog[];
   sdmKendala: PonekSdmKendalaRecord[];
+  asuhanKebidanan?: PonekAsuhanRecord[];
+  kinerjaTargets?: Partial<Record<PonekKinerjaKey, number>>;
   ref: PonekReferenceData;
 }
 
@@ -1556,3 +1658,458 @@ export function computePonekPublicTvPayload(state: PonekStateBundle, tanggal?: s
     },
   };
 }
+
+// ============================================================================
+// ASUHAN KEBIDANAN (4 JENIS) & 7 POIN KINERJA VK / PONEK
+// ============================================================================
+
+export const PONEK_ASUHAN_LABELS: Record<PonekAsuhanJenis, { label: string; shortLabel: string; subtitle: string; badgeClass: string }> = {
+  HAMIL: {
+    label: 'Asuhan Pasien Hamil',
+    shortLabel: 'Pasien Hamil',
+    subtitle: 'ANC / Intranatal / Gawat Obstetri',
+    badgeClass: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
+  },
+  POST_PARTUM: {
+    label: 'Asuhan Post Partum',
+    shortLabel: 'Post Partum',
+    subtitle: 'Nifas & Pemantauan Kala IV',
+    badgeClass: 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300',
+  },
+  BAYI_SEHAT: {
+    label: 'Asuhan Bayi Sehat',
+    shortLabel: 'Bayi Sehat',
+    subtitle: 'Neonatus Normal & Rawat Gabung',
+    badgeClass: 'bg-teal-100 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300',
+  },
+  ABORTUS: {
+    label: 'Asuhan Pasien Abortus',
+    shortLabel: 'Abortus',
+    subtitle: 'Stabilisasi & Pemantauan Pasca Abortus',
+    badgeClass: 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300',
+  },
+};
+
+export const PONEK_ASUHAN_CHECKLISTS: Record<PonekAsuhanJenis, PonekAsuhanChecklistDef[]> = {
+  HAMIL: [
+    { key: 'anamnesis_risiko', label: 'Anamnesis & skrining faktor risiko kehamilan' },
+    { key: 'ttv_lengkap', label: 'Pemeriksaan tanda vital lengkap (TD, N, S, RR)' },
+    { key: 'djj_ctg', label: 'Pemantauan DJJ / CTG & kondisi janin' },
+    { key: 'leopold_vt', label: 'Pemeriksaan Leopold / VT sesuai indikasi' },
+    { key: 'edukasi_bahaya', label: 'Edukasi tanda bahaya kehamilan & KIE' },
+    { key: 'kolaborasi_dpjp', label: 'Kolaborasi DPJP Sp.OG / rencana tindak lanjut' },
+  ],
+  POST_PARTUM: [
+    { key: 'perdarahan_tonus', label: 'Pemantauan perdarahan, lokia & kontraksi uterus' },
+    { key: 'perawatan_luka', label: 'Evaluasi & perawatan perineum / luka SC' },
+    { key: 'laktasi_bonding', label: 'Evaluasi menyusui dini, laktasi & bonding' },
+    { key: 'mobilisasi_nutrisi', label: 'Mobilisasi dini, nutrisi & pemantauan BAK' },
+    { key: 'terapi_nifas', label: 'Pemberian uterotonika / Fe / Vit A sesuai instruksi' },
+    { key: 'edukasi_nifas', label: 'Edukasi tanda bahaya nifas & KB pasca salin' },
+  ],
+  BAYI_SEHAT: [
+    { key: 'imd_skin', label: 'Pelaksanaan IMD & kontak kulit ibu-bayi' },
+    { key: 'hangat_hipotermi', label: 'Menjaga kehangatan & pencegahan hipotermi' },
+    { key: 'salep_vitk', label: 'Pemberian salep mata & injeksi Vitamin K1' },
+    { key: 'hb0_indikasi', label: 'Imunisasi Hepatitis B0 sesuai indikasi' },
+    { key: 'tali_pusat', label: 'Perawatan tali pusat bersih & kering' },
+    { key: 'konseling_asi', label: 'Konseling ASI eksklusif & tanda bahaya neonatus' },
+  ],
+  ABORTUS: [
+    { key: 'stabilisasi_iv', label: 'Stabilisasi hemodinamik & akses cairan IV' },
+    { key: 'evaluasi_syok', label: 'Penilaian jumlah perdarahan & tanda syok' },
+    { key: 'kolaborasi_evakuasi', label: 'Kolaborasi DPJP / USG / rencana medikamentosa' },
+    { key: 'dukungan_psikososial', label: 'Dukungan emosional & konseling psikososial' },
+    { key: 'edukasi_pasca', label: 'Edukasi tanda bahaya & pemulihan pasca abortus' },
+    { key: 'konseling_kb_kontrol', label: 'Konseling KB & jadwal kontrol ulang' },
+  ],
+};
+
+export const PONEK_KB_METHODS = [
+  'IUD Pasca Salin',
+  'Implan',
+  'Suntik KB',
+  'Pil KB',
+  'MOW (Steril)',
+  'Kondom',
+  'Konseling Saja',
+] as const;
+
+export const PONEK_ABORTUS_TYPES = [
+  'Abortus Imminens',
+  'Abortus Insipiens',
+  'Abortus Inkomplit',
+  'Abortus Komplit',
+  'Missed Abortion',
+] as const;
+
+export const PONEK_KINERJA_DEFS: PonekKinerjaDef[] = [
+  { key: 'obs_hamil', nomor: 1, label: 'Melakukan observasi pasien hamil', shortLabel: 'Obs. Hamil', sumber: 'Asuhan Hamil & PONEK' },
+  { key: 'obs_lahir_normal', nomor: 2, label: 'Melakukan observasi pasien melahirkan normal', shortLabel: 'Lahir Normal', sumber: 'Transaksi VK' },
+  { key: 'obs_lahir_penyulit', nomor: 3, label: 'Melakukan observasi pasien melahirkan dengan penyulit', shortLabel: 'Lahir Penyulit', sumber: 'Transaksi VK' },
+  { key: 'obs_nifas_normal', nomor: 4, label: 'Melakukan observasi pasien nifas normal', shortLabel: 'Nifas Normal', sumber: 'Asuhan Post Partum' },
+  { key: 'obs_nifas_penyulit', nomor: 5, label: 'Melakukan observasi pasien nifas dengan penyulit', shortLabel: 'Nifas Penyulit', sumber: 'Asuhan Post Partum' },
+  { key: 'tindakan_gawat_maternal', nomor: 6, label: 'Melakukan tindakan penanganan kegawatdaruratan maternal', shortLabel: 'Gawat Maternal', sumber: 'PONEK & Asuhan' },
+  { key: 'kb_pasca_nifas', nomor: 7, label: 'Melakukan pelayanan KB pasca nifas', shortLabel: 'KB Pasca Nifas', sumber: 'Asuhan & VK' },
+];
+
+export function computeAsuhanChecklistStats(rec: Pick<PonekAsuhanRecord, 'jenisAsuhan' | 'checklist' | 'soapS' | 'soapO' | 'soapA' | 'soapP'>) {
+  const defs = PONEK_ASUHAN_CHECKLISTS[rec.jenisAsuhan] || [];
+  const total = defs.length;
+  const checked = defs.reduce((sum, d) => sum + (rec.checklist?.[d.key] ? 1 : 0), 0);
+  const pct = total > 0 ? Math.round((checked / total) * 1000) / 10 : 100;
+  const soapComplete =
+    Boolean(String(rec.soapS || '').trim()) &&
+    Boolean(String(rec.soapO || '').trim()) &&
+    Boolean(String(rec.soapA || '').trim()) &&
+    Boolean(String(rec.soapP || '').trim());
+  return { checked, total, pct, soapComplete };
+}
+
+export function isPonekGawatMaternal(p: PonekTrxRecord): boolean {
+  const txt = `${p.kategoriKasus || ''} ${p.diagnosisPonek || ''}`.toLowerCase();
+  return (
+    p.kasusPebEklamsia === 'Ya' ||
+    p.kasusSepsisMaternal === 'Ya' ||
+    p.indikasiScCitoKat1 === 'Ya' ||
+    (Boolean(p.kasusPerdarahanMaternal) && p.kasusPerdarahanMaternal !== 'Tidak') ||
+    txt.includes('abortus') ||
+    txt.includes('ket') ||
+    txt.includes('eklamsia') ||
+    txt.includes('peb') ||
+    txt.includes('hpp') ||
+    txt.includes('perdarahan') ||
+    txt.includes('sepsis') ||
+    txt.includes('partus macet')
+  );
+}
+
+export function isVkPenyulit(v: VkTrxRecord): boolean {
+  const jt = String(v.jenisTindakanPersalinan || '').toLowerCase();
+  return (
+    jt.includes('sc') ||
+    jt.includes('seksio') ||
+    jt.includes('penyulit') ||
+    jt.includes('induksi') ||
+    jt.includes('vakum') ||
+    jt.includes('forsep') ||
+    v.kejadianPerdarahanHpp === 'Ya' ||
+    v.penangananPebEklamsiaVk === 'Sesuai SPO' ||
+    v.kejadianSepsisIbu === 'Ya' ||
+    String(v.kondisiLahirBayi || '').includes('Asfiksia')
+  );
+}
+
+export interface PonekAsuhanPrefill {
+  jenisAsuhan: PonekAsuhanJenis;
+  subUnit: PonekSubUnit;
+  kodeBed: string;
+  noRm: string;
+  namaPasien: string;
+  linkedPonekId: string;
+  linkedVkId: string;
+  bidanPenanggungJawab: string;
+  statusKondisi: PonekAsuhanKondisi;
+  isGawatMaternal: 'Ya' | 'Tidak';
+  shift: PonekShiftName;
+  parameterKhusus?: Record<string, string>;
+}
+
+export function suggestAsuhanFromPonek(p: PonekTrxRecord): PonekAsuhanPrefill {
+  const txt = `${p.kategoriKasus || ''} ${p.diagnosisPonek || ''}`.toLowerCase();
+  const isAbortus = txt.includes('abortus');
+  const isGawat = isPonekGawatMaternal(p);
+  return {
+    jenisAsuhan: isAbortus ? 'ABORTUS' : 'HAMIL',
+    subUnit: 'IGD_PONEK',
+    kodeBed: p.kodeBedPonek || 'PNK-01',
+    noRm: p.noRm,
+    namaPasien: p.namaPasien,
+    linkedPonekId: p.idPonek,
+    linkedVkId: p.idVkTerkait || '',
+    bidanPenanggungJawab: p.petugasInput || '',
+    statusKondisi: isGawat ? 'DENGAN_PENYULIT' : 'NORMAL',
+    isGawatMaternal: isGawat ? 'Ya' : 'Tidak',
+    shift: p.sif,
+    parameterKhusus: {
+      gpa: p.statusGpa || '',
+      ukMgg: p.usiaKehamilanMgg ? String(p.usiaKehamilanMgg) : '',
+      diagnosis: p.diagnosisPonek || '',
+    },
+  };
+}
+
+export function suggestAsuhanFromVk(v: VkTrxRecord, targetJenis: PonekAsuhanJenis = 'POST_PARTUM'): PonekAsuhanPrefill {
+  const penyulit = isVkPenyulit(v);
+  return {
+    jenisAsuhan: targetJenis,
+    subUnit: 'VK_BERSALIN',
+    kodeBed: v.kodeBedVk || 'VK-01',
+    noRm: v.noRmIbu,
+    namaPasien: targetJenis === 'BAYI_SEHAT' ? `By. ${v.namaIbu}` : v.namaIbu,
+    linkedPonekId: v.idPonekAsal || '',
+    linkedVkId: v.idVk,
+    bidanPenanggungJawab: v.bidanPenolongUtama || v.petugasInput || '',
+    statusKondisi: penyulit ? 'DENGAN_PENYULIT' : 'NORMAL',
+    isGawatMaternal: penyulit ? 'Ya' : 'Tidak',
+    shift: v.sifPersalinan,
+    parameterKhusus:
+      targetJenis === 'BAYI_SEHAT'
+        ? {
+            beratLahir: v.beratLahirGram ? `${v.beratLahirGram}` : '',
+            panjangBadan: v.panjangBadanCm ? `${v.panjangBadanCm}` : '',
+            apgar: v.apgar15 || '',
+            imd: v.pelaksanaanImd1Jam || 'Ya',
+          }
+        : {
+            gpa: v.statusGpa || '',
+            ukMgg: v.usiaKehamilanMgg ? String(v.usiaKehamilanMgg) : '',
+            jamPascaSalin: '2',
+          },
+  };
+}
+
+function emptyKinerjaMap(): Record<PonekKinerjaKey, number> {
+  return {
+    obs_hamil: 0,
+    obs_lahir_normal: 0,
+    obs_lahir_penyulit: 0,
+    obs_nifas_normal: 0,
+    obs_nifas_penyulit: 0,
+    tindakan_gawat_maternal: 0,
+    kb_pasca_nifas: 0,
+  };
+}
+
+export function computePonekAsuhanKinerja(
+  state: PonekStateBundle,
+  filters: {
+    tglAwal?: string;
+    tglAkhir?: string;
+    cakupan?: PonekScopeMode;
+    jenisAsuhan?: PonekAsuhanJenis | 'ALL';
+  } = {}
+): PonekAsuhanKinerjaResult {
+  const cakupan = filters.cakupan || 'GABUNGAN';
+  const matchDate = (ymd: string) => {
+    const d = String(ymd || '').slice(0, 10);
+    if (filters.tglAwal && d < filters.tglAwal) return false;
+    if (filters.tglAkhir && d > filters.tglAkhir) return false;
+    return true;
+  };
+
+  const allAsuhan = Array.isArray(state.asuhanKebidanan) ? state.asuhanKebidanan : [];
+  const filteredAsuhan = allAsuhan
+    .filter((a) => {
+      if (!matchDate(a.tanggal)) return false;
+      if (cakupan !== 'GABUNGAN' && a.subUnit !== cakupan) return false;
+      if (filters.jenisAsuhan && filters.jenisAsuhan !== 'ALL' && a.jenisAsuhan !== filters.jenisAsuhan) return false;
+      return true;
+    })
+    .sort((a, b) => `${b.tanggal} ${b.jam}`.localeCompare(`${a.tanggal} ${a.jam}`));
+
+  const scopeAsuhanForKinerja = allAsuhan.filter((a) => {
+    if (!matchDate(a.tanggal)) return false;
+    if (cakupan !== 'GABUNGAN' && a.subUnit !== cakupan) return false;
+    return true;
+  });
+
+  const ponekFiltered =
+    cakupan === 'VK_BERSALIN'
+      ? []
+      : state.ponekTrx.filter((p) => matchDate(p.tglDatang));
+  const vkFiltered =
+    cakupan === 'IGD_PONEK'
+      ? []
+      : state.vkTrx.filter((v) => matchDate(v.tglMasukVk));
+
+  const totals = emptyKinerjaMap();
+  const byJenis: Record<PonekAsuhanJenis, number> = { HAMIL: 0, POST_PARTUM: 0, BAYI_SEHAT: 0, ABORTUS: 0 };
+  const byStatus: Record<PonekAsuhanStatus, number> = { PEMANTAUAN: 0, SELESAI: 0, DIRUJUK: 0 };
+  const kbMethodMap: Record<string, number> = {};
+
+  const bidanMap: Record<
+    string,
+    {
+      row: PonekKinerjaBidanRow;
+      ckSum: number;
+      ckCount: number;
+      soapOk: number;
+      soapTotal: number;
+    }
+  > = {};
+
+  const ensureBidan = (namaRaw: string) => {
+    const nama = String(namaRaw || '').trim() || 'Petugas Belum Diisi';
+    if (!bidanMap[nama]) {
+      bidanMap[nama] = {
+        row: {
+          nama,
+          totalAsuhan: 0,
+          hamil: 0,
+          postPartum: 0,
+          bayiSehat: 0,
+          abortus: 0,
+          checklistPct: null,
+          soapLengkapPct: null,
+          kinerja: emptyKinerjaMap(),
+          totalKinerja: 0,
+        },
+        ckSum: 0,
+        ckCount: 0,
+        soapOk: 0,
+        soapTotal: 0,
+      };
+    }
+    return bidanMap[nama];
+  };
+
+  const addKinerja = (bidan: string, key: PonekKinerjaKey, inc = 1) => {
+    totals[key] += inc;
+    const entry = ensureBidan(bidan);
+    entry.row.kinerja[key] += inc;
+    entry.row.totalKinerja += inc;
+  };
+
+  const linkedPonekHamilOrAbortus = new Set<string>();
+  const linkedPonekGawat = new Set<string>();
+  const linkedVkKb = new Set<string>();
+
+  let ckTotalPctSum = 0;
+  let ckCountAll = 0;
+  let soapCompleteAll = 0;
+
+  for (const a of scopeAsuhanForKinerja) {
+    byJenis[a.jenisAsuhan] += 1;
+    byStatus[a.statusAsuhan] += 1;
+    const stats = computeAsuhanChecklistStats(a);
+    ckTotalPctSum += stats.pct;
+    ckCountAll += 1;
+    if (stats.soapComplete) soapCompleteAll += 1;
+
+    const entry = ensureBidan(a.bidanPenanggungJawab);
+    entry.row.totalAsuhan += 1;
+    if (a.jenisAsuhan === 'HAMIL') entry.row.hamil += 1;
+    else if (a.jenisAsuhan === 'POST_PARTUM') entry.row.postPartum += 1;
+    else if (a.jenisAsuhan === 'BAYI_SEHAT') entry.row.bayiSehat += 1;
+    else if (a.jenisAsuhan === 'ABORTUS') entry.row.abortus += 1;
+    entry.ckSum += stats.pct;
+    entry.ckCount += 1;
+    entry.soapTotal += 1;
+    if (stats.soapComplete) entry.soapOk += 1;
+
+    if (a.jenisAsuhan === 'HAMIL') {
+      addKinerja(a.bidanPenanggungJawab, 'obs_hamil');
+      if (a.linkedPonekId) linkedPonekHamilOrAbortus.add(a.linkedPonekId);
+      if (a.isGawatMaternal === 'Ya') {
+        addKinerja(a.bidanPenanggungJawab, 'tindakan_gawat_maternal');
+        if (a.linkedPonekId) linkedPonekGawat.add(a.linkedPonekId);
+      }
+    } else if (a.jenisAsuhan === 'POST_PARTUM') {
+      addKinerja(
+        a.bidanPenanggungJawab,
+        a.statusKondisi === 'DENGAN_PENYULIT' ? 'obs_nifas_penyulit' : 'obs_nifas_normal'
+      );
+      if (a.isGawatMaternal === 'Ya') {
+        addKinerja(a.bidanPenanggungJawab, 'tindakan_gawat_maternal');
+        if (a.linkedPonekId) linkedPonekGawat.add(a.linkedPonekId);
+      }
+      if (a.kbPascaNifas === 'Ya') {
+        addKinerja(a.bidanPenanggungJawab, 'kb_pasca_nifas');
+        const m = String(a.metodeKb || 'Konseling Saja').trim() || 'Konseling Saja';
+        kbMethodMap[m] = (kbMethodMap[m] || 0) + 1;
+        if (a.linkedVkId) linkedVkKb.add(a.linkedVkId);
+      }
+    } else if (a.jenisAsuhan === 'ABORTUS') {
+      addKinerja(a.bidanPenanggungJawab, 'tindakan_gawat_maternal');
+      if (a.linkedPonekId) {
+        linkedPonekHamilOrAbortus.add(a.linkedPonekId);
+        linkedPonekGawat.add(a.linkedPonekId);
+      }
+      if (a.kbPascaNifas === 'Ya') {
+        addKinerja(a.bidanPenanggungJawab, 'kb_pasca_nifas');
+        const m = String(a.metodeKb || 'Konseling Saja').trim() || 'Konseling Saja';
+        kbMethodMap[m] = (kbMethodMap[m] || 0) + 1;
+      }
+    }
+  }
+
+  // Deduplicated counts from PONEK transactions
+  for (const p of ponekFiltered) {
+    const gawat = isPonekGawatMaternal(p);
+    if (gawat) {
+      if (!linkedPonekGawat.has(p.idPonek)) {
+        addKinerja(p.petugasInput, 'tindakan_gawat_maternal');
+      }
+    } else if (!linkedPonekHamilOrAbortus.has(p.idPonek)) {
+      addKinerja(p.petugasInput, 'obs_hamil');
+    }
+  }
+
+  // Counts from VK delivery transactions (distinct delivery observations + deduplicated KB)
+  for (const v of vkFiltered) {
+    const bidan = v.bidanPenolongUtama || v.petugasInput;
+    if (isVkPenyulit(v)) {
+      addKinerja(bidan, 'obs_lahir_penyulit');
+    } else {
+      addKinerja(bidan, 'obs_lahir_normal');
+    }
+    const kbVal = String(v.pelayananKbPascaSalin || '').trim();
+    if (
+      kbVal &&
+      !['tidak', 'belum', '-', 'n/a'].includes(kbVal.toLowerCase()) &&
+      !linkedVkKb.has(v.idVk)
+    ) {
+      addKinerja(bidan, 'kb_pasca_nifas');
+      kbMethodMap[kbVal] = (kbMethodMap[kbVal] || 0) + 1;
+    }
+  }
+
+  const targets = state.kinerjaTargets || {};
+  const kinerjaItems: PonekKinerjaItemSummary[] = PONEK_KINERJA_DEFS.map((def) => {
+    const realisasi = totals[def.key];
+    const rawTarget = targets[def.key];
+    const target = typeof rawTarget === 'number' && rawTarget > 0 ? rawTarget : null;
+    const capaianPct = target !== null ? Math.round((realisasi / target) * 1000) / 10 : null;
+    const status: PonekKinerjaItemSummary['status'] =
+      target === null ? 'TDD' : realisasi >= target ? 'TERCAPAI' : 'EVALUASI';
+    return {
+      key: def.key,
+      nomor: def.nomor,
+      label: def.label,
+      shortLabel: def.shortLabel,
+      realisasi,
+      target,
+      capaianPct,
+      status,
+    };
+  });
+
+  const bidanRows: PonekKinerjaBidanRow[] = Object.values(bidanMap)
+    .map((entry) => ({
+      ...entry.row,
+      checklistPct: entry.ckCount > 0 ? Math.round((entry.ckSum / entry.ckCount) * 10) / 10 : null,
+      soapLengkapPct: entry.soapTotal > 0 ? Math.round((entry.soapOk / entry.soapTotal) * 1000) / 10 : null,
+    }))
+    .sort((a, b) => b.totalKinerja - a.totalKinerja || b.totalAsuhan - a.totalAsuhan);
+
+  const kbByMetode = Object.entries(kbMethodMap)
+    .map(([metode, count]) => ({ metode, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const totalKinerja = Object.values(totals).reduce((s, n) => s + n, 0);
+
+  return {
+    totalAsuhan: scopeAsuhanForKinerja.length,
+    byJenis,
+    byStatus,
+    avgChecklistPct: ckCountAll > 0 ? Math.round((ckTotalPctSum / ckCountAll) * 10) / 10 : null,
+    soapLengkapPct: ckCountAll > 0 ? Math.round((soapCompleteAll / ckCountAll) * 1000) / 10 : null,
+    kbByMetode,
+    kinerjaItems,
+    bidanRows,
+    totalKinerja,
+    filteredAsuhan,
+  };
+}
+

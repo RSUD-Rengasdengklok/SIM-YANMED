@@ -11,8 +11,14 @@ import {
   getPonekPeriodeInfo,
   getPonekWibToday,
   getVkActiveStatuses,
+  PONEK_KINERJA_DEFS,
   PonekAlatSkpLog,
+  PonekAsuhanJenis,
+  PonekAsuhanKondisi,
+  PonekAsuhanRecord,
+  PonekAsuhanStatus,
   PonekBedStatus,
+  PonekKinerjaKey,
   PonekPublicTvPayload,
   PonekSdmKendalaRecord,
   PonekSensusShift,
@@ -133,6 +139,12 @@ async function readState(): Promise<{ state: PonekStateBundle; fallbackNotice?: 
     if (data?.payload) {
       const parsed = data.payload as PonekStateBundle;
       if (!hasLegacyPonekVkBeds(parsed)) {
+        if (!Array.isArray(parsed.asuhanKebidanan)) {
+          parsed.asuhanKebidanan = createInitialPonekSeed().asuhanKebidanan || [];
+        }
+        if (!parsed.kinerjaTargets || typeof parsed.kinerjaTargets !== 'object') {
+          parsed.kinerjaTargets = {};
+        }
         cachedState = parsed;
         return { state: parsed };
       }
@@ -590,6 +602,131 @@ export async function handlePonekSupabaseRequest<T>(
     else state.sdmKendala.unshift(rec);
     await persistState(state);
     return { success: true, record: rec, message: `Data ${tipe} berhasil disimpan.` } as unknown as T;
+  }
+
+  if (rawPath === '/api/ponek/asuhan' && method === 'POST') {
+    if (!canEditPonekOperational(profile)) {
+      throw new Error('Anda tidak memiliki izin menambah atau mengubah Asuhan Kebidanan.');
+    }
+    const namaPasien = String(body.namaPasien || '').trim();
+    if (!namaPasien) throw new Error('Nama pasien wajib diisi.');
+    const list = state.asuhanKebidanan || (state.asuhanKebidanan = []);
+    const tanggal = String(body.tanggal || today).slice(0, 10);
+    const pInfo = getPonekPeriodeInfo(tanggal);
+    const validJenis: PonekAsuhanJenis[] = ['HAMIL', 'POST_PARTUM', 'BAYI_SEHAT', 'ABORTUS'];
+    const jenisRaw = String(body.jenisAsuhan || 'HAMIL') as PonekAsuhanJenis;
+    const jenisAsuhan: PonekAsuhanJenis = validJenis.includes(jenisRaw) ? jenisRaw : 'HAMIL';
+    const validStatus: PonekAsuhanStatus[] = ['PEMANTAUAN', 'SELESAI', 'DIRUJUK'];
+    const statusRaw = String(body.statusAsuhan || 'PEMANTAUAN') as PonekAsuhanStatus;
+    const statusAsuhan: PonekAsuhanStatus = validStatus.includes(statusRaw) ? statusRaw : 'PEMANTAUAN';
+    const statusKondisi: PonekAsuhanKondisi =
+      String(body.statusKondisi || 'NORMAL') === 'DENGAN_PENYULIT' ? 'DENGAN_PENYULIT' : 'NORMAL';
+    const subUnit: PonekAsuhanRecord['subUnit'] =
+      String(body.subUnit || 'VK_BERSALIN') === 'IGD_PONEK' ? 'IGD_PONEK' : 'VK_BERSALIN';
+    const rawId = String(body.idAsuhan || '').trim();
+    const existingIdx = rawId ? list.findIndex((r) => r.idAsuhan === rawId) : -1;
+    const existing = existingIdx >= 0 ? list[existingIdx] : null;
+    const idAsuhan =
+      rawId ||
+      generatePonekSeqId(
+        list.map((r) => r.idAsuhan),
+        'ASH',
+        pInfo.tahun
+      );
+    const checklistInput =
+      body.checklist && typeof body.checklist === 'object' ? (body.checklist as Record<string, unknown>) : {};
+    const checklist: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(checklistInput)) checklist[k] = Boolean(v);
+    const paramInput =
+      body.parameterKhusus && typeof body.parameterKhusus === 'object'
+        ? (body.parameterKhusus as Record<string, unknown>)
+        : {};
+    const parameterKhusus: Record<string, string> = {};
+    for (const [k, v] of Object.entries(paramInput)) parameterKhusus[k] = String(v ?? '').trim();
+    const kbPascaNifas: 'Ya' | 'Tidak' =
+      (jenisAsuhan === 'POST_PARTUM' || jenisAsuhan === 'ABORTUS') && String(body.kbPascaNifas || 'Tidak') === 'Ya'
+        ? 'Ya'
+        : 'Tidak';
+    const isGawatMaternal: 'Ya' | 'Tidak' =
+      jenisAsuhan === 'ABORTUS'
+        ? 'Ya'
+        : jenisAsuhan === 'BAYI_SEHAT'
+          ? 'Tidak'
+          : String(body.isGawatMaternal || 'Tidak') === 'Ya'
+            ? 'Ya'
+            : 'Tidak';
+
+    const rec: PonekAsuhanRecord = {
+      idAsuhan,
+      timestampInput: existing?.timestampInput || new Date().toISOString().replace('T', ' ').slice(0, 19),
+      tanggal,
+      jam: String(body.jam || '08:00').slice(0, 5),
+      periodeBulan: pInfo.periodeBulan,
+      tahun: pInfo.tahun,
+      shift: String(body.shift || 'SIF 1 Pagi') as PonekAsuhanRecord['shift'],
+      subUnit,
+      jenisAsuhan,
+      statusAsuhan,
+      statusKondisi,
+      isGawatMaternal,
+      kbPascaNifas,
+      metodeKb: kbPascaNifas === 'Ya' ? String(body.metodeKb || 'Konseling Saja').trim() : '',
+      linkedPonekId: String(body.linkedPonekId || '').trim(),
+      linkedVkId: String(body.linkedVkId || '').trim(),
+      kodeBed: String(body.kodeBed || '').trim(),
+      noRm: String(body.noRm || '').trim(),
+      namaPasien,
+      bidanPenanggungJawab: String(body.bidanPenanggungJawab || profile.namaLengkap).trim() || profile.namaLengkap,
+      tdSistolik: String(body.tdSistolik || '').trim(),
+      tdDiastolik: String(body.tdDiastolik || '').trim(),
+      nadi: String(body.nadi || '').trim(),
+      suhu: String(body.suhu || '').trim(),
+      rr: String(body.rr || '').trim(),
+      parameterKhusus,
+      soapS: String(body.soapS || '').trim(),
+      soapO: String(body.soapO || '').trim(),
+      soapA: String(body.soapA || '').trim(),
+      soapP: String(body.soapP || '').trim(),
+      checklist,
+      catatanTambahan: String(body.catatanTambahan || '').trim(),
+    };
+    if (existingIdx >= 0) list[existingIdx] = rec;
+    else list.unshift(rec);
+    await persistState(state);
+    return {
+      success: true,
+      record: rec,
+      message: existingIdx >= 0 ? `Asuhan ${rec.idAsuhan} berhasil diperbarui.` : `Asuhan ${rec.idAsuhan} berhasil disimpan.`,
+    } as unknown as T;
+  }
+
+  if (rawPath.startsWith('/api/ponek/asuhan/') && method === 'DELETE') {
+    if (!canDeletePonek(profile)) {
+      throw new Error('Anda tidak memiliki izin menghapus catatan Asuhan Kebidanan.');
+    }
+    const idAsuhan = decodeURIComponent(rawPath.slice('/api/ponek/asuhan/'.length));
+    const list = state.asuhanKebidanan || (state.asuhanKebidanan = []);
+    const idx = list.findIndex((r) => r.idAsuhan === idAsuhan);
+    if (idx < 0) throw new Error('Catatan Asuhan Kebidanan tidak ditemukan.');
+    list.splice(idx, 1);
+    await persistState(state);
+    return { success: true, message: `Asuhan ${idAsuhan} berhasil dihapus.` } as unknown as T;
+  }
+
+  if (rawPath === '/api/ponek/kinerja-targets' && method === 'PUT') {
+    if (!canManagePonekSdmKendala(profile)) {
+      throw new Error('Anda tidak memiliki izin mengatur target Kinerja VK & PONEK.');
+    }
+    const nextTargets: Partial<Record<PonekKinerjaKey, number>> = {};
+    for (const def of PONEK_KINERJA_DEFS) {
+      const raw = body[def.key];
+      if (raw === '' || raw === null || raw === undefined) continue;
+      const num = Number(raw);
+      if (Number.isFinite(num) && num > 0) nextTargets[def.key] = Math.round(num);
+    }
+    state.kinerjaTargets = nextTargets;
+    await persistState(state);
+    return { success: true, kinerjaTargets: nextTargets, message: 'Target opsional 7 Kinerja VK & PONEK tersimpan.' } as unknown as T;
   }
 
   return null;
