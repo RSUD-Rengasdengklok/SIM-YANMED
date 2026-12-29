@@ -92,7 +92,7 @@ export const HOSPITAL_UNITS: UnitDefinition[] = [
     defaultLocations: ['Digital Radiografi X-Ray', 'CT-Scan (Somato)', 'USG 2D', 'USG 3D', 'Portable X-Ray'],
     customFieldLabel: 'Catatan Klinis / Indikasi',
     customFieldPlaceholder: 'Contoh: Suspek pneumonia, kontrol post-thorax tube',
-    description: '146 jenis pemeriksaan X-Ray, CT-Scan, USG, Portable, serta monitoring ekspertise 2-tahap & angka reject film.',
+    description: '260 jenis pemeriksaan & tarif Perda 2025 (X-Ray, CT-Scan, USG, Portable, Expertise Luar), ekspertise 2-tahap, angka reject & Survey INM.',
   },
   {
     code: 'LAB',
@@ -223,28 +223,6 @@ export const HOSPITAL_UNITS: UnitDefinition[] = [
     customFieldLabel: 'Indikasi Transfusi & Diagnosa',
     customFieldPlaceholder: 'Contoh: Anemia Gravis Hb 5.4 g/dL, Perdarahan Post Partum',
     description: 'Monitoring stok & permintaan komponen darah (FEFO), crossmatch, restok UTD PMI, dan rekap keuangan.',
-  },
-  {
-    code: 'RM',
-    name: 'Instalasi Rekam Medis',
-    shortName: 'Rekam Medis',
-    category: 'Penunjang Medis',
-    slaLabel: 'Penyediaan Berkas RM Rajal (<=10 mnt)',
-    slaMaxMinutes: 10,
-    targetPercent: 90,
-    secondaryMetricLabel: 'Kelengkapan Resume 24 Jam',
-    secondaryTargetPercent: 95,
-    secondaryDirection: 'min',
-    examCatalog: [
-      'Pengkodean ICD-10 & ICD-9-CM', 'Assembling Berkas Rawat Inap',
-      'Audit Kelengkapan Resume Medis', 'Penyediaan Berkas RM Rajal', 'Klaim Verifikasi BPJS / Casemix',
-      'Penerbitan Surat Keterangan Medis / Visum', 'Digitalisasi / Alih Media RM',
-    ],
-    defaultStaff: ['Indra Gunawan, A.Md.RMIK', 'Ratih Permata, S.Tr.Kes', 'Rudi Hartono, A.Md.RMIK'],
-    defaultLocations: ['Loket Pendaftaran Sentral', 'Ruang Filing RM', 'Ruang Koding & Casemix'],
-    customFieldLabel: 'Kode ICD-10 / Kelengkapan',
-    customFieldPlaceholder: 'Contoh: J18.9 Pneumonia, Resume lengkap <24 jam',
-    description: 'Waktu penyediaan berkas, ketepatan pengkodean ICD, kelengkapan resume medis, dan indeks Casemix.',
   },
   {
     code: 'CSSD',
@@ -447,7 +425,7 @@ export const FEATURE_LIST: Array<{ key: FeatureKey; label: string }> = [
   { key: 'master_data', label: 'Kelola Master Data & Target Mutu' },
   { key: 'audit_log', label: 'Lihat Rekam Jejak Audit (CRUD)' },
   { key: 'manajemen_user_role', label: 'Kelola Akun Petugas & Hak Akses Role' },
-  { key: 'akses_lintas_unit', label: 'Akses Penuh Lintas Semua 15 Unit' },
+  { key: 'akses_lintas_unit', label: 'Akses Penuh Lintas Semua 14 Unit' },
 ];
 
 export const DEFAULT_ROLE_PERMISSIONS: RolePermissionsMap = {
@@ -551,11 +529,22 @@ export const MONTH_SHORTS_ID = [
 ];
 
 export function buildAllUnitExams() {
-  const list = RADIOLOGY_146_EXAMS.map((e, i) => ({
+  const list: Array<{
+    kode: string;
+    nama: string;
+    modalitas: string;
+    isThorax: boolean;
+    tarifRp?: number;
+    kelompokTarif?: string;
+    unitCode: UnitCode;
+    statusAktif: boolean;
+  }> = RADIOLOGY_146_EXAMS.map((e, i) => ({
     kode: `RAD-${String(i + 1).padStart(3, '0')}`,
     nama: e[0],
     modalitas: e[1],
     isThorax: e[2],
+    tarifRp: e[3],
+    kelompokTarif: e[4],
     unitCode: 'RAD' as UnitCode,
     statusAktif: true,
   }));

@@ -8,7 +8,6 @@ import {
   Database,
   Droplets,
   FileBarChart2,
-  FileCheck2,
   FlaskConical,
   HeartPulse,
   MonitorPlay,
@@ -50,7 +49,6 @@ export type OverviewNavTarget =
   | 'radiologi'
   | 'ibs'
   | 'laboratorium'
-  | 'rm'
   | 'integrasi'
   | 'laporan'
   | 'master';
@@ -73,7 +71,6 @@ interface OverviewBentoProps {
   canAccessRadiologi: boolean;
   canAccessIbs: boolean;
   canAccessLab: boolean;
-  canAccessRm: boolean;
   canAccessIntegrasi: boolean;
   canAccessLaporan: boolean;
   canAccessMaster: boolean;
@@ -134,11 +131,6 @@ const UNIT_ICON_META: Record<
     iconClass: 'text-[#0F766E] dark:text-teal-300',
     bgClass: 'bg-[#E6F4F1] dark:bg-[#13332E]',
   },
-  rm: {
-    icon: FileCheck2,
-    iconClass: 'text-teal-700 dark:text-teal-300',
-    bgClass: 'bg-teal-50 dark:bg-teal-950/50',
-  },
 };
 
 const STATUS_DOT_CLASS: Record<UnitDashboardSummary['statusTone'], string> = {
@@ -191,7 +183,7 @@ export function OverviewBento({
 
   const firstName = user.namaLengkap.split(' ')[0] || user.namaLengkap;
   const scopeLabel =
-    unitScope === 'ALL' ? '15 Unit RSUD' : UNIT_MAP[unitScope]?.shortName || unitScope;
+    unitScope === 'ALL' ? '14 Unit RSUD' : UNIT_MAP[unitScope]?.shortName || unitScope;
 
   // Mode Fokus Unit: otomatis aktif saat login akun unit tertentu atau filter 1 unit di header
   const focusedUnitCode: UnitCode | null =

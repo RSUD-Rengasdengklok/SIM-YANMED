@@ -7,7 +7,6 @@ import type {
   IpiPublicTvPayload,
   RajalPublicTvPayload,
   RanapPublicTvSummary,
-  RmBootstrapBundle,
   UnitCode,
 } from '../shared/types';
 import type { IbsPublicTvPayload } from '../shared/ibs';
@@ -24,8 +23,7 @@ export type UnitModuleTab =
   | 'bdrs'
   | 'radiologi'
   | 'ibs'
-  | 'laboratorium'
-  | 'rm';
+  | 'laboratorium';
 
 export interface UnitKpiMetric {
   label: string;
@@ -59,7 +57,6 @@ export interface OverviewUnitTicks {
   bdrs: number;
   ibs: number;
   lab: number;
-  rm: number;
 }
 
 export interface UseOverviewUnitDashboardsParams {
@@ -73,7 +70,6 @@ export interface UseOverviewUnitDashboardsParams {
   canAccessRadiologi: boolean;
   canAccessIbs: boolean;
   canAccessLab: boolean;
-  canAccessRm: boolean;
   analytics: AnalyticsSummary | null;
   unitTicks: OverviewUnitTicks;
 }
@@ -91,7 +87,6 @@ interface LiveRawState {
   bdrs: BdrsApiResponse | null;
   ibs: IbsPublicTvPayload | null;
   lab: LabPublicTvPayload | null;
-  rm: RmBootstrapBundle | null;
 }
 
 const EMPTY_RAW: LiveRawState = {
@@ -103,7 +98,6 @@ const EMPTY_RAW: LiveRawState = {
   bdrs: null,
   ibs: null,
   lab: null,
-  rm: null,
 };
 
 function pctOrTdd(num: number, den: number): number | null {
@@ -135,7 +129,6 @@ export function useOverviewUnitDashboards({
   canAccessRadiologi,
   canAccessIbs,
   canAccessLab,
-  canAccessRm,
   analytics,
   unitTicks,
 }: UseOverviewUnitDashboardsParams) {
@@ -157,7 +150,6 @@ export function useOverviewUnitDashboards({
       bdrs: canAccessBdrs,
       ibs: canAccessIbs,
       lab: canAccessLab,
-      rm: canAccessRm,
     }),
     [
       canAccessRajal,
@@ -168,7 +160,6 @@ export function useOverviewUnitDashboards({
       canAccessBdrs,
       canAccessIbs,
       canAccessLab,
-      canAccessRm,
     ]
   );
 
@@ -202,9 +193,6 @@ export function useOverviewUnitDashboards({
         case 'lab':
           data = await apiFetch<LabPublicTvPayload>('/api/public/lab-tv');
           break;
-        case 'rm':
-          data = await apiFetch<RmBootstrapBundle>('/api/rm/bootstrap');
-          break;
       }
       if (requestSeqRef.current[key] !== seq) return;
       setRaw((prev) => ({ ...prev, [key]: data }));
@@ -230,7 +218,7 @@ export function useOverviewUnitDashboards({
 
   const loadAll = useCallback(async () => {
     await loadUnits(
-      ['rajal', 'igd', 'ponek', 'ranap', 'ipi', 'bdrs', 'ibs', 'lab', 'rm'],
+      ['rajal', 'igd', 'ponek', 'ranap', 'ipi', 'bdrs', 'ibs', 'lab'],
       true
     );
   }, [loadUnits]);
@@ -460,7 +448,7 @@ export function useOverviewUnitDashboards({
         tabKey: 'radiologi',
         title: 'Radiologi',
         shortLabel: 'Radiologi',
-        subtitle: '146 Pemeriksaan & Modalitas',
+        subtitle: '260 Pemeriksaan Perda 2025',
         primaryLabel: 'Pemeriksaan RAD',
         primaryValue: total.toLocaleString('id-ID'),
         primarySub: `${pending} antrean · ${radStats?.kritis ?? 0} kritis`,
@@ -549,47 +537,6 @@ export function useOverviewUnitDashboards({
       });
     }
 
-    if (canAccessRm) {
-      const d = raw.rm;
-      const inap = Array.isArray(d?.inap) ? d.inap : [];
-      const jalan = Array.isArray(d?.jalan) ? d.jalan : [];
-      const pending = Array.isArray(d?.pending) ? d.pending : [];
-      const hasData = Boolean(d && Array.isArray(d.inap) && Array.isArray(d.jalan));
-      const total = inap.length + jalan.length;
-      const coded =
-        inap.filter((x) => x.statusKoding === 'Sudah').length +
-        jalan.filter((x) => x.statusKoding === 'Sudah').length;
-      const codingPct = hasData ? pctOrTdd(coded, total) : null;
-      const pendingCount = pending.length;
-      list.push({
-        unitCode: 'RM',
-        tabKey: 'rm',
-        title: 'Rekam Medis',
-        shortLabel: 'Rekam Medis',
-        subtitle: 'Coding Casemix & Pending Klaim',
-        primaryLabel: 'Berkas Tercatat',
-        primaryValue: hasData ? total.toLocaleString('id-ID') : '—',
-        primarySub: hasData ? `${coded} sudah koding · ${pendingCount} pending` : 'Memuat data casemix',
-        statusText: codingPct === null ? 'TDD' : codingPct >= 90 ? 'Optimal' : 'Proses',
-        statusTone: codingPct === null ? 'neutral' : codingPct >= 90 ? 'emerald' : 'amber',
-        metrics: [
-          {
-            label: 'Koding Selesai',
-            value: fmtPct(codingPct),
-            tone: codingPct !== null && codingPct >= 90 ? 'emerald' : 'amber',
-          },
-          {
-            label: 'Pending Klaim',
-            value: hasData ? String(pendingCount) : '—',
-            tone: pendingCount > 0 ? 'rose' : 'default',
-          },
-          { label: 'Inap / Jalan', value: hasData ? `${inap.length}/${jalan.length}` : '—' },
-        ],
-        liveVolume: total,
-        liveSlaPct: codingPct,
-      });
-    }
-
     if (canAccessPonek) {
       const d = raw.ponek;
       const hasData = Boolean(d);
@@ -637,7 +584,6 @@ export function useOverviewUnitDashboards({
     canAccessRadiologi,
     canAccessIbs,
     canAccessLab,
-    canAccessRm,
   ]);
 
   const byUnitCode = useMemo(() => {

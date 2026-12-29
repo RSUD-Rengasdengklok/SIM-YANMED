@@ -208,6 +208,7 @@ function extractRecordId(obj: Record<string, unknown>): string {
     obj.idKritis,
     obj.idRujukan,
     obj.idVisit,
+    obj.idObservasi,
   ];
   for (const c of candidates) {
     if (typeof c === 'string' && c.trim()) return c.trim();

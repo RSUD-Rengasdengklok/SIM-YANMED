@@ -7,6 +7,8 @@ import {
   Pencil,
   Plus,
   Presentation,
+  RefreshCw,
+  RotateCcw,
   Save,
   Search,
   Trash2,
@@ -20,7 +22,12 @@ import type {
   UserProfile,
 } from '../shared/types';
 import { formatDmy, formatPct } from '../shared/dateUtils';
-import { getRadiologiPeriodLabel } from '../shared/radiologi';
+import {
+  formatRupiah,
+  getRadiologiPeriodLabel,
+  RAD_DEFAULT_SIGNATORIES,
+} from '../shared/radiologi';
+import { RADIOLOGY_TARIF_GROUPS } from '../shared/radiologyCatalog';
 
 import { apiFetch } from '../lib/api';
 
@@ -48,11 +55,46 @@ export function RadiologiReportPanel({
   const [previewMode, setPreviewMode] = useState<'pdf' | 'pptx'>('pdf');
   const [slideIdx, setSlideIdx] = useState(1);
   const [downloading, setDownloading] = useState<'PDF' | 'PPTX' | null>(null);
+  const [analisisText, setAnalisisText] = useState<string>(() => (analytics.narasi || []).join('\n'));
+  const [sigMengetahuiNama, setSigMengetahuiNama] = useState(RAD_DEFAULT_SIGNATORIES.mengetahuiNama);
+  const [sigMengetahuiJabatan, setSigMengetahuiJabatan] = useState(RAD_DEFAULT_SIGNATORIES.mengetahuiJabatan);
+  const [sigMengetahuiNip, setSigMengetahuiNip] = useState(RAD_DEFAULT_SIGNATORIES.mengetahuiNip);
+  const [sigPembuatNama, setSigPembuatNama] = useState(RAD_DEFAULT_SIGNATORIES.pembuatNama);
+  const [sigPembuatJabatan, setSigPembuatJabatan] = useState(RAD_DEFAULT_SIGNATORIES.pembuatJabatan);
+  const [sigPembuatNip, setSigPembuatNip] = useState(RAD_DEFAULT_SIGNATORIES.pembuatNip);
 
   const periodLabel = getRadiologiPeriodLabel(filter);
   const radLogs = useMemo(
     () => reportLogs.filter((l) => l.unitScope === 'RAD'),
     [reportLogs]
+  );
+
+  const activeAnalisisLines = useMemo(() => {
+    const manual = analisisText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return manual.length > 0 ? manual : analytics.narasi || [];
+  }, [analisisText, analytics.narasi]);
+
+  const currentSignatories = useMemo(
+    () => ({
+      mengetahuiNama: sigMengetahuiNama,
+      mengetahuiJabatan: sigMengetahuiJabatan,
+      mengetahuiNip: sigMengetahuiNip,
+      pembuatNama: sigPembuatNama || user.namaLengkap,
+      pembuatJabatan: sigPembuatJabatan,
+      pembuatNip: sigPembuatNip,
+    }),
+    [
+      sigMengetahuiNama,
+      sigMengetahuiJabatan,
+      sigMengetahuiNip,
+      sigPembuatNama,
+      sigPembuatJabatan,
+      sigPembuatNip,
+      user.namaLengkap,
+    ]
   );
 
   const logExport = async (format: 'PDF' | 'PPTX') => {
@@ -79,7 +121,11 @@ export function RadiologiReportPanel({
     setDownloading('PDF');
     try {
       const { exportRadiologiPdfA4 } = await import('../lib/radiologiExports');
-      exportRadiologiPdfA4(analytics, periodLabel, user.namaLengkap);
+      exportRadiologiPdfA4(analytics, periodLabel, {
+        authorName: user.namaLengkap,
+        analisisLines: activeAnalisisLines,
+        signatories: currentSignatories,
+      });
       await logExport('PDF');
       onToast(`Laporan PDF A4 Radiologi (${periodLabel}) berhasil diunduh.`, 'success');
     } catch (err) {
@@ -93,7 +139,11 @@ export function RadiologiReportPanel({
     setDownloading('PPTX');
     try {
       const { exportRadiologiPptx8Slides } = await import('../lib/radiologiExports');
-      exportRadiologiPptx8Slides(analytics, periodLabel, user.namaLengkap);
+      exportRadiologiPptx8Slides(analytics, periodLabel, {
+        authorName: user.namaLengkap,
+        analisisLines: activeAnalisisLines,
+        signatories: currentSignatories,
+      });
       await logExport('PPTX');
       onToast(`Presentasi PPTX 8 Slide (${periodLabel}) berhasil diunduh.`, 'success');
     } catch (err) {
@@ -105,6 +155,7 @@ export function RadiologiReportPanel({
 
   const { kpi, targets, monthlyBreakdown, annualQualitySummary, annualYear } = analytics;
   const tot = Math.max(1, kpi.totalKunjungan);
+  const totalRev = kpi.totalPendapatan || 0;
   const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
 
   return (
@@ -162,6 +213,86 @@ export function RadiologiReportPanel({
             <Download className="w-3.5 h-3.5" />
             {downloading === 'PPTX' ? 'Menyusun PPTX...' : 'Unduh PPTX 8 Slide'}
           </button>
+        </div>
+      </div>
+
+      {/* Editable Report Config (Analysis & Signatories) */}
+      <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-bold text-[#0F1E17] dark:text-white">
+              Analisis Mutu &amp; Rekomendasi (Dapat Diedit)
+            </label>
+            <button
+              type="button"
+              onClick={() => setAnalisisText((analytics.narasi || []).join('\n'))}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#DCE7DF] dark:border-[#1E3129] text-[11px] font-semibold text-[#55695E] hover:text-[#15803D] cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              Reset Otomatis
+            </button>
+          </div>
+          <textarea
+            rows={5}
+            value={analisisText}
+            onChange={(e) => setAnalisisText(e.target.value)}
+            placeholder="Ketik analisis mutu & rekomendasi (1 baris = 1 poin)..."
+            className="w-full px-3 py-2 rounded-xl bg-[#F6FAF7] dark:bg-[#0B1410] border border-[#DCE7DF] dark:border-[#1E3129] text-xs text-[#0F1E17] dark:text-white leading-relaxed focus:outline-none focus:ring-2 focus:ring-[#15803D]/25"
+          />
+          <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+            Setiap baris menjadi 1 poin pada pratinjau &amp; hasil unduhan PDF A4 serta Slide 8 PPTX.
+          </p>
+        </div>
+
+        <div className="space-y-3">
+          <p className="text-xs font-bold text-[#0F1E17] dark:text-white">
+            Penandatangan Resmi (Dapat Diedit)
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div className="space-y-1.5 rounded-xl bg-[#F6FAF7] dark:bg-[#0B1410] border border-[#DCE7DF] dark:border-[#1E3129] p-3">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#55695E]">Mengetahui</span>
+              <input
+                value={sigMengetahuiJabatan}
+                onChange={(e) => setSigMengetahuiJabatan(e.target.value)}
+                placeholder="Jabatan"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] text-xs"
+              />
+              <input
+                value={sigMengetahuiNama}
+                onChange={(e) => setSigMengetahuiNama(e.target.value)}
+                placeholder="Nama Pejabat"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] text-xs font-semibold"
+              />
+              <input
+                value={sigMengetahuiNip}
+                onChange={(e) => setSigMengetahuiNip(e.target.value)}
+                placeholder="NIP"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] text-xs font-mono"
+              />
+            </div>
+
+            <div className="space-y-1.5 rounded-xl bg-[#F6FAF7] dark:bg-[#0B1410] border border-[#DCE7DF] dark:border-[#1E3129] p-3">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#55695E]">Pembuat / Kepala Unit</span>
+              <input
+                value={sigPembuatJabatan}
+                onChange={(e) => setSigPembuatJabatan(e.target.value)}
+                placeholder="Jabatan"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] text-xs"
+              />
+              <input
+                value={sigPembuatNama}
+                onChange={(e) => setSigPembuatNama(e.target.value)}
+                placeholder="Nama Kepala Unit"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] text-xs font-semibold"
+              />
+              <input
+                value={sigPembuatNip}
+                onChange={(e) => setSigPembuatNip(e.target.value)}
+                placeholder="NIP (opsional)"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] text-xs font-mono"
+              />
+            </div>
+          </div>
         </div>
       </div>
 
@@ -236,6 +367,12 @@ export function RadiologiReportPanel({
                   <td className="py-2 px-3 text-center font-bold text-slate-700">
                     {kpi.menungguVerifikasi === 0 ? 'TERCAPAI' : 'PROSES'}
                   </td>
+                </tr>
+                <tr className="bg-emerald-50/70">
+                  <td className="py-2 px-3 font-semibold text-[#064E3B]">Total Pendapatan (Perda 2025)</td>
+                  <td className="py-2 px-3 font-mono font-bold text-[#065F46]">{formatRupiah(totalRev)}</td>
+                  <td className="py-2 px-3">Rata-rata {formatRupiah(kpi.rataTarif || 0)}/tind.</td>
+                  <td className="py-2 px-3 text-center font-bold text-[#065F46]">PERDA 2025</td>
                 </tr>
               </tbody>
             </table>
@@ -317,7 +454,7 @@ export function RadiologiReportPanel({
             <div className="space-y-1.5 pt-1">
               <p className="text-xs font-bold text-[#064E3B]">Narasi Analisis Mutu &amp; Rekomendasi:</p>
               <ul className="list-disc pl-5 space-y-1 text-[11px] text-slate-700 leading-relaxed">
-                {(analytics.narasi || []).map((n, i) => (
+                {activeAnalisisLines.map((n, i) => (
                   <li key={i}>{n}</li>
                 ))}
               </ul>
@@ -327,15 +464,21 @@ export function RadiologiReportPanel({
             <div className="grid grid-cols-2 gap-6 pt-8 text-center text-[11px]">
               <div>
                 <p>Mengetahui,</p>
-                <p className="font-bold">Kepala Bidang Pelayanan Medis</p>
+                <p className="font-bold">{currentSignatories.mengetahuiJabatan}</p>
                 <div className="h-12" />
-                <p className="font-bold">( .............................. )</p>
+                <p className="font-bold">{currentSignatories.mengetahuiNama}</p>
+                {currentSignatories.mengetahuiNip && (
+                  <p className="text-[10px] text-slate-600 font-mono">{currentSignatories.mengetahuiNip}</p>
+                )}
               </div>
               <div>
                 <p>Karawang, {todayDmy}</p>
-                <p className="font-bold">Kepala Unit Instalasi Radiologi</p>
+                <p className="font-bold">{currentSignatories.pembuatJabatan}</p>
                 <div className="h-12" />
-                <p className="font-bold">( {user.namaLengkap} )</p>
+                <p className="font-bold">{currentSignatories.pembuatNama}</p>
+                {currentSignatories.pembuatNip && (
+                  <p className="text-[10px] text-slate-600 font-mono">{currentSignatories.pembuatNip}</p>
+                )}
               </div>
             </div>
           </div>
@@ -401,7 +544,7 @@ export function RadiologiReportPanel({
                   </p>
                 </div>
                 <p className="text-[11px] sm:text-xs text-emerald-200">
-                  Disusun oleh: {user.namaLengkap} · Data Agregat (Patuh UU PDP)
+                  Disusun oleh: {currentSignatories.pembuatNama} · Data Agregat (Patuh UU PDP)
                 </p>
               </div>
             ) : (
@@ -428,17 +571,18 @@ export function RadiologiReportPanel({
 
                 <div className="flex-1 p-5 sm:p-8 text-slate-900 overflow-y-auto">
                   {slideIdx === 2 && (
-                    <div className="grid grid-cols-2 gap-4 h-full content-center">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 h-full content-center">
                       {[
                         ['Total Kunjungan', `${kpi.totalKunjungan}`, 'Pemeriksaan radiologi'],
                         [`Waktu Tunggu Thorax (<=${targets.thoraxMaxMinutes} mnt)`, formatPct(kpi.capaianThorax), `${kpi.thoraxStatus} · Target >=${targets.thoraxTargetPercent}%`],
                         ['Angka Reject Film', formatPct(kpi.angkaReject), `${kpi.rejectStatus} · Target <=${targets.rejectMaxPercent}%`],
                         ['Antrean Ekspertise', `${kpi.menungguVerifikasi}`, 'Menunggu bacaan Sp.Rad'],
+                        ['Total Pendapatan', formatRupiah(totalRev), `Rata-rata ${formatRupiah(kpi.rataTarif || 0)}/tind.`],
                       ].map(([lbl, val, sub]) => (
-                        <div key={lbl} className="rounded-xl bg-[#F6FAF7] border border-[#CBE0D3] p-5">
-                          <p className="text-xs text-slate-600">{lbl}</p>
-                          <p className="text-2xl sm:text-3xl font-extrabold font-mono text-[#064E3B] mt-2">{val}</p>
-                          <p className="text-xs font-bold text-[#15803D] mt-1">{sub}</p>
+                        <div key={lbl} className="rounded-xl bg-[#F6FAF7] border border-[#CBE0D3] p-4">
+                          <p className="text-[11px] text-slate-600">{lbl}</p>
+                          <p className="text-xl sm:text-2xl font-extrabold font-mono text-[#064E3B] mt-1.5">{val}</p>
+                          <p className="text-[11px] font-bold text-[#15803D] mt-1">{sub}</p>
                         </div>
                       ))}
                     </div>
@@ -584,7 +728,7 @@ export function RadiologiReportPanel({
 
                   {slideIdx === 8 && (
                     <ol className="list-decimal pl-5 space-y-3 text-sm text-slate-800 leading-relaxed">
-                      {(analytics.narasi || []).map((n, i) => (
+                      {activeAnalisisLines.map((n, i) => (
                         <li key={i}>{n}</li>
                       ))}
                     </ol>
@@ -673,8 +817,17 @@ export function RadiologiMasterPanel({
   const [docForm, setDocForm] = useState({ id: '', nama: '', nipSip: '', spesialisasi: 'Radiologi', kontak: '', jadwal: 'On-Call & Ekspertise 24 Jam' });
   // Staff (Radiografer) form
   const [stfForm, setStfForm] = useState({ id: '', nama: '', nipStr: '', jabatan: 'Radiografer Pelaksana', kontak: '', jadwal: 'Rotasi SIF 1-3' });
-  // Exam form
-  const [examForm, setExamForm] = useState({ kode: '', nama: '', modalitas: 'Digital Radiografi (X-Ray)', isThorax: false });
+  // Exam form (+ Perda 2025 tarif & kelompok)
+  const [examForm, setExamForm] = useState({
+    kode: '',
+    nama: '',
+    modalitas: 'Digital Radiografi X-Ray',
+    isThorax: false,
+    tarifRp: '',
+    kelompokTarif: '',
+  });
+  const [kelompokFilter, setKelompokFilter] = useState('ALL');
+  const [syncingPerda, setSyncingPerda] = useState(false);
   // Modality form
   const [modForm, setModForm] = useState({ kode: '', nama: '', ruangan: 'Instalasi Radiologi' });
   // Target form
@@ -709,9 +862,38 @@ export function RadiologiMasterPanel({
     () =>
       master.pemeriksaan
         .filter((e) => e.unitCode === 'RAD')
-        .filter((e) => !q || e.nama.toLowerCase().includes(q) || e.modalitas.toLowerCase().includes(q) || e.kode.toLowerCase().includes(q)),
-    [master.pemeriksaan, q]
+        .filter((e) => kelompokFilter === 'ALL' || (e.kelompokTarif || '') === kelompokFilter)
+        .filter(
+          (e) =>
+            !q ||
+            e.nama.toLowerCase().includes(q) ||
+            e.modalitas.toLowerCase().includes(q) ||
+            e.kode.toLowerCase().includes(q) ||
+            (e.kelompokTarif || '').toLowerCase().includes(q)
+        ),
+    [master.pemeriksaan, kelompokFilter, q]
   );
+
+  const handleSyncPerda2025 = async () => {
+    setSyncingPerda(true);
+    try {
+      const res = await apiFetch<{
+        master: MasterDataBundle;
+        added: number;
+        updated: number;
+        totalRadExams: number;
+      }>('/api/radiologi/sync-perda-2025', { method: 'POST' });
+      onMasterUpdated(res.master);
+      onToast(
+        `Sync Perda 2025 selesai: +${res.added} baru, ${res.updated} diperbarui (total ${res.totalRadExams} tindakan RAD).`,
+        'success'
+      );
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal sinkronisasi katalog Perda 2025.', 'error');
+    } finally {
+      setSyncingPerda(false);
+    }
+  };
 
   const radModalities = useMemo(
     () =>
@@ -959,59 +1141,133 @@ export function RadiologiMasterPanel({
         </div>
       )}
 
-      {/* Exam Catalog Tab (146+) */}
+      {/* Exam Catalog Tab (260 Perda 2025) */}
       {subTab === 'exam' && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#ECFDF5] dark:bg-[#10251C] border border-[#A7F3D0] dark:border-[#1F4A38] px-4 py-3">
+            <div className="text-xs text-[#064E3B] dark:text-emerald-200">
+              <strong>Katalog Resmi Perda Kab. Karawang No. 6 Tahun 2025 (260 Tindakan)</strong> — Upsert aman tanpa menghapus tindakan/histori lama.
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={kelompokFilter}
+                onChange={(e) => setKelompokFilter(e.target.value)}
+                className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#111D18] border border-[#A7F3D0] dark:border-[#1F4A38] text-xs font-semibold text-[#0F1E17] dark:text-white"
+              >
+                <option value="ALL">Semua Kelompok Tarif</option>
+                {RADIOLOGY_TARIF_GROUPS.map((g) => (
+                  <option key={g} value={g}>{g}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={syncingPerda}
+                onClick={handleSyncPerda2025}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#064E3B] hover:bg-[#053D2E] dark:bg-[#15803D] text-white text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingPerda ? 'animate-spin' : ''}`} />
+                {syncingPerda ? 'Menyinkronkan...' : 'Sync Tarif Perda 2025 (260)'}
+              </button>
+            </div>
+          </div>
+
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void submitMaster('exam', { ...examForm, kode: examForm.kode || undefined, unitCode: 'RAD' }, () =>
-                setExamForm({ kode: '', nama: '', modalitas: 'Digital Radiografi (X-Ray)', isThorax: false })
+              void submitMaster(
+                'exam',
+                {
+                  ...examForm,
+                  kode: examForm.kode || undefined,
+                  tarifRp: examForm.tarifRp ? Number(examForm.tarifRp) : 0,
+                  unitCode: 'RAD',
+                },
+                () =>
+                  setExamForm({
+                    kode: '',
+                    nama: '',
+                    modalitas: 'Digital Radiografi X-Ray',
+                    isThorax: false,
+                    tarifRp: '',
+                    kelompokTarif: '',
+                  })
               );
             }}
             className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-center"
           >
             <input className={`${inputCls} lg:col-span-2`} required placeholder="Nama Jenis Pemeriksaan *" value={examForm.nama} onChange={(e) => setExamForm((f) => ({ ...f, nama: e.target.value }))} />
             <input className={inputCls} placeholder="Modalitas" value={examForm.modalitas} onChange={(e) => setExamForm((f) => ({ ...f, modalitas: e.target.value }))} />
-            <label className="inline-flex items-center gap-2 text-xs text-[#0F1E17] dark:text-white cursor-pointer lg:col-span-2">
-              <input
-                type="checkbox"
-                checked={examForm.isThorax}
-                onChange={(e) => setExamForm((f) => ({ ...f, isThorax: e.target.checked }))}
-                className="rounded accent-[#15803D]"
-              />
-              Indikator Mutu Foto Thorax
-            </label>
-            <div className="flex gap-1.5">
-              <button type="submit" disabled={saving} className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-[#064E3B] dark:bg-[#15803D] text-white text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-60">
-                <Plus className="w-3.5 h-3.5" />
-                {examForm.kode ? 'Simpan' : 'Tambah'}
-              </button>
-              {examForm.kode && (
-                <button type="button" onClick={() => setExamForm({ kode: '', nama: '', modalitas: 'Digital Radiografi (X-Ray)', isThorax: false })} className="px-2.5 py-2 rounded-xl border border-[#DCE7DF] dark:border-[#1E3129] text-xs cursor-pointer">
-                  Batal
+            <input className={`${inputCls} font-mono`} type="number" min={0} placeholder="Tarif (Rp)" value={examForm.tarifRp} onChange={(e) => setExamForm((f) => ({ ...f, tarifRp: e.target.value }))} />
+            <select
+              className={inputCls}
+              value={examForm.kelompokTarif}
+              onChange={(e) => setExamForm((f) => ({ ...f, kelompokTarif: e.target.value }))}
+            >
+              <option value="">Pilih Kelompok Tarif</option>
+              {RADIOLOGY_TARIF_GROUPS.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
+            <div className="flex items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-[#0F1E17] dark:text-white cursor-pointer whitespace-nowrap">
+                <input
+                  type="checkbox"
+                  checked={examForm.isThorax}
+                  onChange={(e) => setExamForm((f) => ({ ...f, isThorax: e.target.checked }))}
+                  className="rounded accent-[#15803D]"
+                />
+                Thorax
+              </label>
+              <div className="flex gap-1.5 flex-1">
+                <button type="submit" disabled={saving} className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-[#064E3B] dark:bg-[#15803D] text-white text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-60">
+                  <Plus className="w-3.5 h-3.5" />
+                  {examForm.kode ? 'Simpan' : 'Tambah'}
                 </button>
-              )}
+                {examForm.kode && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExamForm({
+                        kode: '',
+                        nama: '',
+                        modalitas: 'Digital Radiografi X-Ray',
+                        isThorax: false,
+                        tarifRp: '',
+                        kelompokTarif: '',
+                      })
+                    }
+                    className="px-2.5 py-2 rounded-xl border border-[#DCE7DF] dark:border-[#1E3129] text-xs cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                )}
+              </div>
             </div>
           </form>
 
           <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] overflow-x-auto max-h-[520px] overflow-y-auto">
-            <table className="w-full text-xs border-collapse">
+            <table className="w-full text-xs border-collapse min-w-[780px]">
               <thead className="sticky top-0 bg-[#F6FAF7] dark:bg-[#0D1713] z-10">
                 <tr className="border-b border-[#DCE7DF] dark:border-[#1E3129] text-[10px] font-bold uppercase tracking-wider text-[#55695E] dark:text-[#9BB2A5]">
                   <th className="py-2.5 px-4 text-left">Kode</th>
                   <th className="py-2.5 px-4 text-left">Nama Pemeriksaan</th>
+                  <th className="py-2.5 px-4 text-left">Kelompok Tarif</th>
                   <th className="py-2.5 px-4 text-left">Modalitas</th>
-                  <th className="py-2.5 px-4 text-center">Mutu Thorax</th>
+                  <th className="py-2.5 px-4 text-right">Tarif (Rp)</th>
+                  <th className="py-2.5 px-4 text-center">Thorax</th>
                   <th className="py-2.5 px-4 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27]">
                 {radExams.map((ex) => (
                   <tr key={ex.kode} className="hover:bg-[#F7FAF8] dark:hover:bg-[#15241D]">
-                    <td className="py-2 px-4 font-mono text-[#55695E]">{ex.kode}</td>
+                    <td className="py-2 px-4 font-mono text-[#55695E] whitespace-nowrap">{ex.kode}</td>
                     <td className="py-2 px-4 font-medium text-[#0F1E17] dark:text-white">{ex.nama}</td>
-                    <td className="py-2 px-4 text-[#55695E] dark:text-[#9BB2A5]">{ex.modalitas}</td>
+                    <td className="py-2 px-4 text-[11px] text-[#55695E] dark:text-[#9BB2A5] whitespace-nowrap">{ex.kelompokTarif || '-'}</td>
+                    <td className="py-2 px-4 text-[#55695E] dark:text-[#9BB2A5] whitespace-nowrap">{ex.modalitas}</td>
+                    <td className="py-2 px-4 text-right font-mono tabular-nums font-bold text-[#065F46] dark:text-[#34D399] whitespace-nowrap">
+                      {ex.tarifRp ? formatRupiah(ex.tarifRp) : '-'}
+                    </td>
                     <td className="py-2 px-4 text-center font-bold">
                       {ex.isThorax ? (
                         <span className="text-[#1D4ED8] dark:text-blue-400">Ya</span>
@@ -1020,7 +1276,21 @@ export function RadiologiMasterPanel({
                       )}
                     </td>
                     <td className="py-2 px-4 text-right whitespace-nowrap">
-                      <button type="button" onClick={() => setExamForm({ kode: ex.kode, nama: ex.nama, modalitas: ex.modalitas, isThorax: ex.isThorax })} className="p-1.5 rounded-lg hover:bg-[#E8F5EC] dark:hover:bg-[#163125] text-[#55695E] hover:text-[#15803D] cursor-pointer" title="Edit">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExamForm({
+                            kode: ex.kode,
+                            nama: ex.nama,
+                            modalitas: ex.modalitas,
+                            isThorax: ex.isThorax,
+                            tarifRp: ex.tarifRp ? String(ex.tarifRp) : '',
+                            kelompokTarif: ex.kelompokTarif || '',
+                          })
+                        }
+                        className="p-1.5 rounded-lg hover:bg-[#E8F5EC] dark:hover:bg-[#163125] text-[#55695E] hover:text-[#15803D] cursor-pointer"
+                        title="Edit"
+                      >
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
                       <button type="button" onClick={() => setDeleteTarget({ kind: 'exam', id: ex.kode, label: ex.nama })} className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 text-[#55695E] hover:text-red-600 cursor-pointer" title="Hapus">

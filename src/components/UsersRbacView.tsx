@@ -30,7 +30,7 @@ const FEATURES: Array<{ key: FeatureKey; label: string }> = [
   { key: 'master_data', label: 'Kelola Master Data & SLA' },
   { key: 'audit_log', label: 'Lihat Audit Log' },
   { key: 'manajemen_user_role', label: 'Kelola User & RBAC' },
-  { key: 'akses_lintas_unit', label: 'Akses Semua 15 Unit' },
+  { key: 'akses_lintas_unit', label: 'Akses Semua 14 Unit' },
 ];
 
 const ROLES: RoleCode[] = [
@@ -513,7 +513,7 @@ export function UsersRbacView({ currentUser, onRbacUpdated, onFreshHospitalReset
                 <td className="py-3 px-4 text-xs font-medium text-[#15803D] dark:text-[#34D399]">{ROLE_LABELS[u.role]}</td>
                 <td className="py-3 px-4 text-xs text-[#55695E] dark:text-[#9BB2A5]">
                   {u.unitCode === 'ALL'
-                    ? 'Semua 15 Unit'
+                    ? 'Semua 14 Unit'
                     : u.unitCode === 'RI'
                       ? `Rawat Inap · ${u.ranapZone ? RANAP_ZONE_MAP[u.ranapZone]?.nama : 'Semua 5 Zona'}`
                       : u.unitCode === 'RJ'
@@ -587,7 +587,7 @@ export function UsersRbacView({ currentUser, onRbacUpdated, onFreshHospitalReset
                 <span>Yang Dikosongkan (Menjadi 0)</span>
               </div>
               <ul className="text-xs text-[#4B5E54] dark:text-[#A9BEB2] space-y-1 list-disc list-inside leading-relaxed">
-                <li>Data pasien, episode & transaksi seluruh 15 unit (IGD, Rajal, Ranap, PONEK/VK, ICU/PICU/NICU/Perina, IBS, Lab & NUHA, Radiologi, Farmasi, Gizi, Rehab, CSSD, PJZ)</li>
+                <li>Data pasien, episode & transaksi seluruh 14 unit (IGD, Rajal, Ranap, PONEK/VK, ICU/PICU/NICU/Perina, IBS, Lab & NUHA, Radiologi, Farmasi, Gizi, Rehab, CSSD, PJZ)</li>
                 <li>Catatan visite, asuhan kebidanan/Fatmawati, PMI/QC, SKP, lingkungan OK & rujukan eksternal</li>
                 <li>Stok kantong darah, restok & permintaan darah BDRS serta klaim & kunci periode RM/Casemix</li>
                 <li>Capaian bulanan PMKP, laporan IKP, survei budaya, rujukan lintas unit, notifikasi, riwayat laporan & audit log</li>
@@ -603,7 +603,7 @@ export function UsersRbacView({ currentUser, onRbacUpdated, onFreshHospitalReset
                 <li>Seluruh akun pengguna, profil & matriks hak akses (RBAC)</li>
                 <li>Master tempat tidur Rawat Inap, IGD, PONEK/VK, ICU/PICU/NICU/Perina & Kamar OK IBS (status otomatis kembali ke <strong>READY</strong>)</li>
                 <li>Master poliklinik, dokter & DPJP, staf unit, modalitas, jaminan, target mutu/SLA & penandatangan</li>
-                <li>Katalog 146 pemeriksaan Radiologi, 253 pemeriksaan Lab Perda, tindakan IBS & komponen/UTD BDRS</li>
+                <li>Katalog 260 pemeriksaan Radiologi Perda 2025, 253 pemeriksaan Lab Perda, tindakan IBS & komponen/UTD BDRS</li>
               </ul>
             </div>
           </div>
@@ -748,16 +748,16 @@ export function UsersRbacView({ currentUser, onRbacUpdated, onFreshHospitalReset
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl w-full max-w-md p-6 space-y-4 shadow-xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">Buat Akun 15 Unit + Manajemen + 5 Zona</h3>
+              <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">Buat Akun 14 Unit + Manajemen + 5 Zona</h3>
               <button type="button" onClick={() => setShowBulkModal(false)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] leading-relaxed">
-              Sistem akan membuat <strong>22 akun username-only</strong> secara otomatis (<span className="font-mono">manajemen</span>,{' '}
+              Sistem akan membuat <strong>21 akun username-only</strong> secara otomatis (<span className="font-mono">manajemen</span>,{' '}
               <span className="font-mono">radiologi</span>, <span className="font-mono">lab</span>, <span className="font-mono">farmasi</span>,{' '}
               <span className="font-mono">gizi</span>, <span className="font-mono">rehab</span>, <span className="font-mono">bdrs</span>,{' '}
-              <span className="font-mono">rm</span>, <span className="font-mono">cssd</span>, <span className="font-mono">jenazah</span>,{' '}
+              <span className="font-mono">cssd</span>, <span className="font-mono">jenazah</span>,{' '}
               <span className="font-mono">igd</span>, <span className="font-mono">rajal</span>, <span className="font-mono">ranap</span>,{' '}
               <span className="font-mono">icu</span>, <span className="font-mono">ibs</span>, <span className="font-mono">vk</span>,{' '}
               <span className="font-mono">bidan_ponek</span>, <span className="font-mono">koord_fatmawati</span>,{' '}

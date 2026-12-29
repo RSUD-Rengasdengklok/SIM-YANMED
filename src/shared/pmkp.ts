@@ -229,7 +229,7 @@ export const PMKP_UNITS: PmkpUnitDef[] = [
   { code: 'FAR', name: 'Instalasi Farmasi', shortName: 'Farmasi', isPmkpOnly: false, mappedHospitalUnitCode: 'FAR' },
   { code: 'RAD', name: 'Instalasi Radiologi', shortName: 'Radiologi', isPmkpOnly: false, mappedHospitalUnitCode: 'RAD' },
   { code: 'LAB', name: 'Instalasi Laboratorium', shortName: 'Laboratorium', isPmkpOnly: false, mappedHospitalUnitCode: 'LAB' },
-  { code: 'RM', name: 'Instalasi Rekam Medis', shortName: 'Rekam Medis', isPmkpOnly: false, mappedHospitalUnitCode: 'RM' },
+  { code: 'RM', name: 'Instalasi Rekam Medis (Khusus PMKP)', shortName: 'Rekam Medis', isPmkpOnly: true },
   { code: 'PENDAFTARAN', name: 'Unit Pendaftaran / TPP (Khusus PMKP)', shortName: 'Pendaftaran', isPmkpOnly: true },
   { code: 'CSSD', name: 'CSSD / IPSRS Alat Kesehatan', shortName: 'CSSD / IPSRS', isPmkpOnly: false, mappedHospitalUnitCode: 'CSSD' },
   { code: 'SANITASI', name: 'Unit Sanitasi & Kesling (Khusus PMKP)', shortName: 'Sanitasi', isPmkpOnly: true },
@@ -2256,7 +2256,7 @@ export const PMKP_INDICATORS: PmkpIndicatorDef[] = [
     unitMeasure: 'PERCENT',
     periodicity: 'MONTHLY',
     dataMode: 'AUTO_HYBRID',
-    autoSourceNote: 'Agregasi otomatis dari data RM (`state.rm`) & checklist RM (`rm_resume_24h`)',
+    autoSourceNote: 'Agregasi otomatis dari checklist mutu PMKP (`rm_resume_24h`)',
     profile: {
       dasarPemikiran: 'Permenkes 6/2024 SPM RS; resume medis lengkap <= 24 jam menjaga kesinambungan informasi klinis dan kelancaran klaim.',
       dimensiMutu: 'Kesinambungan Pelayanan, Efisiensi, Ketepatan Waktu',

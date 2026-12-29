@@ -391,7 +391,7 @@ export function saveBrandLogos(cfg: BrandLogosConfig): void {
 }
 
 // =========================================================================
-// ADAPTER 1: PUSAT LAPORAN UTAMA (15 UNIT / PER UNIT YANMED & PENUNJANG)
+// ADAPTER 1: PUSAT LAPORAN UTAMA (14 UNIT / PER UNIT YANMED & PENUNJANG)
 // =========================================================================
 export function buildMainReportDataset(
   analytics: AnalyticsSummary,
@@ -469,7 +469,7 @@ export function buildMainReportDataset(
   const operationalComparisonTable: ReportTableBlock = isAll
     ? {
         id: 'tabel-3-2',
-        title: 'Tabel 3.2. Komparasi Volume & Kepatuhan SLA Lintas 15 Unit Pelayanan',
+        title: 'Tabel 3.2. Komparasi Volume & Kepatuhan SLA Lintas 14 Unit Pelayanan',
         columns: ['No', 'Unit Pelayanan / Penunjang', 'Kategori', 'Total', 'Antrean', 'SLA %', 'Target', 'Status'],
         rows: analytics.byUnit.map((u, idx) => [
           String(idx + 1),
@@ -483,7 +483,7 @@ export function buildMainReportDataset(
         ]),
         totalRow: [
           '',
-          'TOTAL / RATA-RATA 15 UNIT',
+          'TOTAL / RATA-RATA 14 UNIT',
           'Gabungan',
           analytics.kpi.totalKunjungan.toLocaleString('id-ID'),
           String(analytics.kpi.menungguVerifikasi),

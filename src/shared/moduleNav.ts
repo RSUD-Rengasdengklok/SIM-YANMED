@@ -8,7 +8,6 @@ export type TabbedModuleKey =
   | 'radiologi'
   | 'ibs'
   | 'laboratorium'
-  | 'rm'
   | 'pmkp'
   | 'master';
 
@@ -71,6 +70,7 @@ export const MODULE_SUB_TABS: Record<TabbedModuleKey, SubTabDefinition[]> = {
   radiologi: [
     { key: 'dashboard', label: 'Dashboard' },
     { key: 'transaksi', label: 'Data & Log' },
+    { key: 'survey_identifikasi', label: 'Survey Identifikasi (INM)', shortLabel: 'Survey INM' },
     { key: 'laporan', label: 'Laporan PDF/PPT', shortLabel: 'Laporan' },
     { key: 'master', label: 'Master Data' },
   ],
@@ -93,14 +93,6 @@ export const MODULE_SUB_TABS: Record<TabbedModuleKey, SubTabDefinition[]> = {
     { key: 'nuha', label: 'Import NUHA F1/F3', shortLabel: 'Import NUHA' },
     { key: 'report', label: 'Laporan PDF/PPTX', shortLabel: 'Laporan' },
     { key: 'master', label: 'Master 253 Perda', shortLabel: 'Master' },
-  ],
-  rm: [
-    { key: 'dashboard', label: 'Ringkasan Dashboard', shortLabel: 'Dashboard' },
-    { key: 'monitoring', label: 'Tabel Monitoring', shortLabel: 'Monitoring' },
-    { key: 'konsul', label: 'Konsul 2 DPJP' },
-    { key: 'pending', label: 'Pending T1 & T2' },
-    { key: 'import', label: 'Import Cerdas' },
-    { key: 'locks', label: 'Kunci Periode' },
   ],
   pmkp: [
     { key: 'INM', label: 'INM Kemenkes' },

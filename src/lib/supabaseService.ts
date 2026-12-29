@@ -47,7 +47,7 @@ import { fetchPublicIbsTvSupabase, handleIbsSupabaseRequest } from './ibsSupabas
 import { fetchPublicLabTvSupabase, handleLabSupabaseRequest } from './labSupabase';
 import { fetchPublicPonekTvSupabase, handlePonekSupabaseRequest } from './ponekSupabase';
 import { handlePmkpSupabaseRequest } from './pmkpSupabase';
-import { handleRmSupabaseRequest } from './rmSupabase';
+import { handleRadiologiSupabaseRequest } from './radiologiSupabase';
 import { normalizeRanapZone } from '../shared/ranap';
 import { resetFreshHospitalSupabase } from './freshHospitalReset';
 import { collectAndMaskPiiClone } from '../shared/patientPrivacy';
@@ -70,6 +70,7 @@ const SKIP_SUPABASE_PII_MASK_PREFIXES = [
   '/api/admin',
   '/api/ai',
   '/api/reports/log',
+  '/api/radiologi/sync-perda-2025',
 ];
 
 export { fetchPublicRajalTvSupabase, fetchPublicIbsTvSupabase, fetchPublicLabTvSupabase, fetchPublicPonekTvSupabase };
@@ -79,6 +80,7 @@ let cachedPermissions: RolePermissionsMap = structuredClone(DEFAULT_ROLE_PERMISS
 let cachedTargets: QualityTargets = buildDefaultTargets();
 let cachedRecords: ServiceRecord[] = [];
 let cachedReferrals: CrossUnitReferral[] = [];
+let cachedExams: ExamMasterItem[] = [];
 
 export const INTERNAL_EMAIL_DOMAIN = 'rsud-rengasdengklok.local';
 
@@ -305,6 +307,8 @@ function rowsToMasterBundle(rows: Record<string, unknown>[]): { master: MasterDa
         nama: String(row.nama),
         modalitas: String(attr.modalitas || ''),
         isThorax: Boolean(attr.isThorax),
+        tarifRp: attr.tarifRp !== undefined ? Number(attr.tarifRp) : undefined,
+        kelompokTarif: attr.kelompokTarif ? String(attr.kelompokTarif) : undefined,
         unitCode: String(row.unit_code || 'RAD') as UnitCode,
         statusAktif,
       });
@@ -707,6 +711,7 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
 
     const { master, targets } = rowsToMasterBundle((masterRes.data || []) as Record<string, unknown>[]);
     cachedTargets = targets;
+    cachedExams = master.pemeriksaan;
     cachedRecords = ((recRes.data || []) as Record<string, unknown>[]).map(mapDbRecord);
     cachedReferrals = ((refRes.data || []) as Record<string, unknown>[]).map(mapDbReferral);
 
@@ -723,7 +728,7 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
       notifications: ((notifRes.data || []) as Record<string, unknown>[]).map(mapDbNotification),
       auditLogs: ((auditRes.data || []) as Record<string, unknown>[]).map(mapDbAudit),
       reportLogs: ((repRes.data || []) as Record<string, unknown>[]).map(mapDbReportLog),
-      analytics: computeAnalytics(cachedRecords, targets, unitScope, filter),
+      analytics: computeAnalytics(cachedRecords, targets, unitScope, filter, cachedExams),
     } as unknown as T;
   }
 
@@ -733,7 +738,7 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     const unitScope: UnitCode | 'ALL' = isAll
       ? reqUnit !== 'ALL' && reqUnit in UNIT_MAP ? (reqUnit as UnitCode) : 'ALL'
       : user.unitCode === 'ALL' ? 'RAD' : user.unitCode;
-    return computeAnalytics(cachedRecords, cachedTargets, unitScope, parseFilterFromParams(params)) as unknown as T;
+    return computeAnalytics(cachedRecords, cachedTargets, unitScope, parseFilterFromParams(params), cachedExams) as unknown as T;
   }
 
   // ---- Records CRUD ----
@@ -1140,7 +1145,12 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
         : kind === 'staff'
           ? { nipStr: body.nipStr || '', jabatan: body.jabatan || '', kontak: body.kontak || '', jadwal: body.jadwal || '' }
           : kind === 'exam'
-            ? { modalitas: body.modalitas || '', isThorax: Boolean(body.isThorax) }
+            ? {
+                modalitas: body.modalitas || '',
+                isThorax: Boolean(body.isThorax),
+                tarifRp: body.tarifRp !== undefined && body.tarifRp !== '' ? Number(body.tarifRp) : 0,
+                kelompokTarif: body.kelompokTarif ? String(body.kelompokTarif) : '',
+              }
             : { ruangan: body.ruangan || '' };
     const { error } = await sb.from('master_data').upsert({
       id: `${prefix}-${kode}`,
@@ -1154,6 +1164,7 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     if (error) throw new Error(error.message);
     const { data: rows } = await sb.from('master_data').select('*');
     const { master } = rowsToMasterBundle((rows || []) as Record<string, unknown>[]);
+    cachedExams = master.pemeriksaan;
     return { master } as unknown as T;
   }
 
@@ -1164,6 +1175,7 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     await sb.from('master_data').delete().eq('id', `${prefix}-${decodeURIComponent(id)}`);
     const { data: rows } = await sb.from('master_data').select('*');
     const { master } = rowsToMasterBundle((rows || []) as Record<string, unknown>[]);
+    cachedExams = master.pemeriksaan;
     return { master } as unknown as T;
   }
 
@@ -1470,11 +1482,6 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
     return igdHandled;
   }
 
-  const rmHandled = await handleRmSupabaseRequest<T>(rawPath, method, body, cachedProfile);
-  if (rmHandled !== null) {
-    return rmHandled;
-  }
-
   const ipiHandled = await handleIpiSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
   if (ipiHandled !== null) {
     return ipiHandled;
@@ -1498,6 +1505,21 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const ponekHandled = await handlePonekSupabaseRequest<T>(rawPath, params, method, body, cachedProfile);
   if (ponekHandled !== null) {
     return ponekHandled;
+  }
+
+  const radHandled = await handleRadiologiSupabaseRequest<T>(
+    rawPath,
+    params,
+    method,
+    body,
+    user,
+    rowsToMasterBundle
+  );
+  if (radHandled !== null) {
+    if (rawPath === '/api/radiologi/sync-perda-2025' && radHandled && typeof radHandled === 'object' && 'master' in radHandled) {
+      cachedExams = ((radHandled as { master?: MasterDataBundle }).master?.pemeriksaan) || cachedExams;
+    }
+    return radHandled;
   }
 
   const pmkpHandled = await handlePmkpSupabaseRequest<T>(

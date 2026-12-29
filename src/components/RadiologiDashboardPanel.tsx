@@ -6,6 +6,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Legend,
   Line,
   LineChart,
@@ -21,10 +22,12 @@ import {
   ArrowRight,
   Clock,
   Layers,
+  Wallet,
 } from 'lucide-react';
 import type { AnalyticsSummary } from '../shared/types';
 import { ASAL_PASIEN_DEFAULT, JAMINAN_DEFAULT } from '../shared/unitsData';
 import { formatPct } from '../shared/dateUtils';
+import { formatRupiah, formatRupiahCompact } from '../shared/radiologi';
 
 interface RadiologiDashboardPanelProps {
   analytics: AnalyticsSummary;
@@ -32,7 +35,7 @@ interface RadiologiDashboardPanelProps {
   onOpenQueue: () => void;
 }
 
-type RecapTab = 'shift' | 'usia' | 'gender' | 'jaminan' | 'asal' | 'exams';
+type RecapTab = 'shift' | 'usia' | 'gender' | 'jaminan' | 'asal' | 'pendapatan' | 'exams';
 
 const CHART_PALETTE = [
   '#15803D',
@@ -164,10 +167,39 @@ export function RadiologiDashboardPanel({
       : 'bg-red-50/80 dark:bg-red-950/35 text-[#DC2626] dark:text-red-300 font-bold';
   };
 
+  const monthlyRevenueData = useMemo(
+    () =>
+      monthlyBreakdown.map((m) => ({
+        bulan: m.shortLabel,
+        pendapatan: m.pendapatan || 0,
+        label: (m.pendapatan || 0) > 0 ? formatRupiahCompact(m.pendapatan || 0) : '',
+      })),
+    [monthlyBreakdown]
+  );
+
+  const revenueByModEntries = useMemo(
+    () =>
+      Object.entries(analytics.pendapatanByModalitas || {}).sort((a, b) => b[1] - a[1]),
+    [analytics.pendapatanByModalitas]
+  );
+
+  const revenueByJaminanEntries = useMemo(
+    () =>
+      Object.entries(analytics.pendapatanByJaminan || {}).sort((a, b) => b[1] - a[1]),
+    [analytics.pendapatanByJaminan]
+  );
+
+  const totalPeriodRevenue = kpi.totalPendapatan || 0;
+  const totalAnnualRevenue = annualQualitySummary.totalPendapatan || 0;
+  const totalExamRevenue = useMemo(
+    () => analytics.allActiveExams.reduce((acc, e) => acc + (e.pendapatan || 0), 0),
+    [analytics.allActiveExams]
+  );
+
   return (
     <div className="space-y-6">
-      {/* 4 KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {/* 5 KPI Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
         <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-5 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#55695E] dark:text-[#9BB2A5]">
@@ -247,7 +279,161 @@ export function RadiologiDashboardPanel({
             </button>
           </div>
         </div>
+
+        <div className="rounded-2xl bg-[#ECFDF5] dark:bg-[#10251C] border border-[#A7F3D0] dark:border-[#1F4A38] p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#065F46] dark:text-emerald-300">
+              Total Pendapatan
+            </span>
+            <Wallet className="w-4 h-4 text-[#059669] dark:text-[#34D399]" />
+          </div>
+          <div>
+            <p className="text-lg sm:text-xl font-extrabold font-mono tabular-nums text-[#064E3B] dark:text-emerald-200 leading-tight">
+              {formatRupiah(totalPeriodRevenue)}
+            </p>
+            <p className="text-[11px] text-[#065F46]/80 dark:text-emerald-300/80 mt-1">
+              Rata-rata: <span className="font-mono font-bold">{formatRupiah(kpi.rataTarif || 0)}</span> / tind.
+            </p>
+          </div>
+        </div>
       </div>
+
+      {/* Revenue Monthly Chart + Modality/Jaminan Breakdown */}
+      <section className="space-y-4">
+        <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+                Tren Total Pendapatan Radiologi Bulanan ({annualYear})
+              </h3>
+              <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                Basis 260 tarif resmi Perda Kab. Karawang No. 6 Tahun 2025 (+ alias transaksi lama)
+              </p>
+            </div>
+            <div className="px-3 py-1.5 rounded-xl bg-[#ECFDF5] dark:bg-[#10251C] border border-[#A7F3D0] dark:border-[#1F4A38] text-xs font-bold font-mono text-[#065F46] dark:text-[#34D399] self-start sm:self-auto whitespace-nowrap">
+              Total {annualYear}: {formatRupiah(totalAnnualRevenue)}
+            </div>
+          </div>
+
+          <div className="h-[260px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={monthlyRevenueData} margin={{ top: 22, right: 12, left: 6, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+                <XAxis dataKey="bulan" tick={{ fill: axisColor, fontSize: 11 }} axisLine={false} tickLine={false} />
+                <YAxis
+                  tick={{ fill: axisColor, fontSize: 11 }}
+                  axisLine={false}
+                  tickLine={false}
+                  tickFormatter={(v) => formatRupiahCompact(Number(v || 0))}
+                />
+                <Tooltip
+                  contentStyle={tooltipStyle}
+                  formatter={(v) => [formatRupiah(Number(v || 0)), 'Pendapatan']}
+                />
+                <Bar dataKey="pendapatan" name="Pendapatan (Rp)" fill="#059669" radius={[6, 6, 0, 0]}>
+                  <LabelList
+                    dataKey="label"
+                    position="top"
+                    fill={darkMode ? '#6EE7B7' : '#065F46'}
+                    fontSize={10}
+                    fontWeight={700}
+                  />
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+                Pendapatan per Modalitas
+              </h4>
+              <span className="text-[11px] font-mono text-[#55695E] dark:text-[#9BB2A5]">
+                Periode terpilih
+              </span>
+            </div>
+            {revenueByModEntries.length === 0 ? (
+              <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] py-4 text-center">
+                Belum ada transaksi pendapatan pada periode ini.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {revenueByModEntries.map(([name, val], idx) => {
+                  const pct = totalPeriodRevenue > 0 ? (val / totalPeriodRevenue) * 100 : 0;
+                  return (
+                    <div key={name} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-[#0F1E17] dark:text-white truncate">{name}</span>
+                        <span className="font-mono tabular-nums font-bold text-[#065F46] dark:text-[#34D399] whitespace-nowrap">
+                          {formatRupiah(val)}{' '}
+                          <span className="text-[10px] font-normal text-[#55695E] dark:text-[#9BB2A5]">
+                            ({pct.toFixed(1)}%)
+                          </span>
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#EEF3F0] dark:bg-[#1D2F27] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${Math.min(100, pct)}%`,
+                            backgroundColor: CHART_PALETTE[idx % CHART_PALETTE.length],
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+                Pendapatan per Jenis Jaminan
+              </h4>
+              <span className="text-[11px] font-mono text-[#55695E] dark:text-[#9BB2A5]">
+                Periode terpilih
+              </span>
+            </div>
+            {revenueByJaminanEntries.length === 0 ? (
+              <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] py-4 text-center">
+                Belum ada transaksi pendapatan pada periode ini.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {revenueByJaminanEntries.map(([name, val], idx) => {
+                  const pct = totalPeriodRevenue > 0 ? (val / totalPeriodRevenue) * 100 : 0;
+                  return (
+                    <div key={name} className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-[#0F1E17] dark:text-white truncate">{name}</span>
+                        <span className="font-mono tabular-nums font-bold text-[#1D4ED8] dark:text-blue-400 whitespace-nowrap">
+                          {formatRupiah(val)}{' '}
+                          <span className="text-[10px] font-normal text-[#55695E] dark:text-[#9BB2A5]">
+                            ({pct.toFixed(1)}%)
+                          </span>
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#EEF3F0] dark:bg-[#1D2F27] overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${Math.min(100, pct)}%`,
+                            backgroundColor: CHART_PALETTE[(idx + 1) % CHART_PALETTE.length],
+                          }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* Daily Visit Trend Chart */}
       <section className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-5 space-y-4">
@@ -700,6 +886,7 @@ export function RadiologiDashboardPanel({
                 ['gender', 'Jenis Kelamin'],
                 ['jaminan', 'Jaminan'],
                 ['asal', 'Asal Pasien'],
+                ['pendapatan', 'Pendapatan (Rp)'],
                 ['exams', 'Pemeriksaan Aktif'],
               ] as const
             ).map(([k, lbl]) => (
@@ -720,29 +907,90 @@ export function RadiologiDashboardPanel({
         </div>
 
         <div className="overflow-x-auto">
-          {recapTab === 'exams' ? (
-            <table className="w-full text-xs border-collapse">
+          {recapTab === 'pendapatan' ? (
+            <table className="w-full text-xs border-collapse min-w-[1060px]">
+              <thead>
+                <tr className="bg-[#F6FAF7] dark:bg-[#0D1713] border-b border-[#DCE7DF] dark:border-[#1E3129] text-[10px] font-bold uppercase tracking-wider text-[#55695E] dark:text-[#9BB2A5]">
+                  <th className="py-2.5 px-3 text-left min-w-[170px]">Komponen</th>
+                  {monthlyBreakdown.map((m) => (
+                    <th key={m.bulanKey} className="py-2.5 px-2 text-right font-mono">
+                      {m.shortLabel.toUpperCase()}
+                    </th>
+                  ))}
+                  <th className="py-2.5 px-3 text-right font-mono">TOTAL</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27] font-mono tabular-nums">
+                <tr className="hover:bg-[#F7FAF8] dark:hover:bg-[#15241D]">
+                  <td className="py-2 px-3 font-sans font-medium text-[#0F1E17] dark:text-white">
+                    Jumlah Tindakan
+                  </td>
+                  {monthlyBreakdown.map((m) => (
+                    <td key={m.bulanKey} className="py-2 px-2 text-right">{m.total || '-'}</td>
+                  ))}
+                  <td className="py-2 px-3 text-right font-bold text-[#0F1E17] dark:text-white">
+                    {monthlyBreakdown.reduce((s, m) => s + m.total, 0)}
+                  </td>
+                </tr>
+                <tr className="bg-[#ECFDF5]/60 dark:bg-[#10251C]/60 font-semibold">
+                  <td className="py-2.5 px-3 font-sans font-bold text-[#064E3B] dark:text-emerald-200">
+                    Pendapatan (Rp)
+                  </td>
+                  {monthlyBreakdown.map((m) => (
+                    <td key={m.bulanKey} className="py-2.5 px-2 text-right whitespace-nowrap text-[#065F46] dark:text-[#34D399]">
+                      {(m.pendapatan || 0) > 0 ? formatRupiahCompact(m.pendapatan || 0) : '-'}
+                    </td>
+                  ))}
+                  <td className="py-2.5 px-3 text-right whitespace-nowrap font-extrabold text-[#064E3B] dark:text-emerald-200">
+                    {formatRupiah(totalAnnualRevenue)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          ) : recapTab === 'exams' ? (
+            <table className="w-full text-xs border-collapse min-w-[640px]">
               <thead>
                 <tr className="bg-[#F6FAF7] dark:bg-[#0D1713] border-b border-[#DCE7DF] dark:border-[#1E3129] text-[10px] font-bold uppercase tracking-wider text-[#55695E] dark:text-[#9BB2A5]">
                   <th className="py-2.5 px-4 text-center w-12">No</th>
                   <th className="py-2.5 px-4 text-left">Jenis Pemeriksaan Aktif</th>
-                  <th className="py-2.5 px-4 text-right w-28">Jumlah</th>
+                  <th className="py-2.5 px-4 text-right whitespace-nowrap">Tarif Satuan</th>
+                  <th className="py-2.5 px-4 text-right w-24">Jumlah</th>
+                  <th className="py-2.5 px-4 text-right whitespace-nowrap">Total Pendapatan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EEF3F0] dark:divide-[#1D2F27]">
                 {analytics.allActiveExams.length > 0 ? (
-                  analytics.allActiveExams.map((ex, i) => (
-                    <tr key={ex.nama} className="hover:bg-[#F7FAF8] dark:hover:bg-[#15241D]">
-                      <td className="py-2 px-4 text-center font-mono text-[#55695E]">{i + 1}</td>
-                      <td className="py-2 px-4 font-medium text-[#0F1E17] dark:text-white">{ex.nama}</td>
-                      <td className="py-2 px-4 text-right font-mono tabular-nums font-bold text-[#15803D] dark:text-[#34D399]">
-                        {ex.jumlah}
+                  <>
+                    {analytics.allActiveExams.map((ex, i) => (
+                      <tr key={ex.nama} className="hover:bg-[#F7FAF8] dark:hover:bg-[#15241D]">
+                        <td className="py-2 px-4 text-center font-mono text-[#55695E]">{i + 1}</td>
+                        <td className="py-2 px-4 font-medium text-[#0F1E17] dark:text-white">{ex.nama}</td>
+                        <td className="py-2 px-4 text-right font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5] whitespace-nowrap">
+                          {formatRupiah(ex.tarif || 0)}
+                        </td>
+                        <td className="py-2 px-4 text-right font-mono tabular-nums font-bold text-[#0F1E17] dark:text-white">
+                          {ex.jumlah}
+                        </td>
+                        <td className="py-2 px-4 text-right font-mono tabular-nums font-bold text-[#065F46] dark:text-[#34D399] whitespace-nowrap">
+                          {formatRupiah(ex.pendapatan || 0)}
+                        </td>
+                      </tr>
+                    ))}
+                    <tr className="bg-[#F6FAF7] dark:bg-[#0D1713] font-bold">
+                      <td colSpan={3} className="py-2.5 px-4 text-right text-[#0F1E17] dark:text-white">
+                        TOTAL PERIODE
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#0F1E17] dark:text-white">
+                        {analytics.allActiveExams.reduce((s, e) => s + e.jumlah, 0)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#065F46] dark:text-[#34D399] whitespace-nowrap">
+                        {formatRupiah(totalExamRevenue)}
                       </td>
                     </tr>
-                  ))
+                  </>
                 ) : (
                   <tr>
-                    <td colSpan={3} className="py-8 text-center text-[#55695E] dark:text-[#9BB2A5]">
+                    <td colSpan={5} className="py-8 text-center text-[#55695E] dark:text-[#9BB2A5]">
                       Belum ada pemeriksaan pada periode terpilih.
                     </td>
                   </tr>

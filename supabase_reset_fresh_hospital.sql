@@ -54,6 +54,7 @@ DECLARE
     'pmkp_entries',
     'pmkp_ikp_reports',
     'pmkp_culture_surveys',
+    'rad_survey_identifikasi',
     'patient_pii_vault'
   ];
 BEGIN

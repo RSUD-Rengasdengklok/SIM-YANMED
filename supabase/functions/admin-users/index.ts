@@ -10,7 +10,7 @@ const ALLOWED_ORIGINS = [
 
 const VALID_ROLES = ['SUPER_ADMIN', 'MANAJEMEN', 'KEPALA_UNIT', 'STAF_UNIT'] as const;
 const VALID_UNITS = [
-  'ALL', 'RAD', 'LAB', 'FAR', 'GIZ', 'REH', 'BDR', 'RM', 'CSSD', 'PJZ',
+  'ALL', 'RAD', 'LAB', 'FAR', 'GIZ', 'REH', 'BDR', 'CSSD', 'PJZ',
   'IGD', 'RJ', 'RI', 'ICU', 'IBS', 'VK',
 ] as const;
 
@@ -33,7 +33,6 @@ const ALL_UNIT_ACCOUNTS: UnitAccountPreset[] = [
   { username: 'gizi', namaLengkap: 'Koordinator Gizi', jabatan: 'Koordinator Instalasi Gizi', role: 'KEPALA_UNIT', unitCode: 'GIZ' },
   { username: 'rehab', namaLengkap: 'Koordinator Rehab Medik', jabatan: 'Koordinator Rehab Medik', role: 'KEPALA_UNIT', unitCode: 'REH' },
   { username: 'bdrs', namaLengkap: 'Koordinator Bank Darah (BDRS)', jabatan: 'Koordinator BDRS', role: 'KEPALA_UNIT', unitCode: 'BDR' },
-  { username: 'rm', namaLengkap: 'Koordinator Rekam Medis', jabatan: 'Koordinator Rekam Medis', role: 'KEPALA_UNIT', unitCode: 'RM' },
   { username: 'cssd', namaLengkap: 'Koordinator CSSD', jabatan: 'Koordinator CSSD', role: 'KEPALA_UNIT', unitCode: 'CSSD' },
   { username: 'jenazah', namaLengkap: 'Koordinator Pemulasaraan Jenazah', jabatan: 'Koordinator Pemulasaraan Jenazah', role: 'KEPALA_UNIT', unitCode: 'PJZ' },
   { username: 'igd', namaLengkap: 'Koordinator IGD 24 Jam', jabatan: 'Koordinator IGD', role: 'KEPALA_UNIT', unitCode: 'IGD' },

@@ -170,7 +170,7 @@ export function RecordModal({
       setSelectedIcd10(parsed10 ? { code: parsed10.code, display: parsed10.display } : null);
       const parsed9 = parseIcdTagFromText('icd9', editRecord.nilaiTambahan || '');
       setSelectedIcd9(
-        parsed9 && (editRecord.unitCode === 'RM' || editRecord.unitCode === 'IBS')
+        parsed9 && editRecord.unitCode === 'IBS'
           ? { code: parsed9.code, display: parsed9.display }
           : null
       );
@@ -445,7 +445,7 @@ export function RecordModal({
                     setUnitCode(next);
                     setJenisPemeriksaan('');
                     setModalitas(UNIT_MAP[next].defaultLocations[0] || '');
-                    if (next !== 'RM' && next !== 'IBS') {
+                    if (next !== 'IBS') {
                       setSelectedIcd9(null);
                       setNilaiTambahan((prev) => applyIcdTagToText('icd9', prev, null));
                     }
@@ -837,7 +837,7 @@ export function RecordModal({
             )}
 
             <div className="sm:col-span-3 pt-2 border-t border-[#E2E9E5] dark:border-[#22362D] grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className={unitCode === 'RM' || unitCode === 'IBS' ? '' : 'sm:col-span-2'}>
+              <div className={unitCode === 'IBS' ? '' : 'sm:col-span-2'}>
                 <IcdAutocomplete
                   kind="icd10"
                   label="Diagnosis ICD-10 (Opsional · 25 Tersering + 18.542 Resmi)"
@@ -859,7 +859,7 @@ export function RecordModal({
                 />
               </div>
 
-              {(unitCode === 'RM' || unitCode === 'IBS') && (
+              {unitCode === 'IBS' && (
                 <div>
                   <IcdAutocomplete
                     kind="icd9"
@@ -874,7 +874,7 @@ export function RecordModal({
                       setSelectedIcd9(null);
                       setNilaiTambahan((prev) => applyIcdTagToText('icd9', prev, null));
                     }}
-                    helperText="Khusus Rekam Medis & IBS. Tersimpan rapi di ringkasan hasil/tindakan."
+                    helperText="Khusus IBS. Tersimpan rapi di ringkasan hasil/tindakan."
                   />
                 </div>
               )}

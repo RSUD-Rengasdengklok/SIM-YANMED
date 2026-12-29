@@ -34,7 +34,7 @@ export function EditProfileModal({
   if (!open) return null;
 
   const unitLabel =
-    user.unitCode === 'ALL' ? 'Akses Lintas 15 Unit' : UNIT_MAP[user.unitCode]?.name || user.unitCode;
+    user.unitCode === 'ALL' ? 'Akses Lintas 14 Unit' : UNIT_MAP[user.unitCode]?.name || user.unitCode;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

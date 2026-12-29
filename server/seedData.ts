@@ -14,12 +14,9 @@ import {
   MasterDataBundle,
   NotificationItem,
   QualityTargets,
+  RadiologiSurveyIdentifikasiRecord,
   RanapBootstrapBundle,
   ReportLogItem,
-  RmClaimInap,
-  RmClaimJalan,
-  RmClaimPending,
-  RmDataLock,
   RolePermissionsMap,
   ServiceRecord,
   UnitCode,
@@ -86,13 +83,6 @@ export interface IgdStateBundle {
   patients: IgdPatient[];
 }
 
-export interface RmStateBundle {
-  inap: RmClaimInap[];
-  jalan: RmClaimJalan[];
-  pending: RmClaimPending[];
-  locks: RmDataLock[];
-}
-
 export interface IpiStateBundle {
   beds: IpiBed[];
   episodes: IpiEpisode[];
@@ -114,7 +104,6 @@ export interface PersistedState {
   bdrs?: BdrsBootstrapBundle;
   ranap?: RanapBootstrapBundle;
   igd?: IgdStateBundle;
-  rm?: RmStateBundle;
   ipi?: IpiStateBundle;
   pmkp?: PmkpStateBundle;
   rajal?: RajalStateBundle;
@@ -122,6 +111,7 @@ export interface PersistedState {
   lab?: LabStateBundle;
   labNuha?: LabNuhaArchiveBundle;
   ponek?: PonekStateBundle;
+  radiologiSurvey?: RadiologiSurveyIdentifikasiRecord[];
 }
 
 export function createInitialIgdSeed(): IgdStateBundle {
@@ -129,15 +119,6 @@ export function createInitialIgdSeed(): IgdStateBundle {
     beds: DEFAULT_IGD_BEDS.map((b) => ({ ...b })),
     staff: createDefaultIgdStaff(),
     patients: [],
-  };
-}
-
-export function createInitialRmSeed(): RmStateBundle {
-  return {
-    inap: [],
-    jalan: [],
-    pending: [],
-    locks: [],
   };
 }
 
@@ -245,7 +226,6 @@ export function createInitialSeedState(): PersistedState {
     makeUser('USR-013', 'gizi', 'Fitria Lestari, S.Gz', 'Koordinator Gizi', 'KEPALA_UNIT', 'GIZ', 'gizi2026'),
     makeUser('USR-014', 'rehab', 'Arif Rahman, Ftr', 'Koordinator Rehab Medik', 'KEPALA_UNIT', 'REH', 'rehab2026'),
     makeUser('USR-015', 'bdrs', 'Budi Purnomo', 'Koordinator Teknis Bank Darah (BDRS)', 'KEPALA_UNIT', 'BDR', 'bdrs2026'),
-    makeUser('USR-016', 'rm', 'Indra Gunawan, A.Md.RMIK', 'Koordinator Rekam Medis', 'KEPALA_UNIT', 'RM', 'rm2026'),
     makeUser('USR-017', 'cssd', 'Supriadi, A.Md.Kep', 'Koordinator CSSD', 'KEPALA_UNIT', 'CSSD', 'cssd2026'),
     makeUser('USR-018', 'jenazah', 'M. Ridwan, S.Kom', 'Koordinator Pemulasaraan Jenazah', 'KEPALA_UNIT', 'PJZ', 'pjz2026'),
     makeUser('USR-019', 'koord_fatmawati', 'Koordinator Zona Fatmawati', 'Koordinator Zona Fatmawati (Lt. 3 · KIA)', 'STAF_UNIT', 'RI', 'ranap2026', 'Z01'),
@@ -284,10 +264,10 @@ export function createInitialSeedState(): PersistedState {
     notifications: [],
     auditLogs: [],
     reportLogs: [],
+    radiologiSurvey: [],
     bdrs: createInitialBdrsSeed(),
     ranap: createInitialRanapSeed(),
     igd: createInitialIgdSeed(),
-    rm: createInitialRmSeed(),
     ipi: createInitialIpiSeed(),
     pmkp: createInitialPmkpSeed(),
     rajal: createInitialRajalSeed(),

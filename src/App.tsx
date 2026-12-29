@@ -20,7 +20,6 @@ import {
   Eye,
   EyeOff,
   FileBarChart2,
-  FileCheck2,
   FlaskConical,
   HeartPulse,
   KeyRound,
@@ -65,10 +64,9 @@ import { canAccessIgdModule } from './shared/igd';
 import { canAccessPonekModule } from './shared/ponek';
 import { canAccessIpiModule, canManageIpiMaster } from './shared/ipi';
 import { canAccessRajalModule, canManageRajalMaster } from './shared/rajal';
-import { canAccessRadiologiModule } from './shared/radiologi';
+import { canAccessRadiologiModule, canAccessRadiologiSurvey } from './shared/radiologi';
 import { canAccessIbsModule } from './shared/ibs';
 import { canAccessLabModule } from './shared/lab';
-import { canAccessRmModule } from './shared/rmCasemix';
 import { isTabbedModule, MODULE_SUB_TABS, type TabbedModuleKey } from './shared/moduleNav';
 import { useModuleSubTabs } from './hooks/useModuleSubTabs';
 import { OpenSubTabsBar } from './components/OpenSubTabsBar';
@@ -137,9 +135,6 @@ const PonekView = lazy(() =>
 const IpiView = lazy(() =>
   import('./components/IpiView').then((m) => ({ default: m.IpiView }))
 );
-const RmView = lazy(() =>
-  import('./components/RmView').then((m) => ({ default: m.RmView }))
-);
 const PmkpView = lazy(() =>
   import('./components/PmkpView').then((m) => ({ default: m.PmkpView }))
 );
@@ -171,7 +166,6 @@ type NavTab =
   | 'radiologi'
   | 'ibs'
   | 'laboratorium'
-  | 'rm'
   | 'pmkp'
   | 'integrasi'
   | 'laporan'
@@ -234,7 +228,6 @@ export default function App() {
   const [rajalRefreshTick, setRajalRefreshTick] = useState(0);
   const [ibsRefreshTick, setIbsRefreshTick] = useState(0);
   const [labRefreshTick, setLabRefreshTick] = useState(0);
-  const [rmRefreshTick, setRmRefreshTick] = useState(0);
   const [pmkpRefreshTick, setPmkpRefreshTick] = useState(0);
   const [tvState, setTvState] = useState<{ open: boolean; defaultTab: TvSlideTab }>({
     open: false,
@@ -384,7 +377,6 @@ export default function App() {
     setRajalRefreshTick((n) => n + 1);
     setIbsRefreshTick((n) => n + 1);
     setLabRefreshTick((n) => n + 1);
-    setRmRefreshTick((n) => n + 1);
     setPmkpRefreshTick((n) => n + 1);
   }, []);
 
@@ -659,9 +651,6 @@ export default function App() {
           } else if (msg.event === 'lab:updated') {
             setLabRefreshTick((n) => n + 1);
             setPmkpRefreshTick((n) => n + 1);
-          } else if (msg.event === 'rm:updated') {
-            setRmRefreshTick((n) => n + 1);
-            setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'pmkp:updated') {
             setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'record:deleted') {
@@ -851,7 +840,6 @@ export default function App() {
   const canRadiologiSafe = user ? canAccessRadiologiModule(user) : false;
   const canIbsSafe = user ? canAccessIbsModule(user) : false;
   const canLabSafe = user ? canAccessLabModule(user) : false;
-  const canRmSafe = user ? canAccessRmModule(user) : false;
 
   const allowedSubTabsMap = useMemo<Partial<Record<TabbedModuleKey, string[]>>>(() => {
     if (!user) return {};
@@ -865,6 +853,7 @@ export default function App() {
       radiologi: MODULE_SUB_TABS.radiologi
         .filter(
           (d) =>
+            (d.key !== 'survey_identifikasi' || canAccessRadiologiSurvey(user)) &&
             (d.key !== 'laporan' || Boolean(permissions.generate_laporan)) &&
             (d.key !== 'master' || Boolean(permissions.master_data))
         )
@@ -899,7 +888,6 @@ export default function App() {
       bdrs: bdrsRefreshTick,
       ibs: ibsRefreshTick,
       lab: labRefreshTick,
-      rm: rmRefreshTick,
     }),
     [
       rajalRefreshTick,
@@ -910,7 +898,6 @@ export default function App() {
       bdrsRefreshTick,
       ibsRefreshTick,
       labRefreshTick,
-      rmRefreshTick,
     ]
   );
 
@@ -930,7 +917,6 @@ export default function App() {
     canAccessRadiologi: canRadiologiSafe,
     canAccessIbs: canIbsSafe,
     canAccessLab: canLabSafe,
-    canAccessRm: canRmSafe,
     analytics,
     unitTicks: overviewUnitTicks,
   });
@@ -997,7 +983,6 @@ export default function App() {
   const canRadiologi = canAccessRadiologiModule(user);
   const canIbs = canAccessIbsModule(user);
   const canLab = canAccessLabModule(user);
-  const canRm = canAccessRmModule(user);
 
   const navItems: Array<{ key: NavTab; label: string; shortLabel: string; icon: typeof LayoutGrid; show: boolean }> = [
     { key: 'ringkasan', label: 'Overview', shortLabel: 'Beranda', icon: LayoutGrid, show: can('dashboard') },
@@ -1011,7 +996,6 @@ export default function App() {
     { key: 'radiologi', label: 'Radiologi', shortLabel: 'Radiologi', icon: ScanLine, show: canRadiologi },
     { key: 'ibs', label: 'Kamar Operasi (IBS)', shortLabel: 'IBS / OK', icon: Scissors, show: canIbs },
     { key: 'laboratorium', label: 'Laboratorium', shortLabel: 'Lab', icon: FlaskConical, show: canLab },
-    { key: 'rm', label: 'Rekam Medis', shortLabel: 'Rekam Medis', icon: FileCheck2, show: canRm },
     { key: 'pmkp', label: 'Mutu PMKP', shortLabel: 'Mutu PMKP', icon: ClipboardCheck, show: can('dashboard') },
     { key: 'integrasi', label: 'Integrasi Rujukan', shortLabel: 'Integrasi', icon: ArrowLeftRight, show: can('integrasi_rujukan') },
     { key: 'laporan', label: 'Pusat Laporan', shortLabel: 'Laporan', icon: FileBarChart2, show: can('generate_laporan') },
@@ -1135,7 +1119,7 @@ export default function App() {
                   aria-label="Pilih Unit Dashboard"
                   className="hidden sm:block px-3 py-1.5 rounded-full bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] text-xs font-semibold text-[#0F1E17] dark:text-white max-w-[165px] cursor-pointer"
                 >
-                  <option value="ALL">Semua 15 Unit</option>
+                  <option value="ALL">Semua 14 Unit</option>
                   {HOSPITAL_UNITS.map((u) => (
                     <option key={u.code} value={u.code}>
                       {u.shortName}
@@ -1333,7 +1317,7 @@ export default function App() {
                             </p>
                             <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] truncate">
                               {user.unitCode === 'ALL'
-                                ? 'Akses Lintas 15 Unit'
+                                ? 'Akses Lintas 14 Unit'
                                 : UNIT_MAP[user.unitCode]?.shortName || user.unitCode}
                               {user.unitCode === 'RI' && user.ranapZone ? ` · ${RANAP_ZONE_MAP[user.ranapZone]?.nama}` : ''}
                             </p>
@@ -1421,7 +1405,6 @@ export default function App() {
                   canAccessRadiologi={canRadiologi}
                   canAccessIbs={canIbs}
                   canAccessLab={canLab}
-                  canAccessRm={canRm}
                   canAccessIntegrasi={can('integrasi_rujukan')}
                   canAccessLaporan={can('generate_laporan')}
                   canAccessMaster={can('master_data')}
@@ -1468,16 +1451,16 @@ export default function App() {
                   />
                 </div>
 
-                {/* 15-Unit Cross-Comparison Matrix (Below fold, RSUD Emerald styling) */}
+                {/* 14-Unit Cross-Comparison Matrix (Below fold, RSUD Emerald styling) */}
                 {unitScope === 'ALL' && (
                   <section className="space-y-4">
                     <div className="flex items-center gap-4">
                       <h3 className="text-[16px] font-bold text-[#0F1E17] dark:text-white whitespace-nowrap">
-                        Performa 15 Unit Pelayanan
+                        Performa 14 Unit Pelayanan
                       </h3>
                       <div className="flex-1 h-px bg-[#DCE7DF] dark:bg-[#1E3129]" />
                       <span className="text-xs font-mono text-[#15803D] dark:text-[#34D399] font-semibold whitespace-nowrap">
-                        6 Yanmed · 9 Penunjang
+                        6 Yanmed · 8 Penunjang
                       </span>
                     </div>
 
@@ -1538,7 +1521,7 @@ export default function App() {
                 <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div>
                     <h2 className="text-lg font-bold text-[#0F1E17] dark:text-white">
-                      Data Operasional {unitScope === 'ALL' ? 'Lintas 15 Unit' : UNIT_MAP[unitScope].name}
+                      Data Operasional {unitScope === 'ALL' ? 'Lintas 14 Unit' : UNIT_MAP[unitScope]?.name || unitScope}
                     </h2>
                     <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] mt-0.5">
                       Menampilkan {Math.min(filteredOpsRecords.length, 150)} dari {filteredOpsRecords.length} transaksi tercatat
@@ -1900,19 +1883,6 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'rm' && canAccessRmModule(user) && (
-                <RmView
-                  user={user}
-                  master={master}
-                  isDark={darkMode}
-                  refreshTrigger={rmRefreshTick}
-                  onToast={pushToast}
-                  externalActiveSubTab={getModuleState('rm').activeTab}
-                  externalOpenSubTabs={getModuleState('rm').openTabs}
-                  onExternalSubTabChange={(t) => openSubTab('rm', t)}
-                />
-              )}
-
               {activeTab === 'pmkp' && can('dashboard') && (
                 <PmkpView
                   user={user}
@@ -1957,7 +1927,6 @@ export default function App() {
                     setRajalRefreshTick((n) => n + 1);
                     setIbsRefreshTick((n) => n + 1);
                     setLabRefreshTick((n) => n + 1);
-                    setRmRefreshTick((n) => n + 1);
                     setPmkpRefreshTick((n) => n + 1);
                     await loadBootstrap(unitScope);
                   }}

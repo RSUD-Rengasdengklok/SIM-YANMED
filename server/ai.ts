@@ -92,8 +92,8 @@ export async function generateExecutiveSummary(
   const ai = getAiClient();
   const scopeLabel =
     analytics.unitScope === 'ALL'
-      ? 'Seluruh 15 Unit Pelayanan Medis & Penunjang Medis'
-      : UNIT_MAP[analytics.unitScope].name;
+      ? 'Seluruh 14 Unit Pelayanan Medis & Penunjang Medis'
+      : UNIT_MAP[analytics.unitScope]?.name || analytics.unitScope;
 
   // Send strictly aggregated, anonymized operational metrics (UU PDP compliant)
   const payload = {
@@ -168,7 +168,7 @@ export async function detectSlaAnomalies(
     model: 'gemini-helium',
     store: false,
     system_instruction:
-      'Anda adalah sistem deteksi dini SLA & bottleneck operasional RSUD Rengasdengklok. Identifikasi hingga 4 anomali paling penting dari data agregat 15 unit (misal unit dengan capaian SLA di bawah target, antrean panjang, kasus kritis belum ditangani, atau angka reject film tinggi). Gunakan kode unit valid (RAD, LAB, FAR, GIZ, REH, BDR, RM, CSSD, PJZ, IGD, RJ, RI, ICU, IBS, VK, atau ALL).',
+      'Anda adalah sistem deteksi dini SLA & bottleneck operasional RSUD Rengasdengklok. Identifikasi hingga 4 anomali paling penting dari data agregat 14 unit (misal unit dengan capaian SLA di bawah target, antrean panjang, kasus kritis belum ditangani, atau angka reject film tinggi). Gunakan kode unit valid (RAD, LAB, FAR, GIZ, REH, BDR, CSSD, PJZ, IGD, RJ, RI, ICU, IBS, VK, atau ALL).',
     input: JSON.stringify(payload),
     response_format: {
       type: 'text',

@@ -25,6 +25,8 @@ import { computeRajalPmkpSyncMetrics } from '../shared/rajal';
 import { getCachedRajalStateForPmkp } from './rajalSupabase';
 import { computePonekPmkpSyncMetrics } from '../shared/ponek';
 import { getCachedPonekStateForPmkp } from './ponekSupabase';
+import { computeRadSurveyPmkpSync } from '../shared/radiologi';
+import { getCachedRadSurveyForPmkp, loadRadSurveyCacheSupabase } from './radiologiSupabase';
 
 const LOCAL_FALLBACK_KEY = 'sim_yanmed_pmkp_local_fallback_v1';
 const SEEDED_SB_KEY = 'sim_yanmed_pmkp_seeded_sb_v1';
@@ -408,6 +410,17 @@ function computePmkpAutoMetricsForMonth(month: string, records: ServiceRecord[])
     }
   }
 
+  // Sync live Radiologi Survey Identifikasi Pasien (INM-03 & IMPRS-01)
+  const radSurveyList = getCachedRadSurveyForPmkp();
+  if (radSurveyList.length > 0) {
+    const [yStr, mStr] = month.split('-');
+    const rSync = computeRadSurveyPmkpSync(radSurveyList, Number(yStr), Number(mStr));
+    if (rSync.hasData) {
+      add('INM-03', rSync.numerator, rSync.denominator, 'Survey INM Identifikasi Radiologi');
+      add('IMPRS-01', rSync.numerator, rSync.denominator, 'Survey INM Identifikasi Radiologi');
+    }
+  }
+
   const out = new Map<string, PmkpAutoMetric>();
   for (const def of PMKP_INDICATORS) {
     const bucket = acc.get(def.id);
@@ -615,7 +628,7 @@ export async function handlePmkpSupabaseRequest<T>(
   if (rawPath === '/api/pmkp/summary' && method === 'GET') {
     const qMonth = params.get('month');
     const month = isValidYearMonth(qMonth) ? qMonth : '2026-12';
-    const pmkp = await loadStateFromSupabase();
+    const [pmkp] = await Promise.all([loadStateFromSupabase(), loadRadSurveyCacheSupabase()]);
     return buildPmkpSummaryPayload(pmkp, month, records) as unknown as T;
   }
 

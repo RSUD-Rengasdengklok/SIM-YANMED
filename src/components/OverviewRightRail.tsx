@@ -23,7 +23,7 @@ interface OverviewRightRailProps {
   canAccessIbs: boolean;
   canAccessLab: boolean;
   onSelectUnit: (code: UnitCode) => void;
-  onOpenModule: (tab: 'rajal' | 'igd' | 'ranap' | 'ipi' | 'bdrs' | 'radiologi' | 'ibs' | 'laboratorium' | 'rm' | 'operasional') => void;
+  onOpenModule: (tab: 'rajal' | 'igd' | 'ranap' | 'ipi' | 'bdrs' | 'radiologi' | 'ibs' | 'laboratorium' | 'operasional') => void;
   onQuickInput: () => void;
   onOpenVerify: (rec: ServiceRecord) => void;
   onEditProfile: () => void;
@@ -157,10 +157,6 @@ export function OverviewRightRail({
       onOpenModule('laboratorium');
       return;
     }
-    if (unitCode === 'RM') {
-      onOpenModule('rm');
-      return;
-    }
     if (canCrossUnit) {
       onSelectUnit(unitCode);
     } else {
@@ -192,7 +188,7 @@ export function OverviewRightRail({
           {user.namaLengkap}
         </h3>
         <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] mt-0.5 truncate max-w-full">
-          @{user.username} · {user.unitCode === 'ALL' ? 'Lintas 15 Unit' : UNIT_MAP[user.unitCode]?.shortName}
+          @{user.username} · {user.unitCode === 'ALL' ? 'Lintas 14 Unit' : UNIT_MAP[user.unitCode]?.shortName}
         </p>
 
         {/* Two-column KPI stats with vertical hairline divider */}
@@ -265,7 +261,7 @@ export function OverviewRightRail({
                 : 'text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
             }`}
           >
-            15 Unit
+            14 Unit
           </button>
           <button
             type="button"
@@ -284,7 +280,7 @@ export function OverviewRightRail({
         <div className="space-y-1.5 overflow-y-auto pr-1 max-h-[360px] lg:max-h-[420px]">
           {directoryTab === 'units' ? (
             filteredUnits.length > 0 ? (
-              filteredUnits.slice(0, 15).map((u, idx) => {
+              filteredUnits.slice(0, 14).map((u, idx) => {
                 const isSelected = unitScope === u.unitCode;
                 const swatch = AVATAR_SWATCHES[idx % AVATAR_SWATCHES.length];
                 const live = unitDashboardsByCode.get(u.unitCode);

@@ -222,7 +222,7 @@ Deno.serve(async (req: Request) => {
     if (action === 'detect-anomalies') {
       const analyticsPayload = body?.payload || {};
       const parsed = await callGeminiJson(
-        'Anda adalah sistem deteksi dini SLA & bottleneck RSUD Rengasdengklok. Kembalikan JSON {"summary": string, "anomalies": [{"unitCode": string, "severity": "critical"|"warning"|"info", "title": string, "detail": string, "recommendation": string}]} berisi hingga 4 anomali terpenting dari data agregat 15 unit.',
+        'Anda adalah sistem deteksi dini SLA & bottleneck RSUD Rengasdengklok. Kembalikan JSON {"summary": string, "anomalies": [{"unitCode": string, "severity": "critical"|"warning"|"info", "title": string, "detail": string, "recommendation": string}]} berisi hingga 4 anomali terpenting dari data agregat 14 unit.',
         JSON.stringify(analyticsPayload)
       );
       return jsonResp(req, {

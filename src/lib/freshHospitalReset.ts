@@ -13,6 +13,7 @@ import { clearPonekMemoryCache } from './ponekSupabase';
 import { clearIbsMemoryCache } from './ibsSupabase';
 import { clearLabMemoryCache } from './labSupabase';
 import { clearIpiMemoryCache } from './ipiSupabase';
+import { clearRadSurveyMemoryCache } from './radiologiSupabase';
 
 export const FRESH_HOSPITAL_CONFIRMATION_PHRASE = 'RESET RUMAH SAKIT BARU';
 
@@ -42,6 +43,7 @@ export function clearBrowserModuleFallbackCaches(): void {
   clearIbsMemoryCache();
   clearLabMemoryCache();
   clearIpiMemoryCache();
+  clearRadSurveyMemoryCache();
   if (typeof window === 'undefined') return;
   try {
     for (const key of MODULE_LOCAL_CACHE_KEYS) {
@@ -121,6 +123,7 @@ export async function resetFreshHospitalSupabase(
     { table: 'pmkp_entries', pkCol: 'id', label: 'Capaian Bulanan PMKP' },
     { table: 'pmkp_ikp_reports', pkCol: 'id', label: 'Laporan Insiden Keselamatan Pasien (IKP)' },
     { table: 'pmkp_culture_surveys', pkCol: 'id', label: 'Survei Budaya Keselamatan Pasien' },
+    { table: 'rad_survey_identifikasi', pkCol: 'id_observasi', label: 'Survey Identifikasi Pasien (INM) Radiologi' },
     { table: 'patient_pii_vault', pkCol: 'vault_key', label: 'Brankas Privasi Identitas Pasien' },
   ];
 

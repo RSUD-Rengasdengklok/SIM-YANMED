@@ -21,8 +21,8 @@ export function getPeriodLabel(filter: PeriodFilter): string {
 
 function getScopeTitle(analytics: AnalyticsSummary): string {
   return analytics.unitScope === 'ALL'
-    ? 'LINTAS 15 UNIT PELAYANAN MEDIS & PENUNJANG MEDIS'
-    : UNIT_MAP[analytics.unitScope].name.toUpperCase();
+    ? 'LINTAS 14 UNIT PELAYANAN MEDIS & PENUNJANG MEDIS'
+    : UNIT_MAP[analytics.unitScope]?.name.toUpperCase() || analytics.unitScope;
 }
 
 export function exportReportPdf(
@@ -231,7 +231,7 @@ export function exportReportPptx(
 
   // Slide 5: Top 10 / Perbandingan Unit
   const s5 = pptx.addSlide();
-  headerBar(s5, analytics.unitScope === 'ALL' ? 'Perbandingan SLA 15 Unit Layanan' : 'Top 10 Jenis Tindakan / Pemeriksaan', 5);
+  headerBar(s5, analytics.unitScope === 'ALL' ? 'Perbandingan SLA 14 Unit Layanan' : 'Top 10 Jenis Tindakan / Pemeriksaan', 5);
   const s5Rows = analytics.unitScope === 'ALL'
     ? analytics.byUnit.map((u) => [u.shortName, u.category === 'Pelayanan Medis' ? 'Yanmed' : 'Penunjang', String(u.total), `${u.capaianSla}%`, u.status])
     : analytics.top10Exams.map((e, i) => [String(i + 1), e.nama, String(e.jumlah)]);
@@ -301,7 +301,7 @@ export function exportReportExcel(
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(kpiRows), 'Ringkasan_KPI');
 
-  // Sheet 2: Perbandingan 15 Unit
+  // Sheet 2: Perbandingan 14 Unit
   const unitRows = analytics.byUnit.map((u) => ({
     Kode: u.unitCode,
     Unit: u.unitName,
@@ -314,7 +314,7 @@ export function exportReportExcel(
     Target_Persen: u.targetPercent,
     Status: u.status,
   }));
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(unitRows), 'Rekap_15_Unit');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(unitRows), 'Rekap_14_Unit');
 
   // Sheet 3: Rekap 12 Bulan
   const monthRows = analytics.monthlyBreakdown.map((m) => ({

@@ -10,6 +10,7 @@ import {
   Plus,
   ScanLine,
   Search,
+  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
@@ -24,12 +25,14 @@ import type {
 import { computeAnalytics } from '../shared/analytics';
 import { formatDmy, normalizeIsoDate } from '../shared/dateUtils';
 import {
+  canAccessRadiologiSurvey,
   getRadiologiPeriodLabel,
   RAD_MENU_GUIDES,
   RadiologiSubTab,
 } from '../shared/radiologi';
 import { IndoDateInput } from './IndoDateInput';
 import { RadiologiDashboardPanel } from './RadiologiDashboardPanel';
+import { RadiologiSurveyPanel } from './RadiologiSurveyPanel';
 import {
   RadiologiMasterPanel,
   RadiologiReportPanel,
@@ -124,9 +127,11 @@ export function RadiologiView({
     [records]
   );
 
+  const canSurvey = canAccessRadiologiSurvey(user);
+
   const analytics = useMemo(
-    () => computeAnalytics(radRecords, targets, 'RAD', filter),
-    [radRecords, targets, filter]
+    () => computeAnalytics(radRecords, targets, 'RAD', filter, master.pemeriksaan),
+    [radRecords, targets, filter, master.pemeriksaan]
   );
 
   const periodFilteredRad = useMemo(() => {
@@ -196,6 +201,7 @@ export function RadiologiView({
   const navTabs: Array<{ key: RadiologiSubTab; label: string; icon: typeof LayoutDashboard; show: boolean }> = [
     { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, show: true },
     { key: 'transaksi', label: `Data & Log${queueCount > 0 ? ` (${queueCount})` : ''}`, icon: ClipboardList, show: true },
+    { key: 'survey_identifikasi', label: 'Survey INM', icon: ShieldCheck, show: canSurvey },
     { key: 'laporan', label: 'Laporan PDF/PPT', icon: FileBarChart2, show: canGenerateReport },
     { key: 'master', label: 'Master Data', icon: Database, show: canManageMaster },
   ];
@@ -414,7 +420,10 @@ export function RadiologiView({
         <EmptySubTabsState
           moduleName="Instalasi Radiologi"
           tabs={MODULE_SUB_TABS.radiologi.filter(
-            (d) => (d.key !== 'laporan' || canGenerateReport) && (d.key !== 'master' || canManageMaster)
+            (d) =>
+              (d.key !== 'survey_identifikasi' || canSurvey) &&
+              (d.key !== 'laporan' || canGenerateReport) &&
+              (d.key !== 'master' || canManageMaster)
           )}
           onOpen={(k) => setSubTab(k as RadiologiSubTab)}
         />
@@ -604,6 +613,17 @@ export function RadiologiView({
           </div>
         </div>
       </SubTabKeepAlive>
+
+      {canSurvey && (
+        <SubTabKeepAlive tabKey="survey_identifikasi" activeKey={subTab} openKeys={openTabs}>
+          <RadiologiSurveyPanel
+            user={user}
+            master={master}
+            recentRadRecords={radRecords.slice(0, 15)}
+            onToast={onToast}
+          />
+        </SubTabKeepAlive>
+      )}
 
       {canGenerateReport && (
         <SubTabKeepAlive tabKey="laporan" activeKey={subTab} openKeys={openTabs}>

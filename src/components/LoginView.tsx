@@ -210,7 +210,7 @@ export function LoginView({ onSuccess, supabaseConfigured, onOpenTvDisplay }: Lo
             </h1>
             <p className="text-[13px] text-[#3E5A4C] dark:text-emerald-100/80 mt-1.5 leading-relaxed">
               {supabaseConfigured
-                ? 'Masuk untuk mengakses dashboard 15 unit layanan'
+                ? 'Masuk untuk mengakses dashboard 14 unit layanan'
                 : 'Mode Demo Interaktif · Pilih akun atau masuk'}
             </p>
           </div>
@@ -372,7 +372,7 @@ export function LoginView({ onSuccess, supabaseConfigured, onOpenTvDisplay }: Lo
                 <span className="flex-1 h-px bg-[#CFE0D6] dark:bg-white/15" />
               </div>
               <p className="text-[11px] text-[#456355] dark:text-emerald-100/70">
-                15 Unit Layanan · Akses Berbasis Role · Supabase Auth
+                14 Unit Layanan · Akses Berbasis Role · Supabase Auth
               </p>
             </div>
           )}

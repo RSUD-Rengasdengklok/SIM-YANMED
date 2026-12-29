@@ -1,5 +1,6 @@
 import {
   AnalyticsSummary,
+  ExamMasterItem,
   MonthlyBreakdownPoint,
   PeriodFilter,
   QualityTargets,
@@ -14,15 +15,20 @@ import {
   MONTH_SHORTS_ID,
   UNIT_MAP,
 } from './unitsData.ts';
+import { buildRadiologyTarifLookup } from './radiologyCatalog.ts';
 
 export function computeAnalytics(
   allRecords: ServiceRecord[],
   targets: QualityTargets,
   unitScope: UnitCode | 'ALL',
-  filter: PeriodFilter
+  filter: PeriodFilter,
+  examListInput?: ExamMasterItem[]
 ): AnalyticsSummary {
   const scopeRecords =
     unitScope === 'ALL' ? allRecords : allRecords.filter((r) => r.unitCode === unitScope);
+  const { getTarif } = buildRadiologyTarifLookup(
+    examListInput ? examListInput.filter((e) => e.unitCode === 'RAD') : undefined
+  );
 
   let annualYear = Number(filter.tahun) || new Date().getFullYear();
   if (filter.periodeTipe === 'Bulanan' && filter.periodeBulan) {
@@ -74,6 +80,7 @@ export function computeAnalytics(
       slaTotal: 0,
       slaSesuai: 0,
       capaianSla: 0,
+      pendapatan: 0,
     };
   });
 
@@ -81,13 +88,17 @@ export function computeAnalytics(
   let annThoraxSesuai = 0;
   let annFilmTotal = 0;
   let annFilmReject = 0;
+  let annTotalPendapatan = 0;
 
   scopeRecords.forEach((t) => {
     if (Number(t.tahun) !== annualYear) return;
     const mp = parseInt(String(t.periodeBulan || '').split('-')[1] || '0', 10);
     if (mp < 1 || mp > 12) return;
     const row = monthlyBreakdown[mp - 1];
+    const txTarif = t.unitCode === 'RAD' ? getTarif(t.jenisPemeriksaan) : 0;
     row.total++;
+    row.pendapatan = (row.pendapatan || 0) + txTarif;
+    annTotalPendapatan += txTarif;
     row.byShift[t.sif] = (row.byShift[t.sif] || 0) + 1;
     row.byUsia[t.kategoriUsia] = (row.byUsia[t.kategoriUsia] || 0) + 1;
     row.byGender[t.jenisKelamin] = (row.byGender[t.jenisKelamin] || 0) + 1;
@@ -156,6 +167,7 @@ export function computeAnalytics(
 
   let totalFilmTerpakai = 0;
   let totalFilmReject = 0;
+  let totalPendapatan = 0;
   let kasusKritis = 0;
   let durSum = 0;
   let durCount = 0;
@@ -168,9 +180,13 @@ export function computeAnalytics(
   const byModalitas: Record<string, number> = {};
   const byPemeriksaan: Record<string, number> = {};
   const byAlasanReject: Record<string, number> = {};
+  const pendapatanByModalitas: Record<string, number> = {};
+  const pendapatanByJaminan: Record<string, number> = {};
   const byDay: Record<string, { total: number; sif1: number; sif2: number; sif3: number; thorax: number; reject: number }> = {};
 
   filtered.forEach((t) => {
+    const txTarif = t.unitCode === 'RAD' ? getTarif(t.jenisPemeriksaan) : 0;
+    totalPendapatan += txTarif;
     totalFilmTerpakai += Number(t.jmlFilmTerpakai || 0);
     totalFilmReject += Number(t.jmlFilmDitolak || 0);
     if (t.prioritas === 'Kritis') kasusKritis++;
@@ -185,6 +201,12 @@ export function computeAnalytics(
     byShift[t.sif] = (byShift[t.sif] || 0) + 1;
     byModalitas[t.modalitas] = (byModalitas[t.modalitas] || 0) + 1;
     byPemeriksaan[t.jenisPemeriksaan] = (byPemeriksaan[t.jenisPemeriksaan] || 0) + 1;
+    if (t.unitCode === 'RAD') {
+      pendapatanByModalitas[t.modalitas || 'Lainnya'] =
+        (pendapatanByModalitas[t.modalitas || 'Lainnya'] || 0) + txTarif;
+      pendapatanByJaminan[t.jenisJaminan || 'Lainnya'] =
+        (pendapatanByJaminan[t.jenisJaminan || 'Lainnya'] || 0) + txTarif;
+    }
     if (t.statusFilm === 'Reject' && t.alasanReject) {
       byAlasanReject[t.alasanReject] = (byAlasanReject[t.alasanReject] || 0) + Math.max(1, Number(t.jmlFilmDitolak || 1));
     }
@@ -260,7 +282,11 @@ export function computeAnalytics(
   });
 
   const examList = Object.keys(byPemeriksaan)
-    .map((nama) => ({ nama, jumlah: byPemeriksaan[nama] }))
+    .map((nama) => {
+      const jumlah = byPemeriksaan[nama];
+      const tarif = unitScope === 'RAD' ? getTarif(nama) : 0;
+      return { nama, jumlah, tarif, pendapatan: jumlah * tarif };
+    })
     .sort((a, b) => b.jumlah - a.jumlah);
 
   const narasi: string[] = [];
@@ -286,7 +312,7 @@ export function computeAnalytics(
   }
   if (unitScope !== 'RAD') {
     narasi.push(
-      `Capaian SLA ${unitScope === 'ALL' ? 'Lintas 15 Unit' : UNIT_MAP[unitScope].name} tercatat ${capaianSla.toFixed(2)}% (${slaStatus}) dari ${totalKunjungan} layanan dengan ${menungguVerifikasi} antrean aktif dan ${kasusKritis} kasus prioritas kritis.`
+      `Capaian SLA ${unitScope === 'ALL' ? 'Lintas 14 Unit' : UNIT_MAP[unitScope]?.name || unitScope} tercatat ${capaianSla.toFixed(2)}% (${slaStatus}) dari ${totalKunjungan} layanan dengan ${menungguVerifikasi} antrean aktif dan ${kasusKritis} kasus prioritas kritis.`
     );
   }
 
@@ -311,6 +337,8 @@ export function computeAnalytics(
       rejectStatus,
       kasusKritis,
       rataDurasiMenit: durCount > 0 ? Math.round(durSum / durCount) : 0,
+      totalPendapatan,
+      rataTarif: totalKunjungan > 0 ? Math.round(totalPendapatan / totalKunjungan) : 0,
     },
     annualQualitySummary: {
       thoraxTotal: annThoraxTotal,
@@ -321,6 +349,7 @@ export function computeAnalytics(
       filmReject: annFilmReject,
       angkaReject: annAngkaReject,
       rejectStatus: annAngkaReject <= targets.rejectMaxPercent ? 'TERCAPAI' : 'EVALUASI',
+      totalPendapatan: annTotalPendapatan,
     },
     dailyTrend,
     monthlyBreakdown,
@@ -331,6 +360,8 @@ export function computeAnalytics(
     byShift,
     byModalitas,
     byAlasanReject,
+    pendapatanByModalitas,
+    pendapatanByJaminan,
     byUnit,
     top10Exams: examList.slice(0, 10),
     allActiveExams: examList,

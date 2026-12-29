@@ -215,7 +215,7 @@ export function MasterDataView({
               onChange={(e) => setUnitFilter(e.target.value as UnitCode | 'ALL')}
               className="px-3.5 py-2.5 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] text-sm text-[#0F1E17] dark:text-white"
             >
-              <option value="ALL">Semua 15 Unit</option>
+              <option value="ALL">Semua 14 Unit</option>
               {HOSPITAL_UNITS.map((u) => (
                 <option key={u.code} value={u.code}>{u.shortName}</option>
               ))}

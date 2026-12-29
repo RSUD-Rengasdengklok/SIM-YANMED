@@ -577,7 +577,7 @@ export function IpiReportMasterPanel({
                 <div>
                   <p className="font-bold">Tersinkronisasi Otomatis dengan Master Data Dokter RSUD</p>
                   <p className="text-[11px] text-[#1E3A2D] dark:text-[#9BB2A5] mt-0.5">
-                    Daftar DPJP Utama, DPJP Konsulen, DPJP Sebelumnya (Readmisi), dan Mutasi di modul Intensif &amp; Perinatologi diambil langsung dari menu <strong>Master Data</strong> terpusat agar seragam dengan IGD, Rawat Inap, BDRS, dan Rekam Medis. Untuk menambah atau mengubah dokter, kelola melalui menu <strong>Master Data</strong>.
+                    Daftar DPJP Utama, DPJP Konsulen, DPJP Sebelumnya (Readmisi), dan Mutasi di modul Intensif &amp; Perinatologi diambil langsung dari menu <strong>Master Data</strong> terpusat agar seragam dengan IGD, Rawat Inap, dan BDRS. Untuk menambah atau mengubah dokter, kelola melalui menu <strong>Master Data</strong>.
                   </p>
                 </div>
               </div>

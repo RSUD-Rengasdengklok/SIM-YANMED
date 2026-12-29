@@ -7,7 +7,6 @@ export type UnitCode =
   | 'GIZ'
   | 'REH'
   | 'BDR'
-  | 'RM'
   | 'CSSD'
   | 'PJZ'
   | 'IGD'
@@ -83,8 +82,33 @@ export interface ExamMasterItem {
   nama: string;
   modalitas: string;
   isThorax: boolean;
+  tarifRp?: number;
+  kelompokTarif?: string;
   unitCode: UnitCode;
   statusAktif: boolean;
+}
+
+export interface RadiologiSurveyIdentifikasiRecord {
+  idObservasi: string;
+  tanggalObservasi: string; // YYYY-MM-DD
+  jamObservasi: string; // HH:MM
+  periodeBulan: string; // YYYY-MM
+  tahun: number;
+  noRm: string;
+  namaPasien: string;
+  namaPetugas: string;
+  profesiPetugas: string;
+  unitRuangan: string;
+  momenIdentifikasi: string;
+  tanyaNama: boolean;
+  tanyaTglLahir: boolean;
+  metodeVerbal: boolean;
+  metodeVisual: boolean;
+  catatanVerbalVisual: string;
+  statusKepatuhan: 'Patuh' | 'Tidak Patuh';
+  keteranganTambahan: string;
+  observerName: string;
+  createdAt: string;
 }
 
 export interface DoctorMasterItem {
@@ -272,6 +296,7 @@ export interface MonthlyBreakdownPoint {
   slaTotal: number;
   slaSesuai: number;
   capaianSla: number;
+  pendapatan?: number;
 }
 
 export interface DailyTrendPoint {
@@ -307,6 +332,8 @@ export interface AnalyticsSummary {
     rejectStatus: 'TERCAPAI' | 'EVALUASI';
     kasusKritis: number;
     rataDurasiMenit: number;
+    totalPendapatan?: number;
+    rataTarif?: number;
   };
   annualQualitySummary: {
     thoraxTotal: number;
@@ -317,6 +344,7 @@ export interface AnalyticsSummary {
     filmReject: number;
     angkaReject: number;
     rejectStatus: 'TERCAPAI' | 'EVALUASI';
+    totalPendapatan?: number;
   };
   dailyTrend: DailyTrendPoint[];
   monthlyBreakdown: MonthlyBreakdownPoint[];
@@ -327,6 +355,8 @@ export interface AnalyticsSummary {
   byShift: Record<ShiftCode, number>;
   byModalitas: Record<string, number>;
   byAlasanReject: Record<string, number>;
+  pendapatanByModalitas?: Record<string, number>;
+  pendapatanByJaminan?: Record<string, number>;
   byUnit: Array<{
     unitCode: UnitCode;
     unitName: string;
@@ -340,8 +370,8 @@ export interface AnalyticsSummary {
     avgMinutes: number;
     kritis: number;
   }>;
-  top10Exams: Array<{ nama: string; jumlah: number }>;
-  allActiveExams: Array<{ nama: string; jumlah: number }>;
+  top10Exams: Array<{ nama: string; jumlah: number; tarif?: number; pendapatan?: number }>;
+  allActiveExams: Array<{ nama: string; jumlah: number; tarif?: number; pendapatan?: number }>;
   narasi: string[];
 }
 
@@ -1300,149 +1330,6 @@ export interface IgdPublicTvPayload {
       | 'bottleneckReason'
     >
   >;
-}
-
-/* ============================================================================
- * MODUL REKAM MEDIS (RM) — KODING & KLAIM TERPADU
- * Diadaptasi dari logika Casemix: fokus koding penuh (Belum & Sudah Dicoding),
- * Pending Tahap 1 & 2, Kunci Periode Bulanan, dan Import Cerdas.
- * Tanpa verifikasi berkas & tanpa upload PDF/Google Drive.
- * ============================================================================ */
-
-export type RmCodingStatus = 'Sudah' | 'Belum';
-export type RmFinalStatus = 'LENGKAP' | 'BELUM LENGKAP' | 'PENDING';
-export type RmServiceType = 'Rawat Inap' | 'Rawat Jalan';
-export type RmPendingStage = 'Tahap_1' | 'Tahap_2';
-export type RmLockModuleScope = 'ALL' | 'CBGS_REGULER' | 'PENDING_1' | 'PENDING_2';
-export type RmImportKind = 'REKAP_INAP' | 'REKAP_JALAN' | 'SEMONGKO' | 'TXT_EKLAIM' | 'PENDING_T1' | 'PENDING_T2';
-
-export interface RmClaimInap {
-  id: string;
-  noSep: string;
-  parentSep?: string;
-  namaPasien: string;
-  noRm: string;
-  hakKelas: string;
-  namaRuangan: string;
-  nomorKamar: string;
-  kelasRawat: string;
-  tanggalRegistrasi: string; // YYYY-MM-DD
-  tanggalPulang: string; // YYYY-MM-DD
-  tanggalAcuanKlaim: string; // YYYY-MM-DD
-  periodYm: string; // YYYY-MM
-  namaDpjp: string;
-  icd10: string; // comma-separated codes, e.g. "A91, E87.6"
-  icd9: string; // comma-separated codes, e.g. "99.18, 99.04"
-  tarifInacbg: number;
-  statusPending: 'Ya' | 'Tidak';
-  alasanPending: string;
-  rujukEksternal: 'Ya' | 'Tidak';
-  rsRujukan: string;
-  tindakLanjut?: string;
-  statusKoding: RmCodingStatus;
-  statusAkhir: RmFinalStatus;
-  isBayiSehat: boolean;
-  isKonsulInternal?: boolean;
-  jenisKelamin: 'Laki-laki' | 'Perempuan' | '';
-  tanggalLahir: string; // YYYY-MM-DD or ''
-  usiaPasien: string;
-  catatan: string;
-  sourceImport: string;
-  updatedBy: string;
-  updatedAt: string;
-}
-
-export interface RmClaimJalan {
-  id: string;
-  noSep: string; // supports KONSUL_* prefix for Konsul Internal
-  parentSep: string;
-  namaPasien: string;
-  noRm: string;
-  jenisLayanan: string; // Poliklinik name or 'IGD'
-  tanggalRegistrasi: string; // YYYY-MM-DD
-  tanggalAcuanKlaim: string; // YYYY-MM-DD
-  periodYm: string; // YYYY-MM
-  dpjp: string;
-  icd10: string;
-  icd9: string;
-  tarifInacbg: number;
-  statusPending: 'Ya' | 'Tidak';
-  alasanPending: string;
-  rujukEksternal: 'Ya' | 'Tidak';
-  rsRujukan: string;
-  tindakLanjut: string;
-  statusKoding: RmCodingStatus;
-  ketTidakLengkap: string;
-  statusAkhir: RmFinalStatus;
-  isKonsulInternal: boolean;
-  masukRanapExcluded: boolean;
-  jenisKelamin: 'Laki-laki' | 'Perempuan' | '';
-  tanggalLahir: string;
-  usiaPasien: string;
-  catatan: string;
-  sourceImport: string;
-  updatedBy: string;
-  updatedAt: string;
-}
-
-export interface RmClaimPending {
-  id: string;
-  tahap: RmPendingStage;
-  jenisLayanan: RmServiceType;
-  noSep: string;
-  namaPasien: string;
-  noRm: string;
-  namaRuangan: string;
-  tanggalRegistrasi: string;
-  tanggalPulang: string;
-  tanggalAcuanKlaim: string;
-  periodYm: string;
-  namaDpjp: string;
-  icd10Asal: string;
-  icd9Asal: string;
-  tarifAsal: number;
-  icd10: string;
-  icd9: string;
-  tarifInacbg: number;
-  alasanPending: string;
-  statusRevisi: string; // e.g. '' | '[SELESAI REVISI]' | '[TXT E-KLAIM REVISI]' | '[PENDING TAHAP 2]'
-  statusKoding: RmCodingStatus;
-  selesaiRevisi: boolean;
-  catatan: string;
-  updatedBy: string;
-  updatedAt: string;
-}
-
-export interface RmDataLock {
-  lockId: string;
-  moduleScope: RmLockModuleScope;
-  periodYm: string; // YYYY-MM
-  isLocked: boolean;
-  reason: string;
-  lockedBy: string;
-  lockedAt: string;
-}
-
-export interface RmBootstrapBundle {
-  inap: RmClaimInap[];
-  jalan: RmClaimJalan[];
-  pending: RmClaimPending[];
-  locks: RmDataLock[];
-  serverTime: string;
-}
-
-export interface RmImportSummary {
-  kind: RmImportKind;
-  insertedCount: number;
-  updatedCount: number;
-  queuedUncodedCount: number;
-  alreadyCodedCount: number;
-  skippedLockedCount: number;
-  skippedDuplicateCount: number;
-  excludedIgdToRanapCount: number;
-  skippedInvalidCount: number;
-  message: string;
-  warnings: string[];
 }
 
 /* ============================================================================
