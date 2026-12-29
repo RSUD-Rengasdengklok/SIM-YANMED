@@ -905,12 +905,118 @@ export interface RanapReportSignatories {
   rtlPdsa: string;
 }
 
+export type FatmawatiAsuhanJenis = 'HAMIL' | 'NIFAS' | 'BAYI_SEHAT';
+export type FatmawatiAsuhanStatus = 'PEMANTAUAN' | 'SELESAI' | 'DIRUJUK';
+export type FatmawatiAsuhanKondisi = 'NORMAL' | 'DENGAN_PENYULIT';
+export type FatmawatiKinerjaKey =
+  | 'asuhan_hamil'
+  | 'asuhan_nifas_normal'
+  | 'obs_nifas_penyulit'
+  | 'kb_pasca_nifas'
+  | 'asuhan_bayi_sehat';
+
+export interface FatmawatiAsuhanRecord {
+  idAsuhan: string;
+  timestampInput: string;
+  tanggal: string; // YYYY-MM-DD
+  jam: string; // HH:mm
+  periodeBulan: string; // YYYY-MM
+  tahun: number;
+  shift: ShiftCode;
+  jenisAsuhan: FatmawatiAsuhanJenis;
+  statusAsuhan: FatmawatiAsuhanStatus;
+  statusKondisi: FatmawatiAsuhanKondisi;
+  kbPascaNifas: 'Ya' | 'Tidak';
+  metodeKb: string;
+  linkedEpisodeId: string;
+  linkedBayiId: string;
+  noKamar: string;
+  noBed: string;
+  noRm: string;
+  namaPasien: string;
+  bidanPenanggungJawab: string;
+  tdSistolik: string;
+  tdDiastolik: string;
+  nadi: string;
+  suhu: string;
+  rr: string;
+  parameterKhusus: Record<string, string>;
+  soapS: string;
+  soapO: string;
+  soapA: string;
+  soapP: string;
+  checklist: Record<string, boolean>;
+  catatanTambahan: string;
+}
+
+export interface FatmawatiKinerjaDef {
+  key: FatmawatiKinerjaKey;
+  nomor: number;
+  label: string;
+  shortLabel: string;
+  sumber: string;
+}
+
+export interface FatmawatiKinerjaItemSummary {
+  key: FatmawatiKinerjaKey;
+  nomor: number;
+  label: string;
+  shortLabel: string;
+  realisasi: number;
+  target: number | null;
+  capaianPct: number | null;
+  status: 'TERCAPAI' | 'EVALUASI' | 'TDD';
+}
+
+export interface FatmawatiKinerjaBidanRow {
+  nama: string;
+  totalAsuhan: number;
+  hamil: number;
+  nifasNormal: number;
+  nifasPenyulit: number;
+  bayiSehat: number;
+  checklistPct: number | null;
+  soapLengkapPct: number | null;
+  kinerja: Record<FatmawatiKinerjaKey, number>;
+  totalKinerja: number;
+}
+
+export interface FatmawatiAsuhanKinerjaResult {
+  totalAsuhan: number;
+  byJenis: Record<FatmawatiAsuhanJenis, number>;
+  byStatus: Record<FatmawatiAsuhanStatus, number>;
+  avgChecklistPct: number | null;
+  soapLengkapPct: number | null;
+  kbByMetode: Array<{ metode: string; count: number }>;
+  bayiGabungZ01Count: number;
+  bayiLinkedCount: number;
+  kinerjaItems: FatmawatiKinerjaItemSummary[];
+  bidanRows: FatmawatiKinerjaBidanRow[];
+  totalKinerja: number;
+  filteredAsuhan: FatmawatiAsuhanRecord[];
+}
+
+export interface FatmawatiAsuhanPrefill {
+  jenisAsuhan: FatmawatiAsuhanJenis;
+  noKamar: string;
+  noBed: string;
+  noRm: string;
+  namaPasien: string;
+  linkedEpisodeId: string;
+  linkedBayiId: string;
+  bidanPenanggungJawab: string;
+  statusKondisi: FatmawatiAsuhanKondisi;
+  parameterKhusus?: Record<string, string>;
+}
+
 export interface RanapBootstrapBundle {
   beds: RanapBed[];
   episodes: RanapEpisode[];
   qualityLogs: RanapQualityLog[];
   census: RanapShiftCensus[];
   bayiRawatGabung: RanapBayiRawatGabung[];
+  asuhanFatmawati?: FatmawatiAsuhanRecord[];
+  fatmawatiTargets?: Partial<Record<FatmawatiKinerjaKey, number | null>>;
   settings: RanapSettings;
   references: RanapReferences;
 }

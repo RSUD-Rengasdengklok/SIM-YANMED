@@ -162,6 +162,12 @@ import {
   RANAP_ZONE_MAP,
 } from './src/shared/ranap.ts';
 import {
+  buildInitialFatmawatiSeed,
+  FATMAWATI_KINERJA_DEFS,
+  generateFatmawatiSeqId,
+  getFatmawatiWibToday,
+} from './src/shared/fatmawati.ts';
+import {
   calculateAge,
   calculateWaitDuration,
   detectActiveShift,
@@ -2649,6 +2655,17 @@ function ensureRanapState(): RanapBootstrapBundle {
     state.ranap.references = structuredClone(DEFAULT_RANAP_REFERENCES);
     dirty = true;
   }
+  if (!Array.isArray(state.ranap.asuhanFatmawati)) {
+    state.ranap.asuhanFatmawati = buildInitialFatmawatiSeed(
+      state.ranap.episodes || [],
+      state.ranap.bayiRawatGabung || []
+    );
+    dirty = true;
+  }
+  if (!state.ranap.fatmawatiTargets || typeof state.ranap.fatmawatiTargets !== 'object') {
+    state.ranap.fatmawatiTargets = {};
+    dirty = true;
+  }
   if (dirty) saveState(state);
   return state.ranap;
 }
@@ -3545,6 +3562,196 @@ app.put('/api/ranap/references', requireAuth, (req: AuthedRequest, res) => {
   pushAudit(user, 'UPDATE', 'ranap_references', 'DEFAULT', 'RI', 'Memperbarui daftar referensi Jaminan, Asal Masuk, dan Cara Keluar Rawat Inap', null, ranap.references as unknown as Record<string, unknown>);
   broadcastEvent('ranap:updated', { action: 'references_updated' }, 'RI');
   res.json({ ranap, message: 'Referensi Rawat Inap berhasil disimpan.' });
+});
+
+// --- ASUHAN KEBIDANAN & 5 KINERJA ZONA FATMAWATI (Z01) ---
+app.post('/api/ranap/fatmawati-asuhan', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRanapZone(user, 'Z01')) {
+    res.status(403).json({
+      error: 'Hanya Super Admin, Kepala Unit Rawat Inap, atau Koordinator Zona Fatmawati (Z01) yang dapat mencatat Asuhan Kebidanan.',
+    });
+    return;
+  }
+  const ranap = ensureRanapState();
+  const list = Array.isArray(ranap.asuhanFatmawati) ? ranap.asuhanFatmawati : [];
+  ranap.asuhanFatmawati = list;
+  const b = req.body || {};
+  const today = getFatmawatiWibToday();
+  const tanggal = String(b.tanggal || today).slice(0, 10);
+  const tahun = Number(tanggal.slice(0, 4)) || Number(today.slice(0, 4));
+  const periodeBulan = tanggal.slice(0, 7);
+  const validJenis = ['HAMIL', 'NIFAS', 'BAYI_SEHAT'] as const;
+  const jenisRaw = String(b.jenisAsuhan || 'NIFAS');
+  const jenisAsuhan = (validJenis as readonly string[]).includes(jenisRaw)
+    ? (jenisRaw as (typeof validJenis)[number])
+    : 'NIFAS';
+  const validStatus = ['PEMANTAUAN', 'SELESAI', 'DIRUJUK'] as const;
+  const statusRaw = String(b.statusAsuhan || 'PEMANTAUAN');
+  const statusAsuhan = (validStatus as readonly string[]).includes(statusRaw)
+    ? (statusRaw as (typeof validStatus)[number])
+    : 'PEMANTAUAN';
+  const statusKondisi =
+    jenisAsuhan === 'NIFAS' && String(b.statusKondisi || 'NORMAL') === 'DENGAN_PENYULIT'
+      ? ('DENGAN_PENYULIT' as const)
+      : ('NORMAL' as const);
+  const validShifts = ['SIF 1', 'SIF 2', 'SIF 3'] as const;
+  const shiftRaw = String(b.shift || 'SIF 1');
+  const shift = (validShifts as readonly string[]).includes(shiftRaw)
+    ? (shiftRaw as (typeof validShifts)[number])
+    : 'SIF 1';
+  const kbPascaNifas: 'Ya' | 'Tidak' =
+    jenisAsuhan === 'NIFAS' && String(b.kbPascaNifas || 'Tidak') === 'Ya' ? 'Ya' : 'Tidak';
+  const metodeKb = kbPascaNifas === 'Ya' ? String(b.metodeKb || 'Konseling Saja').trim() : '';
+
+  const rawId = String(b.idAsuhan || '').trim();
+  const existingIdx = rawId ? list.findIndex((r) => r.idAsuhan === rawId) : -1;
+  const existing = existingIdx >= 0 ? list[existingIdx] : null;
+  const idAsuhan =
+    rawId ||
+    generateFatmawatiSeqId(
+      list.map((r) => r.idAsuhan),
+      tahun
+    );
+
+  const checklistInput = b.checklist && typeof b.checklist === 'object' ? (b.checklist as Record<string, unknown>) : {};
+  const checklist: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(checklistInput)) checklist[k] = Boolean(v);
+
+  const paramInput =
+    b.parameterKhusus && typeof b.parameterKhusus === 'object' ? (b.parameterKhusus as Record<string, unknown>) : {};
+  const parameterKhusus: Record<string, string> = {};
+  for (const [k, v] of Object.entries(paramInput)) parameterKhusus[k] = String(v ?? '').trim();
+
+  const namaPasien = String(b.namaPasien ?? existing?.namaPasien ?? '').trim();
+  if (!namaPasien) {
+    res.status(400).json({ error: 'Nama pasien wajib diisi.' });
+    return;
+  }
+
+  const record = {
+    idAsuhan,
+    timestampInput: existing?.timestampInput || new Date().toISOString(),
+    tanggal,
+    jam: String(b.jam || existing?.jam || getCurrentWibTime()).slice(0, 5),
+    periodeBulan,
+    tahun,
+    shift,
+    jenisAsuhan,
+    statusAsuhan,
+    statusKondisi,
+    kbPascaNifas,
+    metodeKb,
+    linkedEpisodeId: String(b.linkedEpisodeId ?? existing?.linkedEpisodeId ?? '').trim(),
+    linkedBayiId: String(b.linkedBayiId ?? existing?.linkedBayiId ?? '').trim(),
+    noKamar: String(b.noKamar ?? existing?.noKamar ?? '').trim(),
+    noBed: String(b.noBed ?? existing?.noBed ?? '').trim(),
+    noRm: String(b.noRm ?? existing?.noRm ?? '').trim(),
+    namaPasien,
+    bidanPenanggungJawab:
+      String(b.bidanPenanggungJawab ?? existing?.bidanPenanggungJawab ?? user.namaLengkap ?? '').trim() ||
+      'Bidan Fatmawati',
+    tdSistolik: String(b.tdSistolik ?? existing?.tdSistolik ?? '').trim(),
+    tdDiastolik: String(b.tdDiastolik ?? existing?.tdDiastolik ?? '').trim(),
+    nadi: String(b.nadi ?? existing?.nadi ?? '').trim(),
+    suhu: String(b.suhu ?? existing?.suhu ?? '').trim(),
+    rr: String(b.rr ?? existing?.rr ?? '').trim(),
+    parameterKhusus,
+    soapS: String(b.soapS ?? existing?.soapS ?? '').trim(),
+    soapO: String(b.soapO ?? existing?.soapO ?? '').trim(),
+    soapA: String(b.soapA ?? existing?.soapA ?? '').trim(),
+    soapP: String(b.soapP ?? existing?.soapP ?? '').trim(),
+    checklist,
+    catatanTambahan: String(b.catatanTambahan ?? existing?.catatanTambahan ?? '').trim(),
+  };
+
+  if (existingIdx >= 0) list[existingIdx] = record;
+  else list.unshift(record);
+  saveState(state);
+  pushAudit(
+    user,
+    existing ? 'UPDATE' : 'INSERT',
+    'ranap_fatmawati_asuhan',
+    record.idAsuhan,
+    'RI',
+    `${existing ? 'Memperbarui' : 'Mencatat'} Asuhan Fatmawati ${record.jenisAsuhan} (${record.idAsuhan})`,
+    existing as unknown as Record<string, unknown> | null,
+    record as unknown as Record<string, unknown>
+  );
+  broadcastEvent('ranap:updated', { action: 'fatmawati_asuhan_saved', id: record.idAsuhan }, 'RI');
+  res.json({
+    record,
+    ranap,
+    message: existing ? 'Asuhan Kebidanan Fatmawati diperbarui.' : 'Asuhan Kebidanan Fatmawati tersimpan.',
+  });
+});
+
+app.delete('/api/ranap/fatmawati-asuhan/:id', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canDeleteRanapEpisode(user)) {
+    res.status(403).json({ error: 'Hanya Super Admin atau Kepala Unit Rawat Inap yang dapat menghapus Asuhan Fatmawati.' });
+    return;
+  }
+  const ranap = ensureRanapState();
+  const list = Array.isArray(ranap.asuhanFatmawati) ? ranap.asuhanFatmawati : [];
+  const idx = list.findIndex((r) => r.idAsuhan === req.params.id);
+  if (idx < 0) {
+    res.status(404).json({ error: 'Catatan Asuhan Kebidanan Fatmawati tidak ditemukan.' });
+    return;
+  }
+  const [removed] = list.splice(idx, 1);
+  ranap.asuhanFatmawati = list;
+  saveState(state);
+  pushAudit(
+    user,
+    'DELETE',
+    'ranap_fatmawati_asuhan',
+    removed.idAsuhan,
+    'RI',
+    `Menghapus Asuhan Fatmawati ${removed.idAsuhan}`,
+    removed as unknown as Record<string, unknown>,
+    null
+  );
+  broadcastEvent('ranap:updated', { action: 'fatmawati_asuhan_deleted', id: removed.idAsuhan }, 'RI');
+  res.json({ ranap, message: 'Catatan Asuhan Kebidanan Fatmawati dihapus.' });
+});
+
+app.put('/api/ranap/fatmawati-targets', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canEditRanapTargets(user)) {
+    res.status(403).json({
+      error: 'Hanya Super Admin, Manajemen, atau Kepala Unit Rawat Inap yang dapat mengatur target Kinerja Fatmawati.',
+    });
+    return;
+  }
+  const ranap = ensureRanapState();
+  const b = req.body || {};
+  const nextTargets: Record<string, number | null> = { ...(ranap.fatmawatiTargets || {}) };
+  for (const def of FATMAWATI_KINERJA_DEFS) {
+    if (b[def.key] !== undefined) {
+      const val = b[def.key];
+      if (val === null || val === '' || val === undefined) {
+        nextTargets[def.key] = null;
+      } else {
+        const n = Number(val);
+        nextTargets[def.key] = Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+      }
+    }
+  }
+  ranap.fatmawatiTargets = nextTargets;
+  saveState(state);
+  pushAudit(
+    user,
+    'UPDATE',
+    'ranap_fatmawati_targets',
+    'Z01',
+    'RI',
+    'Memperbarui target bulanan 5 Kinerja Zona Fatmawati',
+    null,
+    nextTargets
+  );
+  broadcastEvent('ranap:updated', { action: 'fatmawati_targets_updated' }, 'RI');
+  res.json({ ranap, message: 'Target bulanan 5 Kinerja Fatmawati tersimpan.' });
 });
 
 // ===================== INSTALASI GAWAT DARURAT & PONEK (FLOWTRACK) =====================

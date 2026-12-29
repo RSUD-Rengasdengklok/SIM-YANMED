@@ -56,6 +56,7 @@ import {
   RANAP_ICD10_LIST,
   RANAP_ZONES,
 } from '../src/shared/ranap.ts';
+import { buildInitialFatmawatiSeed } from '../src/shared/fatmawati.ts';
 import {
   addDaysIso,
   DEFAULT_BDRS_COMPONENTS,
@@ -1125,6 +1126,8 @@ export function createInitialRanapSeed(): RanapBootstrapBundle {
     qualityLogs,
     census,
     bayiRawatGabung,
+    asuhanFatmawati: buildInitialFatmawatiSeed(episodes, bayiRawatGabung, todayIso),
+    fatmawatiTargets: {},
     settings: { ...DEFAULT_RANAP_SETTINGS },
     references: structuredClone(DEFAULT_RANAP_REFERENCES),
   };

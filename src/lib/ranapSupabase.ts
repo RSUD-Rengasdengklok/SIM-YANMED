@@ -1,5 +1,10 @@
 import { supabase } from './supabase';
 import type {
+  FatmawatiAsuhanJenis,
+  FatmawatiAsuhanKondisi,
+  FatmawatiAsuhanRecord,
+  FatmawatiAsuhanStatus,
+  FatmawatiKinerjaKey,
   RanapBayiRawatGabung,
   RanapBayiStatus,
   RanapBed,
@@ -33,6 +38,12 @@ import {
   isVisiteTimeCompliant,
   RANAP_ZONE_MAP,
 } from '../shared/ranap';
+import {
+  buildInitialFatmawatiSeed,
+  FATMAWATI_KINERJA_DEFS,
+  generateFatmawatiSeqId,
+  getFatmawatiWibToday,
+} from '../shared/fatmawati';
 
 function requireClient() {
   if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
@@ -357,12 +368,27 @@ async function loadRanapBundle(): Promise<RanapBootstrapBundle> {
   }
   const settingsRow = (setRes.data as Record<string, unknown>) || null;
   const bayiRows = bayiRes.error ? [] : ((bayiRes.data || []) as Record<string, unknown>[]);
+  const episodes = ((epsRes.data || []) as Record<string, unknown>[]).map(mapEpisode);
+  const bayiRawatGabung = bayiRows.map(mapBayi);
+  const customJson =
+    settingsRow?.custom_references && typeof settingsRow.custom_references === 'object'
+      ? (settingsRow.custom_references as Record<string, unknown>)
+      : {};
+  const asuhanFatmawati = Array.isArray(customJson.asuhanFatmawati)
+    ? (customJson.asuhanFatmawati as FatmawatiAsuhanRecord[])
+    : buildInitialFatmawatiSeed(episodes, bayiRawatGabung);
+  const fatmawatiTargets =
+    customJson.fatmawatiTargets && typeof customJson.fatmawatiTargets === 'object'
+      ? (customJson.fatmawatiTargets as Partial<Record<FatmawatiKinerjaKey, number | null>>)
+      : {};
   return {
     beds: ((bedsRes.data || []) as Record<string, unknown>[]).map(mapBed),
-    episodes: ((epsRes.data || []) as Record<string, unknown>[]).map(mapEpisode),
+    episodes,
     qualityLogs: ((qRes.data || []) as Record<string, unknown>[]).map(mapQualityLog),
     census: ((cRes.data || []) as Record<string, unknown>[]).map(mapCensus),
-    bayiRawatGabung: bayiRows.map(mapBayi),
+    bayiRawatGabung,
+    asuhanFatmawati,
+    fatmawatiTargets,
     settings: mapSettings(settingsRow),
     references: mapReferences(settingsRow),
   };
@@ -997,7 +1023,13 @@ export async function handleRanapSupabaseRequest<T>(
     }
     const sanitize = (arr: unknown, fb: string[]) =>
       Array.isArray(arr) ? Array.from(new Set(arr.map((v) => String(v || '').trim()).filter(Boolean))) : fb;
+    const { data: prevSet } = await sb.from('ranap_settings').select('custom_references').eq('id', 'DEFAULT').maybeSingle();
+    const prevCustom =
+      prevSet?.custom_references && typeof prevSet.custom_references === 'object'
+        ? (prevSet.custom_references as Record<string, unknown>)
+        : {};
     const refs = {
+      ...prevCustom,
       jaminan: sanitize(body.jaminan, DEFAULT_RANAP_REFERENCES.jaminan),
       asalMasuk: sanitize(body.asalMasuk, DEFAULT_RANAP_REFERENCES.asalMasuk),
       caraKeluar: sanitize(body.caraKeluar, DEFAULT_RANAP_REFERENCES.caraKeluar),
@@ -1008,6 +1040,170 @@ export async function handleRanapSupabaseRequest<T>(
       .eq('id', 'DEFAULT');
     if (error) throw new Error(error.message.includes('custom_references') ? 'Kolom custom_references belum ada. Jalankan supabase_migrate_ranap_update.sql di SQL Editor Supabase.' : error.message);
     return { ranap: await loadRanapBundle(), message: 'Referensi Rawat Inap berhasil disimpan.' } as unknown as T;
+  }
+
+  // --- ASUHAN KEBIDANAN & 5 KINERJA ZONA FATMAWATI (Z01) ---
+  if (rawPath === '/api/ranap/fatmawati-asuhan' && method === 'POST') {
+    if (!canWriteRanapZone(user, 'Z01')) {
+      throw new Error('Hanya Super Admin, Kepala Unit Rawat Inap, atau Koordinator Zona Fatmawati (Z01) yang dapat menyimpan Asuhan Kebidanan.');
+    }
+    const bundle = await loadRanapBundle();
+    const list = Array.isArray(bundle.asuhanFatmawati) ? [...bundle.asuhanFatmawati] : [];
+    const { data: prevSet } = await sb.from('ranap_settings').select('custom_references').eq('id', 'DEFAULT').maybeSingle();
+    const prevCustom =
+      prevSet?.custom_references && typeof prevSet.custom_references === 'object'
+        ? (prevSet.custom_references as Record<string, unknown>)
+        : {};
+
+    const today = getFatmawatiWibToday();
+    const tanggal = String(body.tanggal || today).slice(0, 10);
+    const tahun = Number(tanggal.slice(0, 4)) || Number(today.slice(0, 4));
+    const periodeBulan = tanggal.slice(0, 7);
+    const validJenis: FatmawatiAsuhanJenis[] = ['HAMIL', 'NIFAS', 'BAYI_SEHAT'];
+    const jenisRaw = String(body.jenisAsuhan || 'NIFAS') as FatmawatiAsuhanJenis;
+    const jenisAsuhan: FatmawatiAsuhanJenis = validJenis.includes(jenisRaw) ? jenisRaw : 'NIFAS';
+    const validStatus: FatmawatiAsuhanStatus[] = ['PEMANTAUAN', 'SELESAI', 'DIRUJUK'];
+    const statusRaw = String(body.statusAsuhan || 'PEMANTAUAN') as FatmawatiAsuhanStatus;
+    const statusAsuhan: FatmawatiAsuhanStatus = validStatus.includes(statusRaw) ? statusRaw : 'PEMANTAUAN';
+    const statusKondisi: FatmawatiAsuhanKondisi =
+      jenisAsuhan === 'NIFAS' && String(body.statusKondisi || 'NORMAL') === 'DENGAN_PENYULIT'
+        ? 'DENGAN_PENYULIT'
+        : 'NORMAL';
+    const validShifts: ShiftCode[] = ['SIF 1', 'SIF 2', 'SIF 3'];
+    const shiftRaw = String(body.shift || 'SIF 1') as ShiftCode;
+    const shift: ShiftCode = validShifts.includes(shiftRaw) ? shiftRaw : 'SIF 1';
+    const kbPascaNifas: 'Ya' | 'Tidak' =
+      jenisAsuhan === 'NIFAS' && String(body.kbPascaNifas || 'Tidak') === 'Ya' ? 'Ya' : 'Tidak';
+    const metodeKb = kbPascaNifas === 'Ya' ? String(body.metodeKb || 'Konseling Saja').trim() : '';
+
+    const rawId = String(body.idAsuhan || '').trim();
+    const existingIdx = rawId ? list.findIndex((r) => r.idAsuhan === rawId) : -1;
+    const existing = existingIdx >= 0 ? list[existingIdx] : null;
+    const idAsuhan = rawId || generateFatmawatiSeqId(list.map((r) => r.idAsuhan), tahun);
+
+    const checklistInput =
+      body.checklist && typeof body.checklist === 'object' ? (body.checklist as Record<string, unknown>) : {};
+    const checklist: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(checklistInput)) checklist[k] = Boolean(v);
+
+    const paramInput =
+      body.parameterKhusus && typeof body.parameterKhusus === 'object'
+        ? (body.parameterKhusus as Record<string, unknown>)
+        : {};
+    const parameterKhusus: Record<string, string> = {};
+    for (const [k, v] of Object.entries(paramInput)) parameterKhusus[k] = String(v ?? '').trim();
+
+    const record: FatmawatiAsuhanRecord = {
+      idAsuhan,
+      timestampInput: existing?.timestampInput || new Date().toISOString(),
+      tanggal,
+      jam: String(body.jam || existing?.jam || getCurrentWibTime()).slice(0, 5),
+      periodeBulan,
+      tahun,
+      shift,
+      jenisAsuhan,
+      statusAsuhan,
+      statusKondisi,
+      kbPascaNifas,
+      metodeKb,
+      linkedEpisodeId: String(body.linkedEpisodeId ?? existing?.linkedEpisodeId ?? '').trim(),
+      linkedBayiId: String(body.linkedBayiId ?? existing?.linkedBayiId ?? '').trim(),
+      noKamar: String(body.noKamar ?? existing?.noKamar ?? '').trim(),
+      noBed: String(body.noBed ?? existing?.noBed ?? '').trim(),
+      noRm: String(body.noRm ?? existing?.noRm ?? '').trim(),
+      namaPasien: String(body.namaPasien ?? existing?.namaPasien ?? '').trim(),
+      bidanPenanggungJawab:
+        String(body.bidanPenanggungJawab ?? existing?.bidanPenanggungJawab ?? user.namaLengkap ?? '').trim() ||
+        'Bidan Fatmawati',
+      tdSistolik: String(body.tdSistolik ?? existing?.tdSistolik ?? '').trim(),
+      tdDiastolik: String(body.tdDiastolik ?? existing?.tdDiastolik ?? '').trim(),
+      nadi: String(body.nadi ?? existing?.nadi ?? '').trim(),
+      suhu: String(body.suhu ?? existing?.suhu ?? '').trim(),
+      rr: String(body.rr ?? existing?.rr ?? '').trim(),
+      parameterKhusus,
+      soapS: String(body.soapS ?? existing?.soapS ?? '').trim(),
+      soapO: String(body.soapO ?? existing?.soapO ?? '').trim(),
+      soapA: String(body.soapA ?? existing?.soapA ?? '').trim(),
+      soapP: String(body.soapP ?? existing?.soapP ?? '').trim(),
+      checklist,
+      catatanTambahan: String(body.catatanTambahan ?? existing?.catatanTambahan ?? '').trim(),
+    };
+
+    if (!record.namaPasien) throw new Error('Nama pasien wajib diisi.');
+    if (existingIdx >= 0) list[existingIdx] = record;
+    else list.unshift(record);
+
+    const { error } = await sb
+      .from('ranap_settings')
+      .update({
+        custom_references: { ...prevCustom, asuhanFatmawati: list },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', 'DEFAULT');
+    if (error) throw new Error(error.message);
+    return {
+      record,
+      ranap: await loadRanapBundle(),
+      message: existing ? 'Asuhan Kebidanan Fatmawati diperbarui.' : 'Asuhan Kebidanan Fatmawati tersimpan.',
+    } as unknown as T;
+  }
+
+  const ftmDelMatch = rawPath.match(/^\/api\/ranap\/fatmawati-asuhan\/([^/]+)$/);
+  if (ftmDelMatch && method === 'DELETE') {
+    if (!canDeleteRanapEpisode(user)) {
+      throw new Error('Hanya Super Admin atau Kepala Unit Rawat Inap yang dapat menghapus Asuhan Fatmawati.');
+    }
+    const targetId = decodeURIComponent(ftmDelMatch[1]);
+    const bundle = await loadRanapBundle();
+    const list = (bundle.asuhanFatmawati || []).filter((r) => r.idAsuhan !== targetId);
+    const { data: prevSet } = await sb.from('ranap_settings').select('custom_references').eq('id', 'DEFAULT').maybeSingle();
+    const prevCustom =
+      prevSet?.custom_references && typeof prevSet.custom_references === 'object'
+        ? (prevSet.custom_references as Record<string, unknown>)
+        : {};
+    const { error } = await sb
+      .from('ranap_settings')
+      .update({
+        custom_references: { ...prevCustom, asuhanFatmawati: list },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', 'DEFAULT');
+    if (error) throw new Error(error.message);
+    return { ranap: await loadRanapBundle(), message: 'Catatan Asuhan Kebidanan Fatmawati dihapus.' } as unknown as T;
+  }
+
+  if (rawPath === '/api/ranap/fatmawati-targets' && method === 'PUT') {
+    if (!canEditRanapTargets(user)) {
+      throw new Error('Hanya Super Admin, Manajemen, atau Kepala Unit Rawat Inap yang dapat mengatur target Kinerja Fatmawati.');
+    }
+    const bundle = await loadRanapBundle();
+    const prevTargets = { ...(bundle.fatmawatiTargets || {}) };
+    const nextTargets: Partial<Record<FatmawatiKinerjaKey, number | null>> = { ...prevTargets };
+    for (const def of FATMAWATI_KINERJA_DEFS) {
+      if (body[def.key] !== undefined) {
+        const val = body[def.key];
+        if (val === null || val === '' || val === undefined) {
+          nextTargets[def.key] = null;
+        } else {
+          const n = Number(val);
+          nextTargets[def.key] = Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+        }
+      }
+    }
+    const { data: prevSet } = await sb.from('ranap_settings').select('custom_references').eq('id', 'DEFAULT').maybeSingle();
+    const prevCustom =
+      prevSet?.custom_references && typeof prevSet.custom_references === 'object'
+        ? (prevSet.custom_references as Record<string, unknown>)
+        : {};
+    const { error } = await sb
+      .from('ranap_settings')
+      .update({
+        custom_references: { ...prevCustom, fatmawatiTargets: nextTargets },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', 'DEFAULT');
+    if (error) throw new Error(error.message);
+    return { ranap: await loadRanapBundle(), message: 'Target bulanan 5 Kinerja Fatmawati tersimpan.' } as unknown as T;
   }
 
   return null;

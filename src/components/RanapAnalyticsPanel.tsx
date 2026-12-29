@@ -8,6 +8,7 @@ import type {
   UserProfile,
 } from '../shared/types';
 import { computeRanapAnalytics, MONTH_LABELS_ID, RANAP_ZONES } from '../shared/ranap';
+import { computeFatmawatiKinerja, FATMAWATI_KINERJA_DEFS } from '../shared/fatmawati';
 
 
 interface RanapAnalyticsPanelProps {
@@ -166,6 +167,24 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
       quarter,
     ]
   );
+
+  const fatmawatiSummary = useMemo(() => {
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+    const lastDay = (y: number, m: number) => new Date(y, m, 0).getDate();
+    let tglAwal = `${year}-01-01`;
+    let tglAkhir = `${year}-12-31`;
+    if (periodType === 'Bulanan') {
+      tglAwal = `${year}-${pad2(month)}-01`;
+      tglAkhir = `${year}-${pad2(month)}-${pad2(lastDay(year, month))}`;
+    } else if (periodType === 'Triwulan') {
+      const qNum = Number(String(quarter).replace(/\D/g, '')) || 1;
+      const mStart = (qNum - 1) * 3 + 1;
+      const mEnd = mStart + 2;
+      tglAwal = `${year}-${pad2(mStart)}-01`;
+      tglAkhir = `${year}-${pad2(mEnd)}-${pad2(lastDay(year, mEnd))}`;
+    }
+    return computeFatmawatiKinerja(ranap, { tglAwal, tglAkhir });
+  }, [ranap, periodType, year, month, quarter]);
 
   const activeRecap = useMemo(() => {
     const found = analytics.annualSeries.find((s) => s.key === recapKey);
@@ -889,6 +908,99 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
           </table>
         </div>
       </div>
+
+      {/* 5 Poin Kinerja Zona Fatmawati (Z01) */}
+      {(zoneScope === 'ALL' || zoneScope === 'Z01') && (
+        <div className="rounded-3xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-[#0F1E17] dark:text-white flex items-center gap-2">
+                <Baby className="w-4 h-4 text-[#15803D] dark:text-[#34D399]" />
+                Rekap 5 Poin Kinerja Zona Fatmawati (Z01 · KIA)
+              </h3>
+              <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] mt-0.5">
+                Periode {analytics.periodLabel} · Total Asuhan SOAP: <strong>{fatmawatiSummary.totalAsuhan}</strong> · Checklist: <strong>{fatmawatiSummary.avgChecklistPct !== null ? `${fatmawatiSummary.avgChecklistPct.toFixed(1)}%` : 'TDD'}</strong> · SOAP Lengkap: <strong>{fatmawatiSummary.soapLengkapPct !== null ? `${fatmawatiSummary.soapLengkapPct.toFixed(1)}%` : 'TDD'}</strong> · Bayi Gabung Z01 terdeduplikasi ({fatmawatiSummary.bayiLinkedCount}/{fatmawatiSummary.bayiGabungZ01Count})
+              </p>
+            </div>
+            <span className="text-xs font-bold font-mono tabular-nums text-[#15803D] dark:text-[#34D399]">
+              Total: {fatmawatiSummary.totalKinerja} poin
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            {fatmawatiSummary.kinerjaItems.map((it) => (
+              <div
+                key={it.key}
+                className="rounded-2xl border border-[#DCE5DF] dark:border-[#243B31] bg-[#F6FAF7] dark:bg-[#0B1410] p-3.5 flex flex-col justify-between gap-2"
+              >
+                <p className="text-[11px] font-bold text-[#0F1E17] dark:text-white leading-snug">
+                  {it.nomor}. {it.label}
+                </p>
+                <div className="flex items-baseline justify-between">
+                  <span className="text-2xl font-extrabold font-mono tabular-nums text-[#064E3B] dark:text-[#34D399]">
+                    {it.realisasi}
+                  </span>
+                  <span className="text-[11px] font-mono text-[#55695E] dark:text-[#9BB2A5]">
+                    {it.target !== null ? `/${it.target}` : 'TDD'}
+                  </span>
+                </div>
+                <span
+                  className={`text-[10px] font-bold ${
+                    it.status === 'TERCAPAI'
+                      ? 'text-[#15803D] dark:text-[#34D399]'
+                      : it.status === 'EVALUASI'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-[#9BB2A5]'
+                  }`}
+                >
+                  {it.status === 'TDD' ? 'Target opsional' : `${it.capaianPct?.toFixed(1) ?? 0}% · ${it.status}`}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {fatmawatiSummary.bidanRows.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-[#DCE5DF] dark:border-[#243B31] text-left text-[#55695E] dark:text-[#9BB2A5]">
+                    <th className="py-2 pr-2">Bidan / Petugas</th>
+                    {FATMAWATI_KINERJA_DEFS.map((d) => (
+                      <th key={d.key} className="py-2 px-2 text-center whitespace-nowrap" title={d.label}>
+                        {d.nomor}. {d.shortLabel}
+                      </th>
+                    ))}
+                    <th className="py-2 px-2 text-right">Total</th>
+                    <th className="py-2 px-2 text-right">Checklist</th>
+                    <th className="py-2 pl-2 text-right">SOAP</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E9EFEA] dark:divide-[#1C2F27]">
+                  {fatmawatiSummary.bidanRows.map((b) => (
+                    <tr key={b.nama}>
+                      <td className="py-2 pr-2 font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">{b.nama}</td>
+                      {FATMAWATI_KINERJA_DEFS.map((d) => (
+                        <td key={d.key} className="py-2 px-2 text-center font-mono tabular-nums">
+                          {b.kinerja[d.key]}
+                        </td>
+                      ))}
+                      <td className="py-2 px-2 text-right font-mono tabular-nums font-bold text-[#15803D] dark:text-[#34D399]">
+                        {b.totalKinerja}
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums">
+                        {b.checklistPct !== null ? `${b.checklistPct.toFixed(0)}%` : 'TDD'}
+                      </td>
+                      <td className="py-2 pl-2 text-right font-mono tabular-nums">
+                        {b.soapLengkapPct !== null ? `${b.soapLengkapPct.toFixed(0)}%` : 'TDD'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

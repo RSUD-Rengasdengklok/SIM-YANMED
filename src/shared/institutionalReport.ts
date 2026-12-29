@@ -21,6 +21,7 @@ import {
   type PonekShiftMatrixUnit,
   type PonekStateBundle,
 } from './ponek';
+import { computeFatmawatiKinerja, FATMAWATI_ASUHAN_LABELS } from './fatmawati';
 
 export type ReportModuleKey = 'MAIN' | 'IPI' | 'RANAP' | 'PONEK';
 
@@ -1395,6 +1396,23 @@ export function buildRanapReportDataset(
   const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
   const todayLong = formatIndoLongDate();
 
+  const pad2Rn = (n: number) => String(n).padStart(2, '0');
+  const lastDayRn = (y: number, m: number) => new Date(y, m, 0).getDate();
+  let ftmStart = `${year}-01-01`;
+  let ftmEnd = `${year}-12-31`;
+  if (periodType === 'Bulanan') {
+    ftmStart = `${year}-${pad2Rn(month)}-01`;
+    ftmEnd = `${year}-${pad2Rn(month)}-${pad2Rn(lastDayRn(year, month))}`;
+  } else if (periodType === 'Triwulan') {
+    const qNum = Number(String(quarter).replace(/\D/g, '')) || 1;
+    const mStart = (qNum - 1) * 3 + 1;
+    const mEnd = mStart + 2;
+    ftmStart = `${year}-${pad2Rn(mStart)}-01`;
+    ftmEnd = `${year}-${pad2Rn(mEnd)}-${pad2Rn(lastDayRn(year, mEnd))}`;
+  }
+  const fatmawatiKinerja = computeFatmawatiKinerja(ranap, { tglAwal: ftmStart, tglAkhir: ftmEnd });
+  const fmtFtmPct = (v: number | null) => (v === null ? 'TDD' : `${v.toFixed(1)}%`);
+
   const kpiMetrics: ReportKpiMetric[] = [
     { label: 'BOR Rawat Inap', value: `${eff.bor}%`, target: `Ideal ${s.borMin}–${s.borMax}%`, status: eff.bor >= s.borMin && eff.bor <= s.borMax ? 'IDEAL' : 'EVALUASI' },
     { label: 'ALOS / TOI', value: `${eff.alos} / ${eff.toi} hr`, target: `ALOS ${s.alosMin}–${s.alosMax} hr`, status: analytics.barberJohnsonPoint.inEfficientRegion ? 'EFISIEN' : 'EVALUASI' },
@@ -1413,6 +1431,7 @@ export function buildRanapReportDataset(
       ['Bed Turn Over (BTO Setahunkan)', `${eff.btoAnnualized}x / Tahun`, `${s.btoMinThn} – ${s.btoMaxThn}x`, `Admisi: ${eff.pasienMasuk} · Pulang: ${eff.pasienKeluarTotal}`],
       ['Net Death Rate (NDR) / Gross Death Rate (GDR)', `${eff.ndr}‰ / ${eff.gdr}‰`, `<= ${s.ndrMaxPermil}‰ / <= ${s.gdrMaxPermil}‰`, 'Pemantauan keselamatan klinis'],
       ['Bayi Rawat Gabung (Non-BOR Kemenkes)', `${bayi.totalPeriode} Bayi`, 'Terpisah dari Bed Dewasa', `Normal: ${bayi.normalPeriode} · SC: ${bayi.scPeriode} · Aktif: ${bayi.aktifSaatIni}`],
+      ['Asuhan & 5 Kinerja Zona Fatmawati (Z01)', `${fatmawatiKinerja.totalAsuhan} Asuhan / ${fatmawatiKinerja.totalKinerja} Poin`, 'Bebas PII (terdeduplikasi)', `Checklist: ${fmtFtmPct(fatmawatiKinerja.avgChecklistPct)} · SOAP: ${fmtFtmPct(fatmawatiKinerja.soapLengkapPct)}`],
     ],
     rightAlignCols: [1],
     centerAlignCols: [2],
@@ -1529,6 +1548,46 @@ export function buildRanapReportDataset(
         ]),
       centerAlignCols: [0],
       rightAlignCols: [2, 4],
+    },
+    {
+      id: 'lampiran-d',
+      title: 'Lampiran D. Rekapitulasi Asuhan Kebidanan Zona Fatmawati (Z01, Bebas PII)',
+      columns: ['Jenis Asuhan / Metode KB', 'Jumlah', 'Keterangan'],
+      rows: [
+        ...(['HAMIL', 'NIFAS', 'BAYI_SEHAT'] as const).map((j) => [
+          FATMAWATI_ASUHAN_LABELS[j].label,
+          String(fatmawatiKinerja.byJenis[j]),
+          `Total Asuhan SOAP Z01: ${fatmawatiKinerja.totalAsuhan}`,
+        ]),
+        [
+          'Kepatuhan Checklist Klinis & Kelengkapan SOAP',
+          fmtFtmPct(fatmawatiKinerja.avgChecklistPct),
+          `SOAP Lengkap: ${fmtFtmPct(fatmawatiKinerja.soapLengkapPct)}`,
+        ],
+        ...(fatmawatiKinerja.kbByMetode.length > 0
+          ? fatmawatiKinerja.kbByMetode.map((kb) => [
+              `KB Pasca Nifas — ${kb.metode}`,
+              String(kb.count),
+              'Agregat layanan KB pasca nifas Z01',
+            ])
+          : [['KB Pasca Nifas (Metode)', '0', 'Belum ada pelayanan KB tercatat pada periode ini']]),
+      ],
+      rightAlignCols: [1],
+    },
+    {
+      id: 'lampiran-e',
+      title: 'Lampiran E. Capaian 5 Poin Kinerja Zona Fatmawati (Z01, Bebas PII)',
+      columns: ['No', 'Indikator Kinerja Fatmawati', 'Realisasi', 'Target', 'Capaian', 'Status'],
+      rows: fatmawatiKinerja.kinerjaItems.map((it) => [
+        String(it.nomor),
+        it.label,
+        String(it.realisasi),
+        it.target !== null ? String(it.target) : 'TDD',
+        it.capaianPct !== null ? `${it.capaianPct.toFixed(1)}%` : 'TDD',
+        it.status,
+      ]),
+      centerAlignCols: [0, 5],
+      rightAlignCols: [2, 3, 4],
     },
   ];
 

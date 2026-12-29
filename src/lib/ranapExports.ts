@@ -449,3 +449,55 @@ export async function exportRanapPptx(
 
   await pptx.writeFile({ fileName: `Presentasi_Rawat_Inap_${analytics.periodLabel.replace(/\s+/g, '_')}.pptx` });
 }
+
+export function exportFatmawatiCsv(
+  filenameSlug: string,
+  headers: string[],
+  rows: Array<Array<unknown>>
+): void {
+  const esc = (v: unknown) => {
+    const s = String(v ?? '');
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))];
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${filenameSlug}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function exportFatmawatiPdf(
+  title: string,
+  subtitle: string,
+  headers: string[],
+  rows: Array<Array<unknown>>,
+  filenameSlug: string
+): void {
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  doc.setFillColor(21, 128, 61);
+  doc.rect(0, 0, 297, 22, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.text(`RSUD RENGASDENGKLOK — ${title.toUpperCase()}`, 14, 10.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.text(subtitle, 14, 16.5);
+
+  autoTable(doc, {
+    startY: 28,
+    head: [headers],
+    body: rows.map((r) => r.map((c) => String(c ?? '-'))),
+    headStyles: { fillColor: [21, 128, 61], fontSize: 7.5 },
+    styles: { fontSize: 7.2, cellPadding: 1.8 },
+    alternateRowStyles: { fillColor: [246, 250, 247] },
+  });
+
+  doc.save(`${filenameSlug}.pdf`);
+}
+

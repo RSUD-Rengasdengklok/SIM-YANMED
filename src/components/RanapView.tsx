@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -7,6 +7,7 @@ import {
   BedDouble,
   ClipboardCheck,
   FileText,
+  HeartPulse,
   LogOut,
   Pencil,
   Plus,
@@ -20,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  FatmawatiAsuhanPrefill,
   MasterDataBundle,
   RanapBayiRawatGabung,
   RanapBayiStatus,
@@ -60,8 +62,13 @@ import { RanapCensusPanel } from './RanapCensusPanel';
 import { RanapAnalyticsPanel } from './RanapAnalyticsPanel';
 import { RanapReportPanel } from './RanapReportPanel';
 import { RanapMasterSection } from './RanapMasterSection';
+import { suggestFatmawatiFromBayi, suggestFatmawatiFromEpisode } from '../shared/fatmawati';
 
-type RanapSubTab = 'board' | 'pasien' | 'sensus' | 'analitik' | 'laporan' | 'master';
+const RanapFatmawatiPanel = lazy(() =>
+  import('./RanapFatmawatiPanel').then((m) => ({ default: m.RanapFatmawatiPanel }))
+);
+
+type RanapSubTab = 'board' | 'pasien' | 'fatmawati' | 'sensus' | 'analitik' | 'laporan' | 'master';
 type PatientSubTab = 'aktif' | 'mutu' | 'bayi' | 'riwayat';
 
 interface RanapViewProps {
@@ -105,6 +112,13 @@ export function RanapView({
   const canDelete = canDeleteRanapEpisode(user);
   const canEditSettings = canEditRanapTargets(user);
   const canManageMasters = canManageRanapMasters(user);
+  const canWriteFatmawati = canWriteRanapZone(user, 'Z01');
+  const [fatmawatiPrefill, setFatmawatiPrefill] = useState<FatmawatiAsuhanPrefill | null>(null);
+
+  const openFatmawatiWithPrefill = useCallback((pf: FatmawatiAsuhanPrefill) => {
+    setFatmawatiPrefill(pf);
+    setSubTab('fatmawati');
+  }, []);
 
   // Board filters
   const [zoneFilter, setZoneFilter] = useState<RanapZoneCode | 'ALL'>(assignedZone || 'ALL');
@@ -602,12 +616,13 @@ export function RanapView({
         </button>
       </div>
 
-      {/* 6 Sub-Tabs */}
+      {/* 7 Sub-Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
         {(
           [
             ['board', 'Bed Board', BedDouble],
             ['pasien', `Data Pasien${patientCounts.mutu > 0 ? ` (${patientCounts.mutu})` : ''}`, Users],
+            ['fatmawati', 'Asuhan & Kinerja Fatmawati', HeartPulse],
             ['sensus', 'Sensus Shift', ClipboardCheck],
             ['analitik', 'Analitik & 16 Grafik', Activity],
             ['laporan', 'Laporan PDF & PPTX', FileText],
@@ -1028,17 +1043,28 @@ export function RanapView({
                           <td className="py-3 px-4 align-top text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1">
                               {canEditThis && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingBayi(b);
-                                    setBayiMother(null);
-                                    setBayiModalOpen(true);
-                                  }}
-                                  className="px-2.5 py-1.5 rounded-xl bg-[#FDF2F8] dark:bg-[#3B1225] border border-[#FBCFE8] dark:border-[#6B2142] text-[#9D174D] dark:text-[#FBCFE8] hover:border-[#BE185D] text-[11px] font-bold cursor-pointer"
-                                >
-                                  Kelola / Eskalasi
-                                </button>
+                                <>
+                                  {b.kodeZona === 'Z01' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openFatmawatiWithPrefill(suggestFatmawatiFromBayi(b))}
+                                      className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                                    >
+                                      + Asuhan
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingBayi(b);
+                                      setBayiMother(null);
+                                      setBayiModalOpen(true);
+                                    }}
+                                    className="px-2.5 py-1.5 rounded-xl bg-[#FDF2F8] dark:bg-[#3B1225] border border-[#FBCFE8] dark:border-[#6B2142] text-[#9D174D] dark:text-[#FBCFE8] hover:border-[#BE185D] text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Kelola / Eskalasi
+                                  </button>
+                                </>
                               )}
                               {canDelete && (
                                 <button
@@ -1221,6 +1247,16 @@ export function RanapView({
                                       </button>
                                     </>
                                   )}
+                                  {ep.kodeZona === 'Z01' && (
+                                    <button
+                                      type="button"
+                                      title="Catat Asuhan Kebidanan Fatmawati"
+                                      onClick={() => openFatmawatiWithPrefill(suggestFatmawatiFromEpisode(ep))}
+                                      className="px-2 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-[11px] font-bold cursor-pointer"
+                                    >
+                                      + Asuhan
+                                    </button>
+                                  )}
                                 </>
                               ) : !canDelete ? (
                                 <span className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
@@ -1257,6 +1293,29 @@ export function RanapView({
             </div>
           )}
         </div>
+      )}
+
+      {/* TAB: ASUHAN & KINERJA ZONA FATMAWATI (Z01) */}
+      {subTab === 'fatmawati' && (
+        <Suspense
+          fallback={
+            <div className="rounded-3xl border border-[#DCE5DF] dark:border-[#243B31] bg-white dark:bg-[#111D18] p-10 text-center text-xs text-[#55695E] dark:text-[#9BB2A5]">
+              Memuat panel Asuhan Kebidanan &amp; 5 Kinerja Zona Fatmawati...
+            </div>
+          }
+        >
+          <RanapFatmawatiPanel
+            ranap={ranap}
+            user={user}
+            canEdit={canWriteFatmawati}
+            canDelete={canDelete}
+            canManageTargets={canEditSettings}
+            prefill={fatmawatiPrefill}
+            onPrefillHandled={() => setFatmawatiPrefill(null)}
+            onUpdated={(nextRanap) => setRanap(nextRanap)}
+            onToast={onToast}
+          />
+        </Suspense>
       )}
 
       {/* TAB 3: SENSUS SHIFT */}
@@ -1360,23 +1419,51 @@ export function RanapView({
                             {baby.namaBayi} ({baby.beratLahirGram} gr)
                           </span>
                           {canWriteSelectedBed && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingBayi(baby);
-                                setBayiMother(activeEpisodeOnSelectedBed);
-                                setSelectedBed(null);
-                                setBayiModalOpen(true);
-                              }}
-                              className="text-[11px] font-bold text-[#BE185D] dark:text-[#F472B6] hover:underline shrink-0 cursor-pointer"
-                            >
-                              Kelola
-                            </button>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {selectedBed.kodeZona === 'Z01' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedBed(null);
+                                    openFatmawatiWithPrefill(suggestFatmawatiFromBayi(baby));
+                                  }}
+                                  className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                                >
+                                  + Asuhan
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingBayi(baby);
+                                  setBayiMother(activeEpisodeOnSelectedBed);
+                                  setSelectedBed(null);
+                                  setBayiModalOpen(true);
+                                }}
+                                className="text-[11px] font-bold text-[#BE185D] dark:text-[#F472B6] hover:underline cursor-pointer"
+                              >
+                                Kelola
+                              </button>
+                            </div>
                           )}
                         </div>
                       ))}
                     </div>
                   </div>
+                )}
+
+                {canWriteSelectedBed && selectedBed.kodeZona === 'Z01' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ep = activeEpisodeOnSelectedBed;
+                      setSelectedBed(null);
+                      openFatmawatiWithPrefill(suggestFatmawatiFromEpisode(ep));
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-1.5"
+                  >
+                    <HeartPulse className="w-3.5 h-3.5" /> + Asuhan Kebidanan Fatmawati
+                  </button>
                 )}
 
                 {canWriteSelectedBed ? (
