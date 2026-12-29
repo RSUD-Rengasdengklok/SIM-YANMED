@@ -760,32 +760,6 @@ export interface RanapQualityLog {
   createdAt: string;
 }
 
-export interface RanapShiftCensus {
-  id: string;
-  tanggal: string; // YYYY-MM-DD
-  periodeBulan: string;
-  periodeTriwulan: string;
-  tahun: number;
-  kodeZona: RanapZoneCode;
-  namaZona: string;
-  sif: ShiftCode;
-  petugasPj: string;
-  pasienAwal: number;
-  pasienMasuk: number;
-  pindahMasuk: number;
-  pulangHidup: number;
-  pulangAps: number;
-  dirujuk: number;
-  meninggalKurang48: number;
-  meninggalLebih48: number;
-  pindahKeluar: number;
-  pasienSisaAkhir: number;
-  nihilMutasi: boolean;
-  statusKonfirmasi: 'Terkonfirmasi' | 'Draft';
-  catatanOperan: string;
-  timestampKonfirmasi: string;
-}
-
 export interface RanapIcd10Item {
   kode: string;
   nama: string;
@@ -1013,7 +987,6 @@ export interface RanapBootstrapBundle {
   beds: RanapBed[];
   episodes: RanapEpisode[];
   qualityLogs: RanapQualityLog[];
-  census: RanapShiftCensus[];
   bayiRawatGabung: RanapBayiRawatGabung[];
   asuhanFatmawati?: FatmawatiAsuhanRecord[];
   fatmawatiTargets?: Partial<Record<FatmawatiKinerjaKey, number | null>>;
@@ -1160,7 +1133,6 @@ export interface RanapAnalyticsResult {
     status: '' | 'TERCAPAI' | 'BELUM TERCAPAI';
   };
   bayiRawatGabung: RanapBayiSummary;
-  censusCompliancePct: number;
   rtlAuto: string;
   barberJohnsonPoint: {
     toi: number;
@@ -1601,33 +1573,6 @@ export interface IpiEpisode {
   parentEpisodeId?: string;
 }
 
-export interface IpiShiftCensus {
-  idSensus: string;
-  tanggal: string; // YYYY-MM-DD
-  periodeBulan: string;
-  periodeTriwulan: 'Q1' | 'Q2' | 'Q3' | 'Q4';
-  tahun: number;
-  kodeUnit: IpiUnitCode;
-  namaUnit: string;
-  sif: ShiftCode;
-  petugasPj: string;
-  pasienAwal: number;
-  pasienMasuk: number;
-  pindahMasuk: number;
-  keluarHidupPindah: number;
-  pulangAps: number;
-  dirujuk: number;
-  meninggalKurang48: number;
-  meninggalLebih48: number;
-  pasienSisaAkhir: number;
-  jmlPasienVentilator: number;
-  jmlPerawatJaga: number;
-  statusRasioPerawat: string;
-  statusKonfirmasi: string; // 'Ada Pasien/Mutasi' | 'Nihil Pasien/Mutasi'
-  catatanOperan: string;
-  timestampKonfirmasi: string;
-}
-
 export interface IpiSkpLog {
   idLog: string;
   tanggal: string; // YYYY-MM-DD
@@ -1837,11 +1782,6 @@ export interface IpiAnalyticsResult {
     ventDays: number;
     vur: number;
   };
-  shiftCompliance: {
-    filled: number;
-    expected: number;
-    persen: number;
-  };
   unitComparison: IpiUnitMetrics[];
   imuList: IpiImuItem[];
   annualImuReports: IpiAnnualImuReport[];
@@ -1911,7 +1851,6 @@ export interface IpiAnalyticsResult {
 export interface IpiBootstrapBundle {
   beds: IpiBed[];
   episodes: IpiEpisode[];
-  census: IpiShiftCensus[];
   skpLogs: IpiSkpLog[];
   logs: IpiLogRecord[];
   references: IpiRefItem[];

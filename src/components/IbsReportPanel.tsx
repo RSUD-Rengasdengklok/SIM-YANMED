@@ -24,7 +24,7 @@ const SLIDE_TITLES = [
   '7. Capaian 10 Indikator Mutu (2 / 2)',
   '8. Analisis Penundaan, Batal & SC Kat 1',
   '9. SDM & Beban Kerja 10 Petugas IBS',
-  '10. Tutup Shift, Lingkungan OK & 6 SKP',
+  '10. Lingkungan OK & 6 SKP',
   '11. Permasalahan & Rencana Tindak Lanjut',
   '12. Kesimpulan & Lembar Pengesahan',
 ];

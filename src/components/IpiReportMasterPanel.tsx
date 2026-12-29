@@ -761,7 +761,7 @@ export function IpiReportMasterPanel({
               <h4 className="text-base font-bold">Reset Data Simulasi IPI?</h4>
             </div>
             <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] leading-relaxed">
-              Seluruh data bed, pasien, sensus shift, 6 SKP, dan log SDM/Kendala modul Intensif &amp; Perinatologi akan dikembalikan ke data awal simulasi RSUD Rengasdengklok.
+              Seluruh data bed, pasien, 6 SKP, dan log SDM/Kendala modul Intensif &amp; Perinatologi akan dikembalikan ke data awal simulasi RSUD Rengasdengklok.
             </p>
             <div className="flex justify-end gap-2">
               <button

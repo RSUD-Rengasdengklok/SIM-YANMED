@@ -14,7 +14,6 @@ import type {
   RanapPublicTvSummary,
   RanapQualityLog,
   RanapSettings,
-  RanapShiftCensus,
   RanapZoneCode,
   ShiftCode,
   UserProfile,
@@ -219,34 +218,6 @@ function mapQualityLog(row: Record<string, unknown>): RanapQualityLog {
   };
 }
 
-function mapCensus(row: Record<string, unknown>): RanapShiftCensus {
-  return {
-    id: String(row.id),
-    tanggal: String(row.tanggal || ''),
-    periodeBulan: String(row.periode_bulan || ''),
-    periodeTriwulan: String(row.periode_triwulan || ''),
-    tahun: Number(row.tahun || new Date().getFullYear()),
-    kodeZona: String(row.kode_zona) as RanapZoneCode,
-    namaZona: String(row.nama_zona || ''),
-    sif: (row.sif as ShiftCode) || 'SIF 1',
-    petugasPj: String(row.petugas_pj || ''),
-    pasienAwal: Number(row.pasien_awal || 0),
-    pasienMasuk: Number(row.pasien_masuk || 0),
-    pindahMasuk: Number(row.pindah_masuk || 0),
-    pulangHidup: Number(row.pulang_hidup || 0),
-    pulangAps: Number(row.pulang_aps || 0),
-    dirujuk: Number(row.dirujuk || 0),
-    meninggalKurang48: Number(row.meninggal_kurang48 || 0),
-    meninggalLebih48: Number(row.meninggal_lebih48 || 0),
-    pindahKeluar: Number(row.pindah_keluar || 0),
-    pasienSisaAkhir: Number(row.pasien_sisa_akhir || 0),
-    nihilMutasi: Boolean(row.nihil_mutasi),
-    statusKonfirmasi: row.status_konfirmasi === 'Draft' ? 'Draft' : 'Terkonfirmasi',
-    catatanOperan: String(row.catatan_operan || ''),
-    timestampKonfirmasi: String(row.timestamp_konfirmasi || ''),
-  };
-}
-
 function mapBayi(row: Record<string, unknown>): RanapBayiRawatGabung {
   const tglLahir = String(row.tgl_lahir || '');
   const jamLahir = String(row.jam_lahir || '');
@@ -351,11 +322,10 @@ export async function fetchPublicRanapTvSupabase(): Promise<RanapPublicTvSummary
 
 async function loadRanapBundle(): Promise<RanapBootstrapBundle> {
   const sb = requireClient();
-  const [bedsRes, epsRes, qRes, cRes, setRes, bayiRes] = await Promise.all([
+  const [bedsRes, epsRes, qRes, setRes, bayiRes] = await Promise.all([
     sb.from('ranap_beds').select('*').order('kode_bed', { ascending: true }),
     sb.from('ranap_episodes').select('*').order('tgl_masuk', { ascending: false }).limit(2000),
     sb.from('ranap_quality_logs').select('*').order('tanggal', { ascending: false }).limit(1000),
-    sb.from('ranap_shift_census').select('*').order('tanggal', { ascending: false }).limit(1000),
     sb.from('ranap_settings').select('*').eq('id', 'DEFAULT').maybeSingle(),
     sb.from('ranap_bayi_rawat_gabung').select('*').order('created_at', { ascending: false }).limit(1000),
   ]);
@@ -385,7 +355,6 @@ async function loadRanapBundle(): Promise<RanapBootstrapBundle> {
     beds: ((bedsRes.data || []) as Record<string, unknown>[]).map(mapBed),
     episodes,
     qualityLogs: ((qRes.data || []) as Record<string, unknown>[]).map(mapQualityLog),
-    census: ((cRes.data || []) as Record<string, unknown>[]).map(mapCensus),
     bayiRawatGabung,
     asuhanFatmawati,
     fatmawatiTargets,
@@ -738,44 +707,6 @@ export async function handleRanapSupabaseRequest<T>(
     const { error } = await sb.from('ranap_episodes').delete().eq('id', id);
     if (error) throw new Error(error.message);
     return { ranap: await loadRanapBundle(), message: 'Episode dihapus.' } as unknown as T;
-  }
-
-  // Shift Census confirm
-  if (rawPath === '/api/ranap/census' && method === 'POST') {
-    const tanggal = String(body.tanggal || getTodayWibIso()).slice(0, 10);
-    const kodeZona = String(body.kodeZona || 'Z01') as RanapZoneCode;
-    if (!canWriteRanapZone(user, kodeZona)) {
-      throw new Error('Akses ditolak: Anda hanya dapat mengonfirmasi sensus shift untuk zona milik Anda.');
-    }
-    const sif = (body.sif as ShiftCode) || 'SIF 1';
-    const id = `SNS-${tanggal}-${kodeZona}-${sif.replace(/\s+/g, '')}`;
-    const { error } = await sb.from('ranap_shift_census').upsert({
-      id,
-      tanggal,
-      periode_bulan: tanggal.slice(0, 7),
-      periode_triwulan: getQuarterFromIso(tanggal),
-      tahun: Number(tanggal.slice(0, 4)),
-      kode_zona: kodeZona,
-      nama_zona: RANAP_ZONE_MAP[kodeZona].nama,
-      sif,
-      petugas_pj: String(body.petugasPj || user.namaLengkap),
-      pasien_awal: Number(body.pasienAwal || 0),
-      pasien_masuk: Number(body.pasienMasuk || 0),
-      pindah_masuk: Number(body.pindahMasuk || 0),
-      pulang_hidup: Number(body.pulangHidup || 0),
-      pulang_aps: Number(body.pulangAps || 0),
-      dirujuk: Number(body.dirujuk || 0),
-      meninggal_kurang48: Number(body.meninggalKurang48 || 0),
-      meninggal_lebih48: Number(body.meninggalLebih48 || 0),
-      pindah_keluar: Number(body.pindahKeluar || 0),
-      pasien_sisa_akhir: Number(body.pasienSisaAkhir || 0),
-      nihil_mutasi: Boolean(body.nihilMutasi),
-      status_konfirmasi: 'Terkonfirmasi',
-      catatan_operan: String(body.catatanOperan || ''),
-      timestamp_konfirmasi: new Date().toISOString(),
-    });
-    if (error) throw new Error(error.message);
-    return { ranap: await loadRanapBundle(), message: 'Sensus shift berhasil dikonfirmasi.' } as unknown as T;
   }
 
   // Settings

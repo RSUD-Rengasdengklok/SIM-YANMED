@@ -58,7 +58,6 @@ import {
   RanapQualityModal,
   RanapTransferModal,
 } from './RanapEpisodeModals';
-import { RanapCensusPanel } from './RanapCensusPanel';
 import { RanapAnalyticsPanel } from './RanapAnalyticsPanel';
 import { RanapReportPanel } from './RanapReportPanel';
 import { RanapMasterSection } from './RanapMasterSection';
@@ -71,7 +70,7 @@ const RanapFatmawatiPanel = lazy(() =>
 import { MODULE_SUB_TABS } from '../shared/moduleNav';
 import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
 
-type RanapSubTab = 'board' | 'pasien' | 'fatmawati' | 'sensus' | 'analitik' | 'laporan' | 'master';
+type RanapSubTab = 'board' | 'pasien' | 'fatmawati' | 'analitik' | 'laporan' | 'master';
 type PatientSubTab = 'aktif' | 'mutu' | 'bayi' | 'riwayat';
 
 interface RanapViewProps {
@@ -649,7 +648,6 @@ export function RanapView({
               ['board', 'Bed Board', BedDouble],
               ['pasien', `Data Pasien${patientCounts.mutu > 0 ? ` (${patientCounts.mutu})` : ''}`, Users],
               ['fatmawati', 'Asuhan & Kinerja Fatmawati', HeartPulse],
-              ['sensus', 'Sensus Shift', ClipboardCheck],
               ['analitik', 'Analitik & 16 Grafik', Activity],
               ['laporan', 'Laporan PDF & PPTX', FileText],
               ['master', 'Target & Master', Settings2],
@@ -1351,18 +1349,6 @@ export function RanapView({
             onToast={onToast}
           />
         </Suspense>
-      </SubTabKeepAlive>
-
-      {/* TAB 3: SENSUS SHIFT */}
-      <SubTabKeepAlive tabKey="sensus" activeKey={subTab} openKeys={openTabs}>
-        <RanapCensusPanel
-          ranap={ranap}
-          canWrite={canWriteAny}
-          assignedZone={assignedZone}
-          defaultStaffName={user.namaLengkap}
-          onUpdated={handleUpdatedBundle}
-          onToast={onToast}
-        />
       </SubTabKeepAlive>
 
       {/* TAB 4: ANALITIK & 16 GRAFIK */}

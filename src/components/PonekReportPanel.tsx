@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { History } from 'lucide-react';
 import type { UserProfile } from '../shared/types';
 import {
-  buildPonekShiftMatrices,
   computePonekAnalytics,
   getPonekScopeLabel,
   getPonekWibToday,
@@ -47,14 +46,9 @@ export function PonekReportPanel({ state, user, onRefresh, onToast }: PonekRepor
     [state, cakupan, tipePeriode, tahun, bulan, triwulan]
   );
 
-  const shiftMatrices = useMemo(
-    () => buildPonekShiftMatrices(state, tahun, bulan),
-    [state, tahun, bulan]
-  );
-
   const dataset = useMemo(
-    () => buildPonekReportDataset(state, analytics, shiftMatrices, user),
-    [state, analytics, shiftMatrices, user]
+    () => buildPonekReportDataset(state, analytics, user),
+    [state, analytics, user]
   );
 
   const exportHistory = useMemo(

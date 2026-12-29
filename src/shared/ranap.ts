@@ -18,10 +18,8 @@ import type {
   RanapQualityLog,
   RanapReferences,
   RanapSettings,
-  RanapShiftCensus,
   RanapZoneCode,
   RanapZoneMeta,
-  ShiftCode,
 } from './types.ts';
 import { INPATIENT_BEDS } from './inpatientRooms.ts';
 
@@ -563,70 +561,6 @@ export function buildPublicTvSummary(beds: RanapBed[], nowIso = new Date().toISO
   };
 }
 
-export function computeSuggestedShiftCensus(
-  episodes: RanapEpisode[],
-  tanggal: string,
-  kodeZona: RanapZoneCode,
-  sif: ShiftCode
-): Omit<RanapShiftCensus, 'id' | 'petugasPj' | 'statusKonfirmasi' | 'catatanOperan' | 'timestampKonfirmasi' | 'nihilMutasi'> {
-  const zoneMeta = RANAP_ZONE_MAP[kodeZona];
-  const zoneEps = episodes.filter((e) => e.kodeZona === kodeZona);
-
-  // Patients occupying before this date/shift
-  const pasienAwal = zoneEps.filter((e) => {
-    if (e.tglMasuk < tanggal) {
-      return !e.tglKeluar || e.tglKeluar >= tanggal;
-    }
-    if (e.tglMasuk === tanggal) {
-      return (sif === 'SIF 2' && e.sifMasuk === 'SIF 1') || (sif === 'SIF 3' && (e.sifMasuk === 'SIF 1' || e.sifMasuk === 'SIF 2'));
-    }
-    return false;
-  }).length;
-
-  const sameDateIn = zoneEps.filter((e) => e.tglMasuk === tanggal && e.sifMasuk === sif);
-  const pasienMasuk = sameDateIn.filter((e) => e.asalMasuk !== 'Pindah Zona').length;
-  const pindahMasuk = sameDateIn.filter((e) => e.asalMasuk === 'Pindah Zona').length;
-
-  const sameDateOut = zoneEps.filter((e) => e.tglKeluar === tanggal && e.statusRawat !== 'DIRAWAT');
-  const pulangHidup = sameDateOut.filter(
-    (e) => e.statusRawat === 'PULANG' && !e.caraKeluar.toLowerCase().includes('aps')
-  ).length;
-  const pulangAps = sameDateOut.filter((e) => e.caraKeluar.toLowerCase().includes('aps')).length;
-  const dirujuk = sameDateOut.filter((e) => e.statusRawat === 'DIRUJUK').length;
-  const meninggalKurang48 = sameDateOut.filter(
-    (e) => e.statusRawat === 'MENINGGAL' && e.kategoriMeninggal === '< 48 Jam'
-  ).length;
-  const meninggalLebih48 = sameDateOut.filter(
-    (e) => e.statusRawat === 'MENINGGAL' && e.kategoriMeninggal === '>= 48 Jam'
-  ).length;
-  const pindahKeluar = sameDateOut.filter((e) => e.statusRawat === 'PINDAH_ZONA').length;
-
-  const pasienSisaAkhir = Math.max(
-    0,
-    pasienAwal + pasienMasuk + pindahMasuk - (pulangHidup + pulangAps + dirujuk + meninggalKurang48 + meninggalLebih48 + pindahKeluar)
-  );
-
-  return {
-    tanggal,
-    periodeBulan: tanggal.slice(0, 7),
-    periodeTriwulan: getQuarterFromIso(tanggal),
-    tahun: Number(tanggal.slice(0, 4)) || new Date().getFullYear(),
-    kodeZona,
-    namaZona: zoneMeta.nama,
-    sif,
-    pasienAwal,
-    pasienMasuk,
-    pindahMasuk,
-    pulangHidup,
-    pulangAps,
-    dirujuk,
-    meninggalKurang48,
-    meninggalLebih48,
-    pindahKeluar,
-    pasienSisaAkhir,
-  };
-}
-
 function getDateRangeForPeriod(
   periodType: 'Bulanan' | 'Triwulan' | 'Tahunan',
   year: number,
@@ -957,7 +891,7 @@ export function generateRanapRtlAuto(
   }
 
   lines.push(
-    `3. Pengawasan keselamatan pasien (identifikasi, pencegahan jatuh, surveilans PPI) serta konfirmasi sensus 3 shift lintas 5 zona dilaksanakan konsisten setiap pergantian jaga.`
+    `3. Pengawasan keselamatan pasien (identifikasi, pencegahan jatuh, surveilans PPI) lintas 5 zona dilaksanakan konsisten setiap pergantian jaga.`
   );
 
   if (bayiSummary.totalPeriode > 0 || bayiSummary.aktifSaatIni > 0) {
@@ -979,14 +913,12 @@ export function computeRanapAnalytics(
   month: number,
   quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4',
   bayiList: RanapBayiRawatGabung[] = [],
-  censusList: RanapShiftCensus[] = [],
   references: RanapReferences = DEFAULT_RANAP_REFERENCES
 ): RanapAnalyticsResult {
   const range = getDateRangeForPeriod(periodType, year, month, quarter);
   const scopedBeds = zoneScope === 'ALL' ? beds : beds.filter((b) => b.kodeZona === zoneScope);
   const scopedEpisodes = zoneScope === 'ALL' ? episodes : episodes.filter((e) => e.kodeZona === zoneScope);
   const scopedQuality = zoneScope === 'ALL' ? qualityLogs : qualityLogs.filter((q) => q.kodeZona === zoneScope);
-  const scopedCensus = zoneScope === 'ALL' ? censusList : censusList.filter((c) => c.kodeZona === zoneScope);
 
   const efficiency = calcEfficiency(scopedEpisodes, scopedBeds.length || 123, range.start, range.end, range.days);
 
@@ -1196,17 +1128,6 @@ export function computeRanapAnalytics(
     ),
   ];
 
-  // Shift census compliance in period
-  const todayIso = getTodayWibIso();
-  const effectiveEnd = range.end < todayIso ? range.end : todayIso;
-  const elapsedDays = effectiveEnd >= range.start
-    ? Math.max(1, Math.round((new Date(`${effectiveEnd}T00:00:00Z`).getTime() - new Date(`${range.start}T00:00:00Z`).getTime()) / 86400000) + 1)
-    : 1;
-  const zoneCount = zoneScope === 'ALL' ? RANAP_ZONES.length : 1;
-  const expectedShifts = Math.max(1, elapsedDays * 3 * zoneCount);
-  const confirmedInPeriod = scopedCensus.filter((c) => c.tanggal >= range.start && c.tanggal <= effectiveEnd).length;
-  const censusCompliancePct = Math.min(100, Number(((confirmedInPeriod / expectedShifts) * 100).toFixed(1)));
-
   const bayiRawatGabung = computeRanapBayiSummary(bayiList, zoneScope, range.start, range.end);
   const rtlAuto = generateRanapRtlAuto(efficiency, indicators, settings, bayiRawatGabung);
 
@@ -1234,7 +1155,6 @@ export function computeRanapAnalytics(
     asesmenAwalMonthly,
     asesmenAwalTotal,
     bayiRawatGabung,
-    censusCompliancePct,
     rtlAuto,
     barberJohnsonPoint: {
       toi: efficiency.toi,

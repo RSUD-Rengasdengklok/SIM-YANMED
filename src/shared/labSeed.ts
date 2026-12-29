@@ -12,7 +12,6 @@ import {
   type LabRefItem,
   type LabRujukanKeluar,
   type LabSdmKendalaLog,
-  type LabShiftSensus,
   type LabStateBundle,
   type LabTestMaster,
   type LabTransaction,
@@ -569,45 +568,6 @@ export function createInitialLabSeed(): LabStateBundle {
     },
   ];
 
-  const shiftSensus: LabShiftSensus[] = [
-    {
-      idSensus: `SNS-LAB-${shiftDate(today, -1)}-SIF1`,
-      tanggal: shiftDate(today, -1),
-      periodeBulan: Number(shiftDate(today, -1).split('-')[1]),
-      periodeTriwulan: getLabQuarter(Number(shiftDate(today, -1).split('-')[1])),
-      tahun: Number(shiftDate(today, -1).split('-')[0]),
-      sif: 'SIF 1 Pagi',
-      petugasPj: 'LUTHFIYAH',
-      totalPasienShift: 48,
-      totalCito: 11,
-      totalTestItem: 136,
-      jmlNilaiKritis: 2,
-      jmlSampelReject: 0,
-      jmlRujukanLuar: 4,
-      statusKonfirmasi: 'Terverifikasi',
-      catatanOperanAlatReagen: 'Alat Hematologi & Kimia lancar, stok reagen Ureum cukup untuk 5 hari.',
-      timestampKonfirmasi: `${shiftDate(today, -1)}T14:10:00+07:00`,
-    },
-    {
-      idSensus: `SNS-LAB-${shiftDate(today, -1)}-SIF2`,
-      tanggal: shiftDate(today, -1),
-      periodeBulan: Number(shiftDate(today, -1).split('-')[1]),
-      periodeTriwulan: getLabQuarter(Number(shiftDate(today, -1).split('-')[1])),
-      tahun: Number(shiftDate(today, -1).split('-')[0]),
-      sif: 'SIF 2 Sore',
-      petugasPj: 'MILLENIA',
-      totalPasienShift: 31,
-      totalCito: 9,
-      totalTestItem: 84,
-      jmlNilaiKritis: 1,
-      jmlSampelReject: 0,
-      jmlRujukanLuar: 1,
-      statusKonfirmasi: 'Terverifikasi',
-      catatanOperanAlatReagen: 'Semua kontrol masuk rentang, operan 1 sampel rujukan Troponin I.',
-      timestampKonfirmasi: `${shiftDate(today, -1)}T21:15:00+07:00`,
-    },
-  ];
-
   const pmiQcLogs: LabPmiQcLog[] = [
     {
       idLog: `PMI-${today}-SIF1`,
@@ -853,7 +813,6 @@ export function createInitialLabSeed(): LabStateBundle {
     kritisLogs,
     rujukanKeluar,
     auditSkp,
-    shiftSensus,
     pmiQcLogs,
     sdmKendala,
     masterTests: structuredClone(LAB_MASTER_PERDA_253),

@@ -75,7 +75,7 @@ const TABS: Array<{ id: LabTabId; label: string; icon: typeof BarChart3 }> = [
   { id: 'rujukan', label: 'Rujukan Keluar', icon: ExternalLink },
   { id: 'audit-skp', label: 'Audit SKP Petugas', icon: ShieldCheck },
   { id: 'rekap', label: 'History & 5 Rekap', icon: History },
-  { id: 'shift', label: 'Shift, PMI/QC & SDM', icon: ClipboardCheck },
+  { id: 'shift', label: 'PMI/QC & SDM', icon: ClipboardCheck },
   { id: 'nuha', label: 'Import NUHA F1/F3', icon: FileSpreadsheet },
   { id: 'report', label: 'Laporan PDF/PPTX', icon: FileBarChart2 },
   { id: 'master', label: 'Master 253 Perda', icon: Database },
@@ -143,9 +143,8 @@ const PANDUAN_PER_TAB: Record<LabTabId, { title: string; steps: string[]; tip: s
     tip: 'Data pada tab ini berasal dari pencatatan harian analis (Utilitas), terpisah dari arsip impor NUHA.',
   },
   shift: {
-    title: 'Panduan Tutup 3 Shift, PMI/QC Alat & SDM/RTL',
+    title: 'Panduan PMI/QC Alat, Suhu Kulkas & SDM/RTL',
     steps: [
-      'Lakukan konfirmasi Tutup Shift (SIF 1 Pagi, SIF 2 Sore, SIF 3 Malam) setiap akhir pergantian jaga.',
       'Catat hasil PMI/QC 4 alat utama, suhu ruang, suhu kulkas reagen (standar 2–8°C), dan kejadian tertusuk jarum (NSI).',
       'Gunakan tab SDM & Kendala untuk mencatat kekosongan reagen, kendala alat, dan Rencana Tindak Lanjut (RTL).',
       'Untuk input kepatuhan SKP 1, 3, 5, dan 6, gunakan tab Audit SKP Petugas melalui tombol pintasan di form PMI/QC.',

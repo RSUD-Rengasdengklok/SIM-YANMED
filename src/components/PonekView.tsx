@@ -30,7 +30,6 @@ import {
   computeAsuhanChecklistStats,
   computePonekAnalytics,
   computePonekAsuhanKinerja,
-  getPonekShiftReminders,
   getPonekWibToday,
   PONEK_ASAL_RUJUKAN_OPTIONS,
   PONEK_ASUHAN_LABELS,
@@ -233,8 +232,6 @@ export function PonekView({
     return computePonekAnalytics(state, { cakupan, tipePeriode, tahun, bulan, triwulan });
   }, [state, cakupan, tipePeriode, tahun, bulan, triwulan]);
 
-  const shiftReminders = useMemo(() => (state ? getPonekShiftReminders(state) : null), [state]);
-
   const multiRekap = useMemo(() => {
     if (!state) return null;
     return buildPonekMultiRekap(state, {
@@ -420,10 +417,6 @@ export function PonekView({
       'Transaksi berhasil dihapus.'
     );
     if (ok) setDeleteTarget(null);
-  };
-
-  const handleSaveSensus = async (payload: Record<string, unknown>) => {
-    await mutate('/api/ponek/sensus', { method: 'POST', body: JSON.stringify(payload) }, 'Sensus shift terkonfirmasi.');
   };
 
   const handleSaveAlatSkp = async (payload: Record<string, unknown>) => {
@@ -717,27 +710,6 @@ export function PonekView({
         </div>
       </div>
 
-      {/* Shift Reminder Banner */}
-      {shiftReminders && shiftReminders.items.length > 0 && (
-        <div className="rounded-2xl border border-amber-300/80 dark:border-amber-700/60 bg-amber-50/90 dark:bg-amber-950/30 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="space-y-0.5">
-            <p className="font-bold text-amber-900 dark:text-amber-300">
-              Pengingat Tutup Shift ({shiftReminders.tanggal} · {shiftReminders.targetSif})
-            </p>
-            <p className="text-amber-800 dark:text-amber-200/90">
-              {shiftReminders.items.join(' · ')}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('compliance')}
-            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Tutup Shift Sekarang
-          </button>
-        </div>
-      )}
-
       {/* Primary Module Tabs (hidden when controlled by sidebar + OpenSubTabsBar) */}
       {!isSubTabControlled && (
         <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 dark:border-[#1E3328] pb-2">
@@ -747,7 +719,7 @@ export function PonekView({
               { key: 'board', label: 'Papan Bed (Dual-Board)', icon: BedDouble },
               { key: 'asuhan', label: 'Asuhan Kebidanan', icon: ClipboardList },
               { key: 'history', label: 'Riwayat & 7 Rekap', icon: History },
-              { key: 'compliance', label: 'Shift, Kit, 6 SKP & SDM', icon: ClipboardCheck },
+              { key: 'compliance', label: 'Kit, 6 SKP & SDM', icon: ClipboardCheck },
               { key: 'report', label: 'Laporan PDF & PPTX', icon: FileBarChart2 },
             ] as Array<{ key: PonekTab; label: string; icon: typeof LayoutDashboard }>
           ).map((t) => {
@@ -1732,14 +1704,13 @@ export function PonekView({
       </SubTabKeepAlive>
       )}
 
-      {/* TAB 4: SHIFT, KIT, 6 SKP & SDM */}
+      {/* TAB 4: KIT, 6 SKP & SDM */}
       <SubTabKeepAlive tabKey="compliance" activeKey={activeTab} openKeys={openTabs}>
         <PonekCompliancePanel
           state={state}
           canEdit={canEdit}
           canManageSdm={canManageSdm}
           saving={saving}
-          onSaveSensus={handleSaveSensus}
           onSaveAlatSkp={handleSaveAlatSkp}
           onSaveSdmKendala={handleSaveSdmKendala}
         />

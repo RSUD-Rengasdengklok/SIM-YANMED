@@ -13,7 +13,6 @@ import {
   type IbsOperation,
   type IbsQualityIndicatorSummary,
   type IbsSdmRecord,
-  type IbsShiftSensus,
   type IbsSignatories,
 } from '../shared/ibs';
 
@@ -24,7 +23,6 @@ export interface IbsExportContext {
   periodOps: IbsOperation[];
   yearOps: IbsOperation[];
   indicators: IbsQualityIndicatorSummary[];
-  shiftSensus: IbsShiftSensus[];
   lingkunganLogs: IbsLingkunganSkpLog[];
   sdmRecords: IbsSdmRecord[];
   kendalaRtl: IbsKendalaRtl[];
@@ -185,7 +183,7 @@ export function exportIbsPdfA4(ctx: IbsExportContext): void {
       ['Kepatuhan Suhu & Kelembapan OK', `${envOk}/${ctx.lingkunganLogs.length} (${pct(envOk, ctx.lingkunganLogs.length)})`, 'SKP 4 - Tepat Lokasi Op', `${skpTotals.s4n}/${skpTotals.s4d} (${pct(skpTotals.s4n, skpTotals.s4d)})`],
       ['SKP 1 - Identifikasi Pasien', `${skpTotals.s1n}/${skpTotals.s1d} (${pct(skpTotals.s1n, skpTotals.s1d)})`, 'SKP 5 - Hand Hygiene', `${skpTotals.s5n}/${skpTotals.s5d} (${pct(skpTotals.s5n, skpTotals.s5d)})`],
       ['SKP 2 - Komunikasi Efektif', `${skpTotals.s2n}/${skpTotals.s2d} (${pct(skpTotals.s2n, skpTotals.s2d)})`, 'SKP 6 - Cegah Pasien Jatuh', `${skpTotals.s6n}/${skpTotals.s6d} (${pct(skpTotals.s6n, skpTotals.s6d)})`],
-      ['SKP 3 - Obat High Alert', `${skpTotals.s3n}/${skpTotals.s3d} (${pct(skpTotals.s3n, skpTotals.s3d)})`, 'Shift Tutup / Valid Nihil', `${ctx.shiftSensus.length} entri`],
+      ['SKP 3 - Obat High Alert', `${skpTotals.s3n}/${skpTotals.s3d} (${pct(skpTotals.s3n, skpTotals.s3d)})`, 'Total Log Lingkungan OK', `${ctx.lingkunganLogs.length} entri`],
     ],
     theme: 'grid',
     headStyles: { fillColor: [21, 128, 61], textColor: 255, fontSize: 8 },
@@ -331,7 +329,7 @@ export async function exportIbsPptx12Slides(ctx: IbsExportContext): Promise<void
   s1.addText('RSUD RENGASDENGKLOK · KABUPATEN KARAWANG', { x: 0.8, y: 1.4, w: 11.7, h: 0.4, fontSize: 13, bold: true, color: '6EE7B7' });
   s1.addText('Laporan Eksekutif\nInstalasi Bedah Sentral (SIM-IBS)', { x: 0.8, y: 2.0, w: 11.7, h: 1.7, fontSize: 38, bold: true, color: 'FFFFFF' });
   s1.addText(`Periode Laporan: ${ctx.periodeLabel}  ·  Filter KSM: ${ctx.ksmLabel}`, { x: 0.8, y: 4.0, w: 11.7, h: 0.45, fontSize: 16, color: 'D1FAE5' });
-  s1.addText('10 Indikator Mutu Resmi · Analitik 12 Bulan · Kepatuhan Shift & 6 SKP · PDSA', { x: 0.8, y: 6.3, w: 11.7, h: 0.4, fontSize: 12, color: 'A7F3D0' });
+  s1.addText('10 Indikator Mutu Resmi · Analitik 12 Bulan · Lingkungan OK & 6 SKP · PDSA', { x: 0.8, y: 6.3, w: 11.7, h: 0.4, fontSize: 12, color: 'A7F3D0' });
 
   // SLIDE 2: Executive Summary & 8 KPIs
   const s2 = pptx.addSlide();
@@ -462,11 +460,10 @@ export async function exportIbsPptx12Slides(ctx: IbsExportContext): Promise<void
   ];
   s9.addTable(sdmRows, { x: 0.55, y: 1.35, w: 12.2, border: { pt: 0.5, color: C_BORDER }, rowH: 0.45 });
 
-  // SLIDE 10: Shift Closing, Env OK & 6 SKP
+  // SLIDE 10: Env OK & 6 SKP
   const s10 = pptx.addSlide();
-  addHeader(s10, 10, 'Kepatuhan Tutup Shift, Lingkungan OK & 6 SKP', 'Monitoring harian & sasaran keselamatan');
+  addHeader(s10, 10, 'Lingkungan OK & 6 SKP', 'Monitoring harian & sasaran keselamatan');
   const envOk = ctx.lingkunganLogs.filter((l) => l.statusSuhuKelembapan === 'Sesuai Standar').length;
-  const shiftVerified = ctx.shiftSensus.filter((s) => s.statusKonfirmasi !== 'Menunggu').length;
   const t = ctx.lingkunganLogs.reduce(
     (a, l) => ({
       s1n: a.s1n + l.skp1Num, s1d: a.s1d + l.skp1Den,
@@ -482,7 +479,6 @@ export async function exportIbsPptx12Slides(ctx: IbsExportContext): Promise<void
   const skpRows: PptxGenJS.TableRow[] = [
     ['Aspek Kepatuhan', 'Num / Den', 'Capaian'].map((h) => ({ text: h, options: { bold: true, fill: { color: C_DARK }, color: 'FFFFFF', fontSize: 10, align: 'center' as const } })),
     ['Suhu & Kelembapan Kamar OK (19-24°C / 40-60%)', `${envOk} / ${ctx.lingkunganLogs.length}`, fPct(envOk, ctx.lingkunganLogs.length)],
-    ['Tutup Shift Terverifikasi / Valid Nihil', `${shiftVerified} entri`, `${shiftVerified}`],
     ['SKP 1 — Ketepatan Identifikasi Pasien', `${t.s1n} / ${t.s1d}`, fPct(t.s1n, t.s1d)],
     ['SKP 2 — Komunikasi Efektif', `${t.s2n} / ${t.s2d}`, fPct(t.s2n, t.s2d)],
     ['SKP 3 — Keamanan Obat High Alert', `${t.s3n} / ${t.s3d}`, fPct(t.s3n, t.s3d)],

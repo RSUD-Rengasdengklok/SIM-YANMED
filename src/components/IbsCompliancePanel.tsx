@@ -1,14 +1,11 @@
 import { useMemo, useState } from 'react';
-import { Check, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import {
   getIbsWibToday,
-  IBS_SHIFTS,
   type IbsKamarOk,
   type IbsKendalaRtl,
   type IbsLingkunganSkpLog,
   type IbsSdmRecord,
-  type IbsShift,
-  type IbsShiftSensus,
   type IbsTargets,
 } from '../shared/ibs';
 
@@ -16,42 +13,34 @@ interface IbsCompliancePanelProps {
   tahun: number;
   bulan: number;
   kamarOk: IbsKamarOk[];
-  shiftSensus: IbsShiftSensus[];
   lingkunganLogs: IbsLingkunganSkpLog[];
   sdmRecords: IbsSdmRecord[];
   kendalaRtl: IbsKendalaRtl[];
   targets: IbsTargets;
   canWrite: boolean;
-  onSaveShift: (entry: IbsShiftSensus) => Promise<void>;
   onSaveLingkungan: (entry: IbsLingkunganSkpLog) => Promise<void>;
   onSaveSdm: (entry: IbsSdmRecord) => Promise<void>;
   onSaveRtl: (entry: IbsKendalaRtl) => Promise<void>;
   onDeleteRtl: (id: string) => Promise<void>;
 }
 
-type CTab = 'shift' | 'env' | 'sdm';
+type CTab = 'env' | 'sdm';
 
 export function IbsCompliancePanel({
   tahun,
   bulan,
   kamarOk,
-  shiftSensus,
   lingkunganLogs,
   sdmRecords,
   kendalaRtl,
   targets,
   canWrite,
-  onSaveShift,
   onSaveLingkungan,
   onSaveSdm,
   onSaveRtl,
   onDeleteRtl,
 }: IbsCompliancePanelProps) {
-  const [ctab, setCtab] = useState<CTab>('shift');
-  const [shiftDate, setShiftDate] = useState(getIbsWibToday());
-  const [shiftName, setShiftName] = useState<IbsShift>('Pagi (07:45-15:45)');
-  const [shiftStatus, setShiftStatus] = useState<'Terverifikasi' | 'Valid Nihil'>('Terverifikasi');
-  const [shiftNote, setShiftNote] = useState('');
+  const [ctab, setCtab] = useState<CTab>('env');
   const [busy, setBusy] = useState(false);
 
   const [envDraft, setEnvDraft] = useState<Omit<IbsLingkunganSkpLog, 'idLog' | 'periodeBulan' | 'periodeTriwulan' | 'tahun' | 'statusSuhuKelembapan' | 'petugasInput'>>({
@@ -82,13 +71,6 @@ export function IbsCompliancePanel({
 
   const [sdmEditing, setSdmEditing] = useState<IbsSdmRecord | null>(null);
 
-  const daysInMonth = useMemo(() => new Date(Date.UTC(tahun, bulan, 0)).getUTCDate(), [tahun, bulan]);
-  const shiftMap = useMemo(() => {
-    const m = new Map<string, IbsShiftSensus>();
-    shiftSensus.forEach((s) => m.set(`${s.tanggal}|${s.shift}`, s));
-    return m;
-  }, [shiftSensus]);
-
   const monthSdm = useMemo(
     () => sdmRecords.filter((r) => r.tahun === tahun && r.periodeBulan === bulan),
     [sdmRecords, tahun, bulan]
@@ -100,36 +82,6 @@ export function IbsCompliancePanel({
   );
 
   const pct = (n: number, d: number) => (d > 0 ? `${((n / d) * 100).toFixed(1)}%` : 'TDD');
-
-  const handleSubmitShift = async (statusOverride?: 'Terverifikasi' | 'Valid Nihil', dateOverride?: string, shiftOverride?: IbsShift) => {
-    setBusy(true);
-    try {
-      const tgl = dateOverride || shiftDate;
-      const sh = shiftOverride || shiftName;
-      const st = statusOverride || shiftStatus;
-      await onSaveShift({
-        idSensus: `SNS-${tgl}-${sh.slice(0, 4)}`,
-        tanggal: tgl,
-        periodeBulan: Number(tgl.split('-')[1]) || bulan,
-        periodeTriwulan: Math.ceil((Number(tgl.split('-')[1]) || bulan) / 3),
-        tahun: Number(tgl.split('-')[0]) || tahun,
-        shift: sh,
-        petugasPj: '',
-        totalOpTerlaksana: 0,
-        opElektif: 0,
-        opCitoJamKerja: 0,
-        opCitoLuarJam: 0,
-        opDitunda: 0,
-        opDibatalkan: 0,
-        statusKonfirmasi: st,
-        catatanOperan: shiftNote || (st === 'Valid Nihil' ? 'Nihil tindakan operasi pada shift ini.' : 'Shift diverifikasi.'),
-        timestampKonfirmasi: new Date().toISOString(),
-      });
-      setShiftNote('');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const handleSubmitEnv = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -177,7 +129,6 @@ export function IbsCompliancePanel({
       <div className="flex flex-wrap gap-1.5">
         {(
           [
-            ['shift', 'Tutup Shift & Matriks 1-31'],
             ['env', 'Lingkungan OK & 6 SKP'],
             ['sdm', 'SDM Bulanan & Permasalahan / RTL'],
           ] as const
@@ -197,101 +148,7 @@ export function IbsCompliancePanel({
         ))}
       </div>
 
-      {/* TAB 1: Shift 1-31 Matrix */}
-      {ctab === 'shift' && (
-        <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-5 space-y-5">
-          {canWrite && (
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pb-4 border-b border-[#DCE7DF] dark:border-[#1E3129] items-end">
-              <div className="md:col-span-2">
-                <label className={labelCls}>Tanggal</label>
-                <input type="date" className={inputCls} value={shiftDate} onChange={(e) => setShiftDate(e.target.value)} />
-              </div>
-              <div className="md:col-span-3">
-                <label className={labelCls}>Shift</label>
-                <select className={inputCls} value={shiftName} onChange={(e) => setShiftName(e.target.value as IbsShift)}>
-                  {IBS_SHIFTS.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </div>
-              <div className="md:col-span-2">
-                <label className={labelCls}>Status</label>
-                <select className={inputCls} value={shiftStatus} onChange={(e) => setShiftStatus(e.target.value as 'Terverifikasi' | 'Valid Nihil')}>
-                  <option value="Terverifikasi">Terverifikasi</option>
-                  <option value="Valid Nihil">Valid Nihil</option>
-                </select>
-              </div>
-              <div className="md:col-span-3">
-                <label className={labelCls}>Catatan Operan</label>
-                <input className={inputCls} value={shiftNote} onChange={(e) => setShiftNote(e.target.value)} placeholder="Catatan serah terima..." />
-              </div>
-              <div className="md:col-span-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => handleSubmitShift()}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#15803D] text-white text-xs font-semibold hover:bg-[#116931] cursor-pointer"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  Tutup Shift
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div>
-            <h4 className="text-xs font-bold text-[#0F1E17] dark:text-white mb-2">
-              Matriks Kepatuhan Tutup Shift 1–{daysInMonth} ({bulan}/{tahun})
-            </h4>
-            <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] mb-3">
-              Klik sel kosong untuk menandai cepat <strong>Valid Nihil</strong>. Kode: V = Terverifikasi · N = Valid Nihil · - = Belum Tutup.
-            </p>
-            <div className="overflow-x-auto">
-              <table className="w-full text-[11px] font-mono border-collapse">
-                <thead>
-                  <tr className="border-b border-[#DCE7DF] dark:border-[#1E3129] text-[#55695E] dark:text-[#9BB2A5]">
-                    <th className="py-1.5 pr-2 text-left font-sans font-semibold whitespace-nowrap">Shift</th>
-                    {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => (
-                      <th key={d} className="py-1.5 px-1 text-center w-7">{d}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EDF3EE] dark:divide-[#192A22]">
-                  {IBS_SHIFTS.map((sh) => (
-                    <tr key={sh}>
-                      <td className="py-2 pr-2 font-sans font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">{sh.split(' ')[0]}</td>
-                      {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((d) => {
-                        const tgl = `${tahun}-${String(bulan).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-                        const rec = shiftMap.get(`${tgl}|${sh}`);
-                        const code = rec?.statusKonfirmasi === 'Terverifikasi' ? 'V' : rec?.statusKonfirmasi === 'Valid Nihil' ? 'N' : '-';
-                        const cls =
-                          code === 'V'
-                            ? 'bg-emerald-100 text-[#15803D] dark:bg-emerald-950/70 dark:text-[#34D399]'
-                            : code === 'N'
-                            ? 'bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300'
-                            : 'bg-[#F6FAF7] text-[#9BA8A0] dark:bg-[#0B1410] dark:text-[#4B6157] hover:bg-emerald-50';
-                        return (
-                          <td key={d} className="p-0.5 text-center">
-                            <button
-                              type="button"
-                              disabled={!canWrite || busy}
-                              onClick={() => canWrite && handleSubmitShift(rec ? 'Terverifikasi' : 'Valid Nihil', tgl, sh)}
-                              title={`${tgl} · ${sh}: ${rec?.statusKonfirmasi || 'Belum tutup'}`}
-                              className={`w-6 h-6 rounded text-[10px] font-bold cursor-pointer ${cls}`}
-                            >
-                              {code}
-                            </button>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: Lingkungan OK & 6 SKP */}
+      {/* TAB 1: Lingkungan OK & 6 SKP */}
       {ctab === 'env' && (
         <div className="space-y-5">
           {canWrite && (

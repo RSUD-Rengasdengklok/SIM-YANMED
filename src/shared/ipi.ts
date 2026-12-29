@@ -15,7 +15,6 @@ import type {
   IpiReadmissionDetailItem,
   IpiRefItem,
   IpiScopeCode,
-  IpiShiftCensus,
   IpiSkpLog,
   IpiSkpSummaryItem,
   IpiUnitCode,
@@ -232,12 +231,11 @@ export const IPI_MENU_GUIDES: Record<string, { title: string; steps: string[] }>
     ],
   },
   sensus: {
-    title: 'Panduan Sensus Shift (3x Shift), Rasio Perawat & 6 SKP',
+    title: 'Panduan Pemantauan 6 Sasaran Keselamatan Pasien (SKP)',
     steps: [
-      'Klik Tarik Data Otomatis untuk menghitung Pasien Awal, Masuk, Keluar, Sisa Akhir, dan Ventilator aktif dari Bed Board.',
-      'Standar rasio perawat: 1:1 untuk pasien berventilator, 1:2 untuk ICU/PICU/NICU non-ventilator, dan 1:3 untuk Perinatologi/HCU.',
-      'Klik sel merah pada Kalender Kepatuhan 31 Hari untuk langsung melompat dan melengkapi shift yang belum terkonfirmasi.',
-      'Catat observasi harian 6 SKP (Numerator/Denominator) untuk menghitung capaian keselamatan pasien berstatus TERCAPAI/EVALUASI/TDD.',
+      'Catat observasi harian 6 SKP (Numerator/Denominator) per unit intensif dan perinatologi.',
+      'Sistem menghitung otomatis capaian masing-masing sasaran berstatus TERCAPAI, EVALUASI, atau TDD.',
+      'Rekap capaian 6 SKP terhubung otomatis ke Dashboard Analitik dan Laporan Resmi A4/PPTX.',
     ],
   },
   sdm: {
@@ -767,22 +765,8 @@ function computeUnitMetrics(
   unitCode: IpiUnitCode,
   bedCount: number,
   period: ReturnType<typeof getPeriodRange>,
-  episodes: IpiEpisode[],
-  census: IpiShiftCensus[]
+  episodes: IpiEpisode[]
 ): IpiUnitMetrics {
-  let hpFromSensus = 0;
-  const sensusByDate: Record<string, number> = {};
-  census.forEach((s) => {
-    if (s.kodeUnit !== unitCode) return;
-    if (s.tanggal < period.startStr || s.tanggal > period.endStr) return;
-    if (sensusByDate[s.tanggal] === undefined || s.sif === 'SIF 3') {
-      sensusByDate[s.tanggal] = Number(s.pasienSisaAkhir || 0);
-    }
-  });
-  Object.values(sensusByDate).forEach((v) => {
-    hpFromSensus += v;
-  });
-
   let masuk = 0;
   let keluar = 0;
   let ld = 0;
@@ -827,8 +811,7 @@ function computeUnitMetrics(
     }
   });
 
-  const hp =
-    hpFromSensus > 0 ? Math.max(hpFromSensus, Math.min(hpFallback, bedCount * period.days)) : hpFallback;
+  const hp = hpFallback;
   const denomBedDays = bedCount * period.days;
   const bor = denomBedDays > 0 ? Math.min(100, Math.round((hp / denomBedDays) * 1000) / 10) : 0;
   const alos = keluar > 0 ? Math.round((ld / keluar) * 10) / 10 : 0;
@@ -863,7 +846,6 @@ function computeUnitMetrics(
 export function computeIpiAnalytics(params: {
   beds: IpiBed[];
   episodes: IpiEpisode[];
-  census: IpiShiftCensus[];
   skpLogs: IpiSkpLog[];
   logs: IpiLogRecord[];
   cakupan: IpiScopeCode;
@@ -872,7 +854,7 @@ export function computeIpiAnalytics(params: {
   bulan: string;
   triwulan: 'Q1' | 'Q2' | 'Q3' | 'Q4';
 }): IpiAnalyticsResult {
-  const { beds, episodes, census, skpLogs, logs, cakupan, tipePeriode, tahun, bulan, triwulan } = params;
+  const { beds, episodes, skpLogs, logs, cakupan, tipePeriode, tahun, bulan, triwulan } = params;
   const period = getPeriodRange(tipePeriode, tahun, bulan, triwulan);
   const activeUnits = getActiveIpiUnits(beds);
   const selectedUnits: IpiUnitCode[] =
@@ -902,7 +884,7 @@ export function computeIpiAnalytics(params: {
   };
 
   activeUnits.forEach((u) => {
-    const m = computeUnitMetrics(u, bedCountByUnit[u] || 0, period, episodes, census);
+    const m = computeUnitMetrics(u, bedCountByUnit[u] || 0, period, episodes);
     unitComparison.push(m);
     if (selectedUnits.includes(u)) {
       agg.kapasitasBed += m.kapasitasBed;
@@ -1139,21 +1121,6 @@ export function computeIpiAnalytics(params: {
   );
   const skpSummary = aggregateIpiSkp(periodSkp);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const effEnd = period.endStr < todayStr ? period.endStr : todayStr;
-  const effDays =
-    period.startStr <= effEnd
-      ? Math.round(
-          (new Date(`${effEnd}T00:00:00`).getTime() - new Date(`${period.startStr}T00:00:00`).getTime()) / 86400000
-        ) + 1
-      : 0;
-  const expectedShifts = effDays * 3 * selectedUnits.length;
-  const filledShifts = census.filter(
-    (s) => s.tanggal >= period.startStr && s.tanggal <= effEnd && selectedUnits.includes(s.kodeUnit)
-  ).length;
-  const shiftCompliancePct =
-    expectedShifts > 0 ? Math.min(100, Math.round((filledShifts / expectedShifts) * 1000) / 10) : 100;
-
   const periodLogs = logs.filter((r) => {
     if (Number(r.tahun) !== period.tahun) return false;
     if (r.kodeUnit !== 'ALL' && !selectedUnits.includes(r.kodeUnit)) return false;
@@ -1184,9 +1151,6 @@ export function computeIpiAnalytics(params: {
   }
   if (imuTdd.length > 0) {
     pdsaPoints.push(`Terdapat ${imuTdd.length} indikator berstatus TDD (Tidak Dapat Dinilai karena denominator = 0 pada periode ini).`);
-  }
-  if (shiftCompliancePct < 90) {
-    pdsaPoints.push(`Kepatuhan pelaporan sensus shift (${shiftCompliancePct}%) perlu ditingkatkan melalui supervisi PJ Shift.`);
   }
 
   // Annual 12-month breakdown
@@ -1227,7 +1191,7 @@ export function computeIpiAnalytics(params: {
     let mM48g = 0;
     let mBed = 0;
     selectedUnits.forEach((u) => {
-      const um = computeUnitMetrics(u, bedCountByUnit[u] || 0, mp, episodes, census);
+      const um = computeUnitMetrics(u, bedCountByUnit[u] || 0, mp, episodes);
       mBed += um.kapasitasBed;
       mHp += um.hp;
       mLd += um.ld;
@@ -1616,7 +1580,6 @@ export function computeIpiAnalytics(params: {
       generatedAt: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }),
     },
     summary,
-    shiftCompliance: { filled: filledShifts, expected: expectedShifts, persen: shiftCompliancePct },
     unitComparison,
     imuList,
     annualImuReports,

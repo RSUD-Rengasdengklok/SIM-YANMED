@@ -241,25 +241,6 @@ export interface LabCriticalTbakLog {
   catatanTindakLanjut: string;
 }
 
-export interface LabShiftSensus {
-  idSensus: string;
-  tanggal: string;
-  periodeBulan: number;
-  periodeTriwulan: number;
-  tahun: number;
-  sif: LabShift;
-  petugasPj: string;
-  totalPasienShift: number;
-  totalCito: number;
-  totalTestItem: number;
-  jmlNilaiKritis: number;
-  jmlSampelReject: number;
-  jmlRujukanLuar: number;
-  statusKonfirmasi: 'Terverifikasi' | 'Valid Nihil' | 'Menunggu';
-  catatanOperanAlatReagen: string;
-  timestampKonfirmasi: string;
-}
-
 export interface LabPmiQcLog {
   idLog: string;
   tanggal: string;
@@ -337,7 +318,6 @@ export interface LabStateBundle {
   kritisLogs: LabCriticalTbakLog[];
   rujukanKeluar?: LabRujukanKeluar[];
   auditSkp?: LabAuditSkpPetugas[];
-  shiftSensus: LabShiftSensus[];
   pmiQcLogs: LabPmiQcLog[];
   sdmKendala: LabSdmKendalaLog[];
   masterTests: LabTestMaster[];

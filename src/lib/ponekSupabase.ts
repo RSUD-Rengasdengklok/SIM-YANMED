@@ -21,7 +21,6 @@ import {
   PonekKinerjaKey,
   PonekPublicTvPayload,
   PonekSdmKendalaRecord,
-  PonekSensusShift,
   PonekStateBundle,
   PonekTrxRecord,
   recomputePonekDerived,
@@ -498,40 +497,6 @@ export async function handlePonekSupabaseRequest<T>(
     }
     await persistState(state);
     return { success: true, message: `Transaksi ${idRecord} dihapus.` } as unknown as T;
-  }
-
-  if (rawPath === '/api/ponek/sensus' && method === 'POST') {
-    if (!canEditPonekOperational(profile)) throw new Error('Anda tidak memiliki izin mengonfirmasi tutup shift.');
-    const tanggal = String(body.tanggal || today).slice(0, 10);
-    const pInfo = getPonekPeriodeInfo(tanggal);
-    const subUnit = (body.subUnit === 'VK_BERSALIN' ? 'VK_BERSALIN' : 'IGD_PONEK') as PonekSensusShift['subUnit'];
-    const sif = String(body.sif || 'SIF 1 Pagi') as PonekSensusShift['sif'];
-    const idSensus = `SNS-${pInfo.tanggal.replace(/-/g, '')}-${subUnit}-${sif.replace(/\s+/g, '')}`;
-    const rec: PonekSensusShift = {
-      idSensus,
-      tanggal: pInfo.tanggal,
-      periodeBulan: pInfo.periodeBulan,
-      periodeTriwulan: pInfo.periodeTriwulan,
-      tahun: pInfo.tahun,
-      subUnit,
-      sif,
-      petugasPj: String(body.petugasPj || profile.namaLengkap),
-      totalPasienShift: Number(body.totalPasienShift || 0),
-      totalPersalinanVk: Number(body.totalPersalinanVk || 0),
-      totalScCito: Number(body.totalScCito || 0),
-      totalPebEklamsia: Number(body.totalPebEklamsia || 0),
-      totalRujukanMasuk: Number(body.totalRujukanMasuk || 0),
-      totalRujukanKeluar: Number(body.totalRujukanKeluar || 0),
-      totalKelahiranHidup: Number(body.totalKelahiranHidup || 0),
-      statusKonfirmasi: body.statusKonfirmasi === 'Nihil Pasien' ? 'Nihil Pasien' : 'Ada Pasien',
-      catatanOperanShift: String(body.catatanOperanShift || ''),
-      timestampKonfirmasi: new Date().toISOString().replace('T', ' ').slice(0, 19),
-    };
-    const idx = state.sensusShift.findIndex((x) => x.idSensus === idSensus);
-    if (idx >= 0) state.sensusShift[idx] = rec;
-    else state.sensusShift.unshift(rec);
-    await persistState(state);
-    return { success: true, record: rec, message: `Tutup shift ${subUnit === 'IGD_PONEK' ? 'IGD PONEK' : 'VK Bersalin'} (${sif}) terkonfirmasi.` } as unknown as T;
   }
 
   if (rawPath === '/api/ponek/alat-skp' && method === 'POST') {

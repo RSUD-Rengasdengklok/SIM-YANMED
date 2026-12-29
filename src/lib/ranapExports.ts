@@ -53,7 +53,6 @@ export function exportRanapExcel(
     ['Hari Perawatan', eff.hariPerawatan, 'Hari', '-'],
     ['Pasien Masuk', eff.pasienMasuk, 'Pasien', '-'],
     ['Pasien Keluar Total', eff.pasienKeluarTotal, 'Pasien', '-'],
-    ['Kepatuhan Sensus Shift', analytics.censusCompliancePct, '%', '>= 95%'],
     ['Daerah Efisien Barber-Johnson', analytics.barberJohnsonPoint.inEfficientRegion ? 'EFISIEN' : 'PERLU EVALUASI', '-', 'BOR 60-85%, TOI 1-3, ALOS 3-9'],
     [],
     ['BAYI RAWAT GABUNG (NON-BOR KEMENKES)', '', '', ''],

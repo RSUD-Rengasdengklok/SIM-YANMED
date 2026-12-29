@@ -29,7 +29,6 @@ import {
   IpiLogRecord,
   IpiRefCategory,
   IpiRefItem,
-  IpiShiftCensus,
   IpiSkpLog,
   IpiUnitCode,
   NotificationItem,
@@ -50,7 +49,6 @@ import {
   RanapBootstrapBundle,
   RanapEpisode,
   RanapQualityLog,
-  RanapShiftCensus,
   RanapZoneCode,
   RhesusType,
   RmClaimInap,
@@ -103,7 +101,6 @@ import {
   type IbsReportLog,
   type IbsRoomStatus,
   type IbsSdmRecord,
-  type IbsShiftSensus,
   type IbsSignatories,
   type IbsStateBundle,
   type IbsTindakanMaster,
@@ -132,7 +129,6 @@ import {
   type LabReportLog,
   type LabRujukanKeluar,
   type LabSdmKendalaLog,
-  type LabShiftSensus,
   type LabSignatories,
   type LabStateBundle,
   type LabTestMaster,
@@ -224,7 +220,6 @@ import {
   PonekBedStatus,
   PonekKinerjaKey,
   PonekSdmKendalaRecord,
-  PonekSensusShift,
   PonekStateBundle,
   PonekTrxRecord,
   recomputePonekDerived,
@@ -264,7 +259,6 @@ import {
   buildIpiPublicTvPayload,
   calcIpiDaysBetween,
   calcIpiKategoriBbl,
-  calcIpiKebutuhanPerawat,
   calcIpiUsia,
   canAccessIpiModule,
   canManageIpiMaster,
@@ -3172,56 +3166,6 @@ app.delete('/api/ranap/episodes/:id', requireAuth, (req: AuthedRequest, res) => 
   res.json({ ranap, message: 'Episode berhasil dihapus.' });
 });
 
-app.post('/api/ranap/census', requireAuth, (req: AuthedRequest, res) => {
-  const user = req.user!;
-  if (!canWriteRanap(user)) {
-    res.status(403).json({ error: 'Tidak memiliki izin mengonfirmasi sensus shift.' });
-    return;
-  }
-  const ranap = ensureRanapState();
-  const body = req.body || {};
-  const tanggal = normalizeIsoDate(String(body.tanggal || getTodayWibIso()));
-  const kodeZona = (String(body.kodeZona || 'Z01') in RANAP_ZONE_MAP ? String(body.kodeZona) : 'Z01') as RanapZoneCode;
-  if (!canWriteRanapZone(user, kodeZona)) {
-    res.status(403).json({ error: `Akses ditolak: Anda hanya dapat mengonfirmasi sensus shift untuk zona milik Anda.` });
-    return;
-  }
-  const sif = (body.sif === 'SIF 2' || body.sif === 'SIF 3' ? body.sif : 'SIF 1') as ShiftCode;
-  const id = `SNS-${tanggal}-${kodeZona}-${sif.replace(/\s+/g, '')}`;
-  const entry: RanapShiftCensus = {
-    id,
-    tanggal,
-    periodeBulan: tanggal.slice(0, 7),
-    periodeTriwulan: getQuarterFromIso(tanggal),
-    tahun: Number(tanggal.slice(0, 4)),
-    kodeZona,
-    namaZona: RANAP_ZONE_MAP[kodeZona].nama,
-    sif,
-    petugasPj: String(body.petugasPj || user.namaLengkap),
-    pasienAwal: Math.max(0, Number(body.pasienAwal || 0)),
-    pasienMasuk: Math.max(0, Number(body.pasienMasuk || 0)),
-    pindahMasuk: Math.max(0, Number(body.pindahMasuk || 0)),
-    pulangHidup: Math.max(0, Number(body.pulangHidup || 0)),
-    pulangAps: Math.max(0, Number(body.pulangAps || 0)),
-    dirujuk: Math.max(0, Number(body.dirujuk || 0)),
-    meninggalKurang48: Math.max(0, Number(body.meninggalKurang48 || 0)),
-    meninggalLebih48: Math.max(0, Number(body.meninggalLebih48 || 0)),
-    pindahKeluar: Math.max(0, Number(body.pindahKeluar || 0)),
-    pasienSisaAkhir: Math.max(0, Number(body.pasienSisaAkhir || 0)),
-    nihilMutasi: Boolean(body.nihilMutasi),
-    statusKonfirmasi: 'Terkonfirmasi',
-    catatanOperan: String(body.catatanOperan || '').trim(),
-    timestampKonfirmasi: new Date().toISOString(),
-  };
-  const existingIdx = ranap.census.findIndex((c) => c.id === id);
-  if (existingIdx >= 0) ranap.census[existingIdx] = entry;
-  else ranap.census.unshift(entry);
-  saveState(state);
-  pushAudit(user, 'UPDATE', 'ranap_shift_census', id, 'RI', `Konfirmasi sensus ${entry.namaZona} ${tanggal} ${sif}`, null, entry as unknown as Record<string, unknown>);
-  broadcastEvent('ranap:updated', { action: 'census_updated', id }, 'RI');
-  res.json({ ranap, entry, message: `Sensus ${entry.namaZona} ${sif} berhasil dikonfirmasi.` });
-});
-
 app.put('/api/ranap/settings', requireAuth, (req: AuthedRequest, res) => {
   const user = req.user!;
   if (!canEditRanapTargets(user)) {
@@ -5155,7 +5099,6 @@ function buildIpiBootstrapResponse(): IpiBootstrapBundle {
   return {
     beds: ipi.beds,
     episodes: ipi.episodes,
-    census: ipi.census,
     skpLogs: ipi.skpLogs,
     logs: ipi.logs,
     references: ipi.references,
@@ -5992,73 +5935,6 @@ app.delete('/api/ipi/beds/:id', requireAuth, (req: AuthedRequest, res) => {
   pushAudit(user, 'DELETE', 'ipi_beds', removed.idBed, 'ICU', `Menghapus bed ${removed.noBed}`, removed as unknown as Record<string, unknown>, null);
   broadcastEvent('ipi:updated', { action: 'bed_deleted', id: removed.idBed }, 'ICU');
   res.json({ ...buildIpiBootstrapResponse(), message: `Bed ${removed.noBed} berhasil dihapus.` });
-});
-
-// Sensus Shift (3x Shift + Rasio Perawat)
-app.post('/api/ipi/census', requireAuth, (req: AuthedRequest, res) => {
-  const user = req.user!;
-  if (!canAccessIpiModule(user)) {
-    res.status(403).json({ error: 'Tidak memiliki izin mencatat Sensus Shift.' });
-    return;
-  }
-  const ipi = ensureIpiState();
-  const b = (req.body || {}) as Record<string, unknown>;
-  const tanggal = normalizeIsoDate(String(b.tanggal || getTodayWibIso()));
-  const kodeUnit = String(b.kodeUnit || 'ICU').toUpperCase() as IpiUnitCode;
-  const sif = String(b.sif || detectActiveShift()) as ShiftCode;
-  const idSensus = `SNS-${tanggal.replace(/-/g, '')}-${kodeUnit}-${sif.replace(/\s+/g, '')}`;
-
-  const pasienAwal = Math.max(0, Number(b.pasienAwal || 0));
-  const pasienMasuk = Math.max(0, Number(b.pasienMasuk || 0));
-  const pindahMasuk = Math.max(0, Number(b.pindahMasuk || 0));
-  const keluarHidupPindah = Math.max(0, Number(b.keluarHidupPindah || 0));
-  const pulangAps = Math.max(0, Number(b.pulangAps || 0));
-  const dirujuk = Math.max(0, Number(b.dirujuk || 0));
-  const meninggalKurang48 = Math.max(0, Number(b.meninggalKurang48 || 0));
-  const meninggalLebih48 = Math.max(0, Number(b.meninggalLebih48 || 0));
-  const pasienSisaAkhir = Math.max(
-    0,
-    pasienAwal + pasienMasuk + pindahMasuk - keluarHidupPindah - pulangAps - dirujuk - meninggalKurang48 - meninggalLebih48
-  );
-  const jmlPasienVentilator = Math.max(0, Number(b.jmlPasienVentilator || 0));
-  const jmlPerawatJaga = Math.max(1, Number(b.jmlPerawatJaga || 1));
-  const minPerawat = calcIpiKebutuhanPerawat(kodeUnit, pasienSisaAkhir, jmlPasienVentilator);
-  const statusRasioPerawat = jmlPerawatJaga >= minPerawat ? 'Sesuai' : `Kurang (Min ${minPerawat})`;
-
-  const rec: IpiShiftCensus = {
-    idSensus,
-    tanggal,
-    periodeBulan: tanggal.slice(5, 7),
-    periodeTriwulan: toIpiQuarter(tanggal.slice(5, 7)),
-    tahun: Number(tanggal.slice(0, 4)),
-    kodeUnit,
-    namaUnit: IPI_UNIT_LABELS[kodeUnit] || kodeUnit,
-    sif,
-    petugasPj: String(b.petugasPj || user.namaLengkap).trim(),
-    pasienAwal,
-    pasienMasuk,
-    pindahMasuk,
-    keluarHidupPindah,
-    pulangAps,
-    dirujuk,
-    meninggalKurang48,
-    meninggalLebih48,
-    pasienSisaAkhir,
-    jmlPasienVentilator,
-    jmlPerawatJaga,
-    statusRasioPerawat,
-    statusKonfirmasi: String(b.statusKonfirmasi || (pasienSisaAkhir > 0 ? 'Ada Pasien/Mutasi' : 'Nihil Pasien/Mutasi')),
-    catatanOperan: String(b.catatanOperan || '').trim(),
-    timestampKonfirmasi: new Date().toISOString(),
-  };
-
-  const idx = ipi.census.findIndex((c) => c.idSensus === idSensus);
-  if (idx >= 0) ipi.census[idx] = rec;
-  else ipi.census.unshift(rec);
-  saveState(state);
-  pushAudit(user, 'INSERT', 'ipi_shift_census', idSensus, 'ICU', `Sensus ${kodeUnit} ${sif} (${tanggal}) · Rasio: ${statusRasioPerawat}`, null, rec as unknown as Record<string, unknown>);
-  broadcastEvent('ipi:updated', { action: 'census_saved', id: idSensus }, 'ICU');
-  res.json({ ...buildIpiBootstrapResponse(), censusItem: rec, message: `Sensus ${kodeUnit} ${sif} tersimpan. Rasio perawat: ${statusRasioPerawat}.` });
 });
 
 // 6 SKP Daily Logs
@@ -8185,35 +8061,6 @@ app.delete('/api/ibs/rooms/:kodeOk', requireAuth, requireIbsAccess, (req: Authed
   res.json({ kamarOk: ibs.kamarOk });
 });
 
-app.post('/api/ibs/shifts', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
-  const user = req.user!;
-  if (!canWriteIbsOperations(user)) {
-    res.status(403).json({ error: 'Anda tidak memiliki izin tutup shift IBS.' });
-    return;
-  }
-  const ibs = ensureIbsState();
-  const incoming = req.body as IbsShiftSensus;
-  const [yStr, mStr] = (incoming.tanggal || getIbsWibToday()).split('-');
-  const tahun = Number(yStr) || new Date().getFullYear();
-  const periodeBulan = Math.min(12, Math.max(1, Number(mStr) || 1));
-  const entry: IbsShiftSensus = {
-    ...incoming,
-    idSensus: incoming.idSensus || `SNS-${incoming.tanggal}-${incoming.shift.slice(0, 4)}`,
-    tahun,
-    periodeBulan,
-    periodeTriwulan: Math.ceil(periodeBulan / 3),
-    petugasPj: incoming.petugasPj || user.namaLengkap,
-    timestampKonfirmasi: new Date().toISOString(),
-  };
-  const idx = ibs.shiftSensus.findIndex((s) => s.tanggal === entry.tanggal && s.shift === entry.shift);
-  if (idx >= 0) ibs.shiftSensus[idx] = entry;
-  else ibs.shiftSensus.unshift(entry);
-  ibs.updatedAt = new Date().toISOString();
-  saveState(state);
-  broadcastEvent('ibs:updated', { action: 'shift_saved', id: entry.idSensus }, 'ALL');
-  res.json({ shift: entry, shiftSensus: ibs.shiftSensus });
-});
-
 app.post('/api/ibs/lingkungan', requireAuth, requireIbsAccess, (req: AuthedRequest, res) => {
   const user = req.user!;
   if (!canWriteIbsOperations(user)) {
@@ -8584,37 +8431,6 @@ app.delete('/api/lab/kritis/:id', requireAuth, requireLabAccess, (req: AuthedReq
   broadcastEvent('lab:updated', { action: 'kritis_deleted' }, 'ALL');
   broadcastEvent('pmkp:updated', { action: 'lab_synced' }, 'ALL');
   res.json({ kritisLogs: lab.kritisLogs });
-});
-
-app.post('/api/lab/shifts', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
-  const user = req.user!;
-  if (!canWriteLabOperations(user)) {
-    res.status(403).json({ error: 'Akses tutup shift Lab ditolak.' });
-    return;
-  }
-  const lab = ensureLabState();
-  const incoming = req.body as LabShiftSensus;
-  const tgl = incoming.tanggal || getLabWibToday();
-  const [yStr, mStr] = tgl.split('-');
-  const tahun = Number(yStr) || new Date().getFullYear();
-  const bulan = Math.min(12, Math.max(1, Number(mStr) || 1));
-  const entry: LabShiftSensus = {
-    ...incoming,
-    idSensus: incoming.idSensus || `SNS-LAB-${tgl}-${incoming.sif.replace(/\s+/g, '')}`,
-    tanggal: tgl,
-    tahun,
-    periodeBulan: bulan,
-    periodeTriwulan: getLabQuarter(bulan),
-    petugasPj: incoming.petugasPj || user.namaLengkap,
-    timestampKonfirmasi: new Date().toISOString(),
-  };
-  const idx = lab.shiftSensus.findIndex((s) => s.tanggal === entry.tanggal && s.sif === entry.sif);
-  if (idx >= 0) lab.shiftSensus[idx] = entry;
-  else lab.shiftSensus.unshift(entry);
-  lab.updatedAt = new Date().toISOString();
-  saveState(state);
-  broadcastEvent('lab:updated', { action: 'shift_saved' }, 'ALL');
-  res.json({ shift: entry, shiftSensus: lab.shiftSensus });
 });
 
 app.post('/api/lab/pmi-qc', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
@@ -9527,48 +9343,6 @@ app.delete('/api/ponek/transaksi/:target/:idRecord', requireAuth, requirePonekAc
   }
   broadcastEvent('pmkp:updated', { action: 'ponek_sync' }, 'ALL');
   res.json({ success: true, message: syncedDeleteIgd ? `Transaksi ${idRecord} dihapus & disinkronkan ke IGD.` : `Transaksi ${idRecord} dihapus.` });
-});
-
-app.post('/api/ponek/sensus', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {
-  const user = req.user!;
-  if (!canEditPonekOperational(user)) {
-    res.status(403).json({ error: 'Anda tidak memiliki izin mengonfirmasi tutup shift.' });
-    return;
-  }
-  const pState = ensurePonekState();
-  const b = (req.body || {}) as Record<string, unknown>;
-  const tanggal = String(b.tanggal || getPonekWibToday()).slice(0, 10);
-  const pInfo = getPonekPeriodeInfo(tanggal);
-  const subUnit = (b.subUnit === 'VK_BERSALIN' ? 'VK_BERSALIN' : 'IGD_PONEK') as PonekSensusShift['subUnit'];
-  const sif = String(b.sif || 'SIF 1 Pagi') as PonekSensusShift['sif'];
-  const idSensus = `SNS-${pInfo.tanggal.replace(/-/g, '')}-${subUnit}-${sif.replace(/\s+/g, '')}`;
-  const rec: PonekSensusShift = {
-    idSensus,
-    tanggal: pInfo.tanggal,
-    periodeBulan: pInfo.periodeBulan,
-    periodeTriwulan: pInfo.periodeTriwulan,
-    tahun: pInfo.tahun,
-    subUnit,
-    sif,
-    petugasPj: String(b.petugasPj || user.namaLengkap),
-    totalPasienShift: Number(b.totalPasienShift || 0),
-    totalPersalinanVk: Number(b.totalPersalinanVk || 0),
-    totalScCito: Number(b.totalScCito || 0),
-    totalPebEklamsia: Number(b.totalPebEklamsia || 0),
-    totalRujukanMasuk: Number(b.totalRujukanMasuk || 0),
-    totalRujukanKeluar: Number(b.totalRujukanKeluar || 0),
-    totalKelahiranHidup: Number(b.totalKelahiranHidup || 0),
-    statusKonfirmasi: b.statusKonfirmasi === 'Nihil Pasien' ? 'Nihil Pasien' : 'Ada Pasien',
-    catatanOperanShift: String(b.catatanOperanShift || ''),
-    timestampKonfirmasi: new Date().toISOString().replace('T', ' ').slice(0, 19),
-  };
-  const idx = pState.sensusShift.findIndex((x) => x.idSensus === idSensus);
-  if (idx >= 0) pState.sensusShift[idx] = rec;
-  else pState.sensusShift.unshift(rec);
-  saveState(state);
-  pushAudit(user, 'INSERT', 'ponek_sensus', rec.idSensus, 'VK', `Tutup shift ${subUnit} (${sif})`, null, { status: rec.statusKonfirmasi });
-  broadcastEvent('ponek:updated', { action: 'sensus_saved', id: rec.idSensus }, 'ALL');
-  res.json({ success: true, record: rec, message: `Tutup shift ${subUnit === 'IGD_PONEK' ? 'IGD PONEK' : 'VK Bersalin'} (${sif}) terkonfirmasi.` });
 });
 
 app.post('/api/ponek/alat-skp', requireAuth, requirePonekAccess, (req: AuthedRequest, res) => {

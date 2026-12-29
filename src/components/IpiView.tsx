@@ -169,7 +169,6 @@ export function IpiView({
     return computeIpiAnalytics({
       beds: bundle.beds,
       episodes: bundle.episodes,
-      census: bundle.census,
       skpLogs: bundle.skpLogs,
       logs: bundle.logs,
       cakupan,
@@ -312,7 +311,7 @@ export function IpiView({
     { key: 'patients', label: 'Pasien & Mutasi', icon: HeartPulse, show: true },
     { key: 'dashboard', label: 'Dashboard & 10 IMU', icon: BarChart3, show: true },
     { key: 'rekap', label: 'Rekap 12 Bulan (15 Tab)', icon: Table2, show: true },
-    { key: 'sensus', label: 'Sensus & 6 SKP', icon: CalendarCheck2, show: true },
+    { key: 'sensus', label: '6 SKP', icon: CalendarCheck2, show: true },
     { key: 'sdm', label: 'SDM & Kendala', icon: Users, show: true },
     { key: 'laporan', label: 'Laporan A4 & PPTX', icon: FileBarChart2, show: true },
     { key: 'master', label: 'Master & HCU', icon: Database, show: canManageMaster },
@@ -1068,13 +1067,11 @@ export function IpiView({
         />
       </SubTabKeepAlive>
 
-      {/* TAB 5: SENSUS SHIFT & 6 SKP */}
+      {/* TAB 5: 6 SKP */}
       <SubTabKeepAlive tabKey="sensus" activeKey={activeSubTab} openKeys={openTabs}>
         <IpiSensusSkpPanel
           mode="sensus"
           activeUnits={bundle.activeUnits}
-          episodes={bundle.episodes}
-          census={bundle.census}
           skpLogs={bundle.skpLogs}
           logs={bundle.logs}
           onUpdated={handleUpdated}
@@ -1087,8 +1084,6 @@ export function IpiView({
         <IpiSensusSkpPanel
           mode="sdm"
           activeUnits={bundle.activeUnits}
-          episodes={bundle.episodes}
-          census={bundle.census}
           skpLogs={bundle.skpLogs}
           logs={bundle.logs}
           onUpdated={handleUpdated}

@@ -6,7 +6,6 @@ import {
   PonekAnalyticsResult,
   PonekMutuEval,
   PonekReportSignatories,
-  PonekShiftMatrixUnit,
 } from '../shared/ponek';
 
 function fmtMutu(ev: PonekMutuEval): string {
@@ -98,7 +97,6 @@ function drawKopRsud(doc: jsPDF, pageW: number): number {
 export function exportPonekOfficialPdf(
   analytics: PonekAnalyticsResult,
   signers: PonekReportSignatories,
-  shiftMatrices: { ponek: PonekShiftMatrixUnit; vk: PonekShiftMatrixUnit },
   rtlText: string
 ): void {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -130,8 +128,6 @@ export function exportPonekOfficialPdf(
       ['Total Kunjungan Kamar Bersalin (VK)', String(analytics.summary.totalVk)],
       ['Total Persalinan Definitif (Non-Observasi/Kuret)', String(analytics.summary.totalPersalinan)],
       ['Total Bayi Lahir / Hidup Bugar / Asfiksia / BBLR', `${analytics.summary.luaranBayi.totalBayi} / ${analytics.summary.luaranBayi.hidupBugar} / ${analytics.summary.luaranBayi.asfiksia} / ${analytics.summary.luaranBayi.bblr + analytics.summary.luaranBayi.bblsr}`],
-      ['Kepatuhan 3 Shift IGD PONEK', `${shiftMatrices.ponek.persen.toFixed(1)}% (${shiftMatrices.ponek.terisi + shiftMatrices.ponek.nihil} slot)`],
-      ['Kepatuhan 3 Shift VK Bersalin', `${shiftMatrices.vk.persen.toFixed(1)}% (${shiftMatrices.vk.terisi + shiftMatrices.vk.nihil} slot)`],
     ],
     theme: 'grid',
     headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 8.5 },
@@ -235,7 +231,6 @@ export function exportPonekOfficialPdf(
 export async function exportPonekPptx12Slides(
   analytics: PonekAnalyticsResult,
   signers: PonekReportSignatories,
-  shiftMatrices: { ponek: PonekShiftMatrixUnit; vk: PonekShiftMatrixUnit },
   rtlText: string
 ): Promise<void> {
   const pptx = new PptxGenJS();
@@ -258,7 +253,7 @@ export async function exportPonekPptx12Slides(
     slide.addText(`${num}. ${title}`, { x: 0.45, y: 0.14, w: 8.1, h: 0.44, fontSize: 17, bold: true, color: 'FFFFFF' });
     slide.addText(scopeLabel, { x: 8.2, y: 0.2, w: 1.4, h: 0.3, fontSize: 9, align: 'right', color: 'ECFDF5' });
     slide.addText(`RSUD Rengasdengklok · ${analytics.meta.labelPeriode}`, { x: 0.45, y: 5.28, w: 6, h: 0.25, fontSize: 8, color: '64748B' });
-    slide.addText(`Slide ${parseInt(num, 10) + 1} / 12`, { x: 8.3, y: 5.28, w: 1.3, h: 0.25, fontSize: 8, align: 'right', color: '64748B' });
+    slide.addText(`Slide ${parseInt(num, 10) + 1} / 11`, { x: 8.3, y: 5.28, w: 1.3, h: 0.25, fontSize: 8, align: 'right', color: '64748B' });
   };
 
   // Slide 1: Cover
@@ -429,22 +424,9 @@ export async function exportPonekPptx12Slides(
     { x: 5.05, y: 1.05, w: 4.5, fontSize: 9.5, border: { pt: 0.5, color: 'CBD5E1' }, fill: { color: 'FFFFFF' } }
   );
 
-  // Slide 11: 10. Matriks Kepatuhan 3 Shift Terpisah
-  const s11 = pptx.addSlide();
-  addHeader(s11, '10', 'Matriks Kepatuhan 3 Shift Terpisah (PONEK vs VK)');
-  s11.addTable(
-    [
-      [{ text: 'Sub-Unit', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }, { text: 'Ada Pasien', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }, { text: 'Nihil', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }, { text: 'Belum Isi', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }, { text: 'Kepatuhan', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }],
-      toRow(['IGD Kebidanan / PONEK', String(shiftMatrices.ponek.terisi), String(shiftMatrices.ponek.nihil), String(shiftMatrices.ponek.belum), `${shiftMatrices.ponek.persen.toFixed(1)}%`]),
-      toRow(['Kamar Bersalin (VK)', String(shiftMatrices.vk.terisi), String(shiftMatrices.vk.nihil), String(shiftMatrices.vk.belum), `${shiftMatrices.vk.persen.toFixed(1)}%`]),
-    ],
-    { x: 0.45, y: 1.35, w: 9.1, fontSize: 12, border: { pt: 0.5, color: 'CBD5E1' }, fill: { color: 'FFFFFF' } }
-  );
-  s11.addText('Jadwal Shift: SIF 1 Pagi (07:30–14:00)  ·  SIF 2 Sore (14:00–20:30)  ·  SIF 3 Malam (20:30–07:30)', { x: 0.45, y: 3.1, w: 9.1, h: 0.4, fontSize: 11, color: '475569' });
-
-  // Slide 12: 11. Kendala, Code Green Drill & RTL PDSA
+  // Slide 11: 10. Kendala, Code Green Drill & RTL PDSA
   const s12 = pptx.addSlide();
-  addHeader(s12, '11', 'Kendala Layanan, Code Green Drill & RTL PDSA');
+  addHeader(s12, '10', 'Kendala Layanan, Code Green Drill & RTL PDSA');
   s12.addShape(pptx.ShapeType.rect, { x: 0.45, y: 1.0, w: 9.1, h: 2.1, fill: { color: 'FFFFFF' }, line: { color: 'CBD5E1', pt: 0.75 } });
   s12.addText('Ringkasan Evaluasi & RTL PDSA', { x: 0.65, y: 1.15, w: 8.7, h: 0.35, fontSize: 12, bold: true, color: primaryHex });
   s12.addText(rtlText || 'Tidak ada catatan evaluasi tambahan.', { x: 0.65, y: 1.55, w: 8.7, h: 1.35, fontSize: 10.5, color: '334155', valign: 'top' });

@@ -3,7 +3,6 @@ import type {
   IpiEpisode,
   IpiLogRecord,
   IpiRefItem,
-  IpiShiftCensus,
   IpiSkpLog,
   IpiUnitCode,
   ShiftCode,
@@ -11,7 +10,6 @@ import type {
 import {
   calcIpiDaysBetween,
   calcIpiKategoriBbl,
-  calcIpiKebutuhanPerawat,
   calcIpiUsia,
   IPI_DEFAULT_BEDS,
   IPI_DEFAULT_REFERENCES,
@@ -24,7 +22,6 @@ import { getTodayWibIso } from './ranap';
 export interface IpiStateBundle {
   beds: IpiBed[];
   episodes: IpiEpisode[];
-  census: IpiShiftCensus[];
   skpLogs: IpiSkpLog[];
   logs: IpiLogRecord[];
   references: IpiRefItem[];
@@ -538,51 +535,7 @@ export function createInitialIpiSeed(): IpiStateBundle {
     }
   }
 
-  // Shift Census for past 10 days
-  const census: IpiShiftCensus[] = [];
   const activeUnitList: IpiUnitCode[] = ['ICU', 'PICU', 'NICU', 'PERINA'];
-  const shiftList: ShiftCode[] = ['SIF 1', 'SIF 2', 'SIF 3'];
-  for (let d = 1; d <= 10; d++) {
-    const tgl = shiftIso(d);
-    const mo = tgl.slice(5, 7);
-    const yr = Number(tgl.slice(0, 4));
-    activeUnitList.forEach((u) => {
-      shiftList.forEach((sif) => {
-        if (d === 2 && u === 'ICU' && sif === 'SIF 3') return;
-        if (d === 4 && u === 'NICU' && sif === 'SIF 2') return;
-        const sisa = u === 'ICU' ? 5 : u === 'PERINA' ? 3 : u === 'NICU' ? 2 : 1;
-        const vent = u === 'ICU' ? 2 : u === 'NICU' ? 1 : 0;
-        const ideal = calcIpiKebutuhanPerawat(u, sisa, vent);
-        const perawat = ideal + (u === 'ICU' ? 1 : 0);
-        census.push({
-          idSensus: `SNS-${tgl.replace(/-/g, '')}-${u}-${sif.replace(/\s+/g, '')}`,
-          tanggal: tgl,
-          periodeBulan: mo,
-          periodeTriwulan: toIpiQuarter(mo),
-          tahun: yr,
-          kodeUnit: u,
-          namaUnit: IPI_UNIT_LABELS[u],
-          sif,
-          petugasPj: u === 'ICU' ? 'Ns. Hendra Wijaya, S.Kep' : u === 'PERINA' ? 'Bd. Rahmawati, A.Md.Keb' : 'Ns. Siti Aminah, S.Kep',
-          pasienAwal: sisa,
-          pasienMasuk: d % 3 === 0 ? 1 : 0,
-          pindahMasuk: 0,
-          keluarHidupPindah: d % 3 === 0 ? 1 : 0,
-          pulangAps: 0,
-          dirujuk: 0,
-          meninggalKurang48: 0,
-          meninggalLebih48: 0,
-          pasienSisaAkhir: sisa,
-          jmlPasienVentilator: vent,
-          jmlPerawatJaga: perawat,
-          statusRasioPerawat: perawat >= ideal ? 'Sesuai' : `Kurang (Min ${ideal})`,
-          statusKonfirmasi: 'Ada Pasien/Mutasi',
-          catatanOperan: 'Kondisi pasien terpantau stabil, alkes siap pakai.',
-          timestampKonfirmasi: `${tgl}T20:45:00+07:00`,
-        });
-      });
-    });
-  }
 
   // 6 SKP Daily Observations
   const skpLogs: IpiSkpLog[] = [];
@@ -666,5 +619,5 @@ export function createInitialIpiSeed(): IpiStateBundle {
     },
   ];
 
-  return { beds, episodes, census, skpLogs, logs, references };
+  return { beds, episodes, skpLogs, logs, references };
 }

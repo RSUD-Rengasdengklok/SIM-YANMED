@@ -149,7 +149,6 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
         month,
         quarter,
         ranap.bayiRawatGabung || [],
-        ranap.census || [],
         ranap.references
       ),
     [
@@ -158,7 +157,6 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
       ranap.qualityLogs,
       ranap.settings,
       ranap.bayiRawatGabung,
-      ranap.census,
       ranap.references,
       zoneScope,
       periodType,
@@ -410,9 +408,6 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
             </select>
           )}
 
-          <span className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5] pl-1">
-            Sensus Shift: <strong className="font-mono text-[#0F1E17] dark:text-white">{analytics.censusCompliancePct}%</strong>
-          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

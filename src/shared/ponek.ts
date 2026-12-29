@@ -241,27 +241,6 @@ export interface VkTrxRecord {
   catatanPersalinan: string;
 }
 
-export interface PonekSensusShift {
-  idSensus: string;
-  tanggal: string;
-  periodeBulan: string;
-  periodeTriwulan: 'Q1' | 'Q2' | 'Q3' | 'Q4';
-  tahun: number;
-  subUnit: PonekSubUnit;
-  sif: PonekShiftName;
-  petugasPj: string;
-  totalPasienShift: number;
-  totalPersalinanVk: number;
-  totalScCito: number;
-  totalPebEklamsia: number;
-  totalRujukanMasuk: number;
-  totalRujukanKeluar: number;
-  totalKelahiranHidup: number;
-  statusKonfirmasi: 'Ada Pasien' | 'Nihil Pasien';
-  catatanOperanShift: string;
-  timestampKonfirmasi: string;
-}
-
 export interface PonekAlatSkpLog {
   idLog: string;
   tanggal: string;
@@ -331,7 +310,6 @@ export interface PonekStateBundle {
   beds: PonekBed[];
   ponekTrx: PonekTrxRecord[];
   vkTrx: VkTrxRecord[];
-  sensusShift: PonekSensusShift[];
   alatSkp: PonekAlatSkpLog[];
   sdmKendala: PonekSdmKendalaRecord[];
   asuhanKebidanan?: PonekAsuhanRecord[];
@@ -374,8 +352,6 @@ export interface PonekAnalyticsResult {
       makrosomia: number;
       totalBayi: number;
     };
-    kepatuhanShiftPonek: number;
-    kepatuhanShiftVk: number;
   };
   indikator8: {
     m1_scCito: PonekMutuEval;
@@ -405,23 +381,6 @@ export interface PonekAnalyticsResult {
   skp6: Array<{ kode: string; nama: string; res: PonekMutuEval }>;
   kendalaRtl: PonekSdmKendalaRecord[];
   sdmSertifikasi: PonekSdmKendalaRecord[];
-}
-
-export interface PonekShiftMatrixDay {
-  tanggal: string;
-  hari: number;
-  sif1: string;
-  sif2: string;
-  sif3: string;
-}
-
-export interface PonekShiftMatrixUnit {
-  unit: PonekSubUnit;
-  matrix: PonekShiftMatrixDay[];
-  terisi: number;
-  nihil: number;
-  belum: number;
-  persen: number;
 }
 
 export interface PonekLogInmScRow {
@@ -959,7 +918,6 @@ export function computePonekAnalytics(
 
   const ponek = state.ponekTrx.filter(matchPeriod);
   const vk = state.vkTrx.filter(matchPeriod);
-  const sensus = state.sensusShift.filter(matchPeriod);
   const alatSkp = state.alatSkp.filter(matchPeriod);
   const sdmAll = state.sdmKendala;
 
@@ -1165,12 +1123,6 @@ export function computePonekAnalytics(
     { kode: 'SKP 6', nama: 'Pencegahan Risiko Pasien Jatuh', res: sumSkp('skp6CegahJatuhNum', 'skp6CegahJatuhDenum') },
   ];
 
-  // Kepatuhan 3 Shift Terpisah
-  const sensusPonek = sensus.filter((s) => s.subUnit === 'IGD_PONEK').length;
-  const sensusVk = sensus.filter((s) => s.subUnit === 'VK_BERSALIN').length;
-  const daysInMonth = new Date(tahun, bulan, 0).getDate();
-  const expectedSlots = tipePeriode === 'BULANAN' ? daysInMonth * 3 : tipePeriode === 'TRIWULAN' ? 270 : 1095;
-
   const kendalaRtl = sdmAll.filter((r) => (r.tipeRecord === 'KENDALA_RTL' || r.tipeRecord === 'CODE_GREEN_DRILL') && matchPeriod(r));
 
   return {
@@ -1189,8 +1141,6 @@ export function computePonekAnalytics(
       totalVk: vk.length,
       totalPersalinan: persalinanValid.length,
       luaranBayi,
-      kepatuhanShiftPonek: Math.min(100, Math.round((sensusPonek / Math.max(1, expectedSlots)) * 1000) / 10),
-      kepatuhanShiftVk: Math.min(100, Math.round((sensusVk / Math.max(1, expectedSlots)) * 1000) / 10),
     },
     indikator8: {
       m1_scCito,
@@ -1394,115 +1344,6 @@ export function buildPonekMultiRekap(
     sertifikasiPonek,
     logHarianInmSc,
   };
-}
-
-// ============================================================================
-// 3-SHIFT MATRIX & AUTO SENSUS PREVIEW + IN-APP REMINDER
-// ============================================================================
-
-export function getPonekAutoSensusPreview(state: PonekStateBundle, tanggal: string, subUnit: PonekSubUnit, sif: PonekShiftName) {
-  const tgl = tanggal.slice(0, 10);
-  if (subUnit === 'IGD_PONEK') {
-    const rows = state.ponekTrx.filter((p) => p.tglDatang.slice(0, 10) === tgl && p.sif === sif);
-    return {
-      totalPasienShift: rows.length,
-      totalPersalinanVk: 0,
-      totalScCito: rows.filter((p) => p.indikasiScCitoKat1 === 'Ya').length,
-      totalPebEklamsia: rows.filter((p) => p.kasusPebEklamsia === 'Ya').length,
-      totalRujukanMasuk: rows.filter((p) => p.asalRujukan.includes('Rujukan')).length,
-      totalRujukanKeluar: rows.filter((p) => p.statusKunjungan === 'DIRUJUK').length,
-      totalKelahiranHidup: 0,
-    };
-  }
-  const rows = state.vkTrx.filter((v) => v.tglMasukVk.slice(0, 10) === tgl && v.sifPersalinan === sif);
-  return {
-    totalPasienShift: rows.length,
-    totalPersalinanVk: rows.filter((v) => !v.jenisTindakanPersalinan.includes('Observasi')).length,
-    totalScCito: rows.filter((v) => v.jenisTindakanPersalinan.includes('SC')).length,
-    totalPebEklamsia: rows.filter((v) => v.penangananPebEklamsiaVk && v.penangananPebEklamsiaVk !== 'N/A').length,
-    totalRujukanMasuk: rows.filter((v) => v.asalRujukan.includes('Rujukan')).length,
-    totalRujukanKeluar: rows.filter((v) => v.statusVk === 'DIRUJUK').length,
-    totalKelahiranHidup: rows.reduce(
-      (acc, v) => acc + (v.kondisiLahirBayi.includes('Hidup') ? Number(v.jumlahBayiLahir || 1) : 0),
-      0
-    ),
-  };
-}
-
-export function buildPonekShiftMatrices(state: PonekStateBundle, tahun: number, bulanNum: number): {
-  periodeBulan: string;
-  ponek: PonekShiftMatrixUnit;
-  vk: PonekShiftMatrixUnit;
-  logs: PonekSensusShift[];
-} {
-  const prefix = `${tahun}-${String(bulanNum).padStart(2, '0')}`;
-  const daysInMonth = new Date(tahun, bulanNum, 0).getDate();
-  const rows = state.sensusShift.filter((r) => r.periodeBulan === prefix);
-
-  const buildUnit = (unit: PonekSubUnit): PonekShiftMatrixUnit => {
-    const map = new Map<string, PonekSensusShift>();
-    for (const r of rows) {
-      if (r.subUnit === unit) map.set(`${r.tanggal.slice(0, 10)}|${r.sif}`, r);
-    }
-    const matrix: PonekShiftMatrixDay[] = [];
-    let terisi = 0;
-    let nihil = 0;
-    let belum = 0;
-    for (let d = 1; d <= daysInMonth; d += 1) {
-      const dStr = `${prefix}-${String(d).padStart(2, '0')}`;
-      const s1 = map.get(`${dStr}|SIF 1 Pagi`);
-      const s2 = map.get(`${dStr}|SIF 2 Sore`);
-      const s3 = map.get(`${dStr}|SIF 3 Malam`);
-      for (const s of [s1, s2, s3]) {
-        if (!s) belum += 1;
-        else if (s.statusKonfirmasi === 'Nihil Pasien') nihil += 1;
-        else terisi += 1;
-      }
-      matrix.push({
-        tanggal: dStr,
-        hari: d,
-        sif1: s1 ? s1.statusKonfirmasi : 'BELUM',
-        sif2: s2 ? s2.statusKonfirmasi : 'BELUM',
-        sif3: s3 ? s3.statusKonfirmasi : 'BELUM',
-      });
-    }
-    const totalSlot = daysInMonth * 3;
-    const persen = totalSlot > 0 ? Math.round(((terisi + nihil) / totalSlot) * 1000) / 10 : 0;
-    return { unit, matrix, terisi, nihil, belum, persen };
-  };
-
-  return {
-    periodeBulan: prefix,
-    ponek: buildUnit('IGD_PONEK'),
-    vk: buildUnit('VK_BERSALIN'),
-    logs: rows.slice().sort((a, b) => b.tanggal.localeCompare(a.tanggal)),
-  };
-}
-
-export function getPonekShiftReminders(state: PonekStateBundle): {
-  tanggal: string;
-  targetSif: PonekShiftName;
-  items: string[];
-} {
-  const jam = getPonekWibHour();
-  let tanggal = getPonekWibToday();
-  let targetSif: PonekShiftName = 'SIF 1 Pagi';
-  if (jam >= 19 || jam < 6) targetSif = 'SIF 2 Sore';
-  if (jam >= 6 && jam < 13) {
-    targetSif = 'SIF 3 Malam';
-    const d = new Date(`${tanggal}T12:00:00Z`);
-    d.setUTCDate(d.getUTCDate() - 1);
-    tanggal = d.toISOString().slice(0, 10);
-  }
-  const items: string[] = [];
-  for (const unit of ['IGD_PONEK', 'VK_BERSALIN'] as PonekSubUnit[]) {
-    const label = unit === 'IGD_PONEK' ? 'IGD PONEK' : 'VK Bersalin';
-    const hasSensus = state.sensusShift.some((s) => s.tanggal.slice(0, 10) === tanggal && s.subUnit === unit && s.sif === targetSif);
-    const hasAlat = state.alatSkp.some((a) => a.tanggal.slice(0, 10) === tanggal && a.subUnit === unit && a.sif === targetSif);
-    if (!hasSensus) items.push(`Tutup Shift ${label} (${targetSif})`);
-    if (!hasAlat) items.push(`Cek Kit Emergency & 6 SKP ${label} (${targetSif})`);
-  }
-  return { tanggal, targetSif, items };
 }
 
 export function buildPonekAutoNarasiRtl(analytics: PonekAnalyticsResult): string {

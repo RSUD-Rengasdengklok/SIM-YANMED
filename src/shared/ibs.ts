@@ -143,25 +143,6 @@ export interface IbsOperation {
   catatanKlinis: string;
 }
 
-export interface IbsShiftSensus {
-  idSensus: string;
-  tanggal: string; // YYYY-MM-DD
-  periodeBulan: number;
-  periodeTriwulan: number;
-  tahun: number;
-  shift: IbsShift;
-  petugasPj: string;
-  totalOpTerlaksana: number;
-  opElektif: number;
-  opCitoJamKerja: number;
-  opCitoLuarJam: number;
-  opDitunda: number;
-  opDibatalkan: number;
-  statusKonfirmasi: 'Terverifikasi' | 'Valid Nihil' | 'Menunggu';
-  catatanOperan: string;
-  timestampKonfirmasi: string;
-}
-
 export interface IbsLingkunganSkpLog {
   idLog: string;
   tanggal: string; // YYYY-MM-DD
@@ -266,7 +247,6 @@ export interface IbsTargets {
 
 export interface IbsStateBundle {
   operations: IbsOperation[];
-  shiftSensus: IbsShiftSensus[];
   lingkunganLogs: IbsLingkunganSkpLog[];
   sdmRecords: IbsSdmRecord[];
   kendalaRtl: IbsKendalaRtl[];

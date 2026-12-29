@@ -7,8 +7,6 @@ import {
   type IbsOperation,
   type IbsRefItem,
   type IbsSdmRecord,
-  type IbsShift,
-  type IbsShiftSensus,
   type IbsStateBundle,
   type IbsTindakanMaster,
 } from './ibs';
@@ -500,35 +498,6 @@ export function createInitialIbsSeed(): IbsStateBundle {
       : { ...r }
   );
 
-  // Seed Shift Sensus matrix for current month up to today
-  const shiftSensus: IbsShiftSensus[] = [];
-  const todayDay = Math.min(28, Number(today.split('-')[2]) || 10);
-  const shifts: IbsShift[] = ['Pagi (07:45-15:45)', 'Sore On-Call', 'Malam On-Call'];
-  for (let d = 1; d < todayDay; d += 1) {
-    const tgl = `${year}-${pad2(curMonth)}-${pad2(d)}`;
-    shifts.forEach((sh, si) => {
-      const hasCase = d % 3 === 0 && si === 0;
-      shiftSensus.push({
-        idSensus: `SNS-${tgl}-${si + 1}`,
-        tanggal: tgl,
-        periodeBulan: curMonth,
-        periodeTriwulan: Math.ceil(curMonth / 3),
-        tahun: year,
-        shift: sh,
-        petugasPj: sdmList[(d + si) % 9].nilai,
-        totalOpTerlaksana: hasCase ? 2 : 0,
-        opElektif: hasCase ? 1 : 0,
-        opCitoJamKerja: hasCase ? 1 : 0,
-        opCitoLuarJam: 0,
-        opDitunda: 0,
-        opDibatalkan: 0,
-        statusKonfirmasi: hasCase ? 'Terverifikasi' : 'Valid Nihil',
-        catatanOperan: hasCase ? 'Seluruh instrumen & WHO SSC terverifikasi.' : 'Tidak ada tindakan operasi pada shift ini.',
-        timestampKonfirmasi: `${tgl}T${si === 0 ? '15:45' : si === 1 ? '21:30' : '07:00'}:00+07:00`,
-      });
-    });
-  }
-
   // Seed Lingkungan OK & 6 SKP logs
   const lingkunganLogs: IbsLingkunganSkpLog[] = [
     {
@@ -627,7 +596,6 @@ export function createInitialIbsSeed(): IbsStateBundle {
 
   return {
     operations: rawOps,
-    shiftSensus,
     lingkunganLogs,
     sdmRecords,
     kendalaRtl,

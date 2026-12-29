@@ -20,7 +20,6 @@ import {
   type IbsOperation,
   type IbsQualityIndicatorSummary,
   type IbsRecapCategoryKey,
-  type IbsShiftSensus,
   type IbsLingkunganSkpLog,
 } from '../shared/ibs';
 
@@ -30,7 +29,6 @@ interface IbsDashboardPanelProps {
   periodOps: IbsOperation[];
   yearOps: IbsOperation[];
   indicators: IbsQualityIndicatorSummary[];
-  shiftSensus: IbsShiftSensus[];
   lingkunganLogs: IbsLingkunganSkpLog[];
 }
 
@@ -65,7 +63,6 @@ export function IbsDashboardPanel({
   periodOps,
   yearOps,
   indicators,
-  shiftSensus,
   lingkunganLogs,
 }: IbsDashboardPanelProps) {
   const [dailyMode, setDailyMode] = useState<'total' | 'sifat' | 'shift'>('total');
@@ -88,8 +85,6 @@ export function IbsDashboardPanel({
     const avgDurasi = durasiArr.length > 0 ? Math.round(durasiArr.reduce((a, b) => a + b, 0) / durasiArr.length) : 0;
     const envOk = lingkunganLogs.filter((l) => l.statusSuhuKelembapan === 'Sesuai Standar').length;
     const envPct = lingkunganLogs.length > 0 ? (envOk / lingkunganLogs.length) * 100 : null;
-    const shiftDone = shiftSensus.filter((s) => s.statusKonfirmasi !== 'Menunggu').length;
-    const shiftPct = shiftSensus.length > 0 ? (shiftDone / shiftSensus.length) * 100 : null;
     const zeroIncidents = active.filter(
       (o) => !o.insidenSalahSisi && !o.insidenSalahTindakan && !o.insidenTertinggalInstrumen && !o.insidenTertinggalKassaBendaAsing && !o.meninggalMejaOp
     ).length;
@@ -107,11 +102,9 @@ export function IbsDashboardPanel({
       paCount,
       avgDurasi,
       envPct,
-      shiftDone,
-      shiftPct,
       safetyPct,
     };
-  }, [periodOps, shiftSensus, lingkunganLogs]);
+  }, [periodOps, lingkunganLogs]);
 
   const dailyData = useMemo(() => {
     const map = new Map<string, { tgl: string; total: number; elektif: number; cito: number; pagi: number; sore: number; malam: number }>();
@@ -191,15 +184,13 @@ export function IbsDashboardPanel({
         ))}
       </div>
 
-      {/* 6 Operational Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] px-4 py-3.5 divide-y md:divide-y-0 md:divide-x divide-[#DCE7DF] dark:divide-[#1E3129]">
+      {/* 4 Operational Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] px-4 py-3.5 divide-y md:divide-y-0 md:divide-x divide-[#DCE7DF] dark:divide-[#1E3129]">
         {[
           { label: 'Rata Durasi Op', value: `${stats.avgDurasi} mnt` },
           { label: 'Pemeriksaan PA', value: `${stats.paCount} kasus` },
-          { label: 'Tutup Shift', value: formatPctOrTdd(stats.shiftPct, 1) },
           { label: 'Lingkungan OK', value: formatPctOrTdd(stats.envPct, 1) },
           { label: 'Zero Incident', value: formatPctOrTdd(stats.safetyPct, 1) },
-          { label: 'Log Validasi Shift', value: `${stats.shiftDone} shift` },
         ].map((item, idx) => (
           <div key={item.label} className={`${idx > 0 ? 'md:pl-4' : ''} pt-2 md:pt-0`}>
             <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">{item.label}</div>

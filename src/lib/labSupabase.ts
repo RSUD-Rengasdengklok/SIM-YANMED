@@ -24,7 +24,6 @@ import {
   type LabReportLog,
   type LabRujukanKeluar,
   type LabSdmKendalaLog,
-  type LabShiftSensus,
   type LabSignatories,
   type LabStateBundle,
   type LabTestMaster,
@@ -370,33 +369,6 @@ export async function handleLabSupabaseRequest<T>(
     const nextKritis = state.kritisLogs.filter((k) => k.idKritis !== id);
     await writeLabState({ ...state, kritisLogs: nextKritis });
     return { kritisLogs: nextKritis } as T;
-  }
-
-  // Shift closure
-  if (rawPath === '/api/lab/shifts' && method === 'POST') {
-    if (!canWriteLabOperations(profile)) throw new Error('Akses tutup shift Lab ditolak.');
-    const state = await readLabState();
-    const incoming = body as unknown as LabShiftSensus;
-    const tgl = incoming.tanggal || getLabWibToday();
-    const [yStr, mStr] = tgl.split('-');
-    const tahun = Number(yStr) || new Date().getFullYear();
-    const bulan = Math.min(12, Math.max(1, Number(mStr) || 1));
-    const entry: LabShiftSensus = {
-      ...incoming,
-      idSensus: incoming.idSensus || `SNS-LAB-${tgl}-${incoming.sif.replace(/\s+/g, '')}`,
-      tanggal: tgl,
-      tahun,
-      periodeBulan: bulan,
-      periodeTriwulan: getLabQuarter(bulan),
-      petugasPj: incoming.petugasPj || profile?.namaLengkap || 'Petugas LAB',
-      timestampKonfirmasi: new Date().toISOString(),
-    };
-    const idx = state.shiftSensus.findIndex((s) => s.tanggal === entry.tanggal && s.sif === entry.sif);
-    const next = [...state.shiftSensus];
-    if (idx >= 0) next[idx] = entry;
-    else next.unshift(entry);
-    await writeLabState({ ...state, shiftSensus: next });
-    return { shift: entry, shiftSensus: next } as T;
   }
 
   // PMI/QC & Suhu 2-8°C

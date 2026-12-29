@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, CheckCircle2, ClipboardCheck, Plus, ShieldCheck, Thermometer, Trash2, Wrench } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, ArrowRight, Plus, ShieldCheck, Thermometer, Trash2, Wrench } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import {
   extractLabTargets,
@@ -22,38 +22,9 @@ interface LabShiftQcPanelProps {
 const QC_OPTIONS: LabQcStatus[] = ['In-Control (OK)', 'Warning', 'Out-of-Control'];
 
 export function LabShiftQcPanel({ state, canWrite, onRefresh, onToast, onOpenAuditSkp }: LabShiftQcPanelProps) {
-  const [sub, setSub] = useState<'SHIFT' | 'PMI' | 'SDM'>('SHIFT');
+  const [sub, setSub] = useState<'PMI' | 'SDM'>('PMI');
   const today = getLabWibToday();
   const targets = extractLabTargets(state.referensi);
-
-  // Shift closure state
-  const [sTgl, setSTgl] = useState(today);
-  const [sSif, setSSif] = useState<LabShift>('SIF 1 Pagi');
-  const [sPj, setSPj] = useState(state.referensi.find((r) => r.kategori === 'ANALIS_ATLM')?.nilai || '');
-  const [sCatatan, setSCatatan] = useState('');
-
-  const autoPreview = useMemo(() => {
-    const txs = state.transactions.filter((t) => t.tanggalDaftar === sTgl && t.sif === sSif);
-    const kritis = state.kritisLogs.filter((k) => k.tanggal === sTgl && k.sif === sSif);
-    return {
-      totalPasien: txs.length,
-      totalCito: txs.filter((t) => t.jenisRequest === 'CITO').length,
-      totalTest: txs.reduce((s, t) => s + (t.jumlahParameterTest || t.daftarPemeriksaan.length), 0),
-      jmlKritis: kritis.length,
-      jmlReject: txs.filter((t) => t.statusSampel === 'Reject / Ulang').length,
-      jmlRujukan: txs.filter((t) => t.statusRujukanLuar).length,
-    };
-  }, [state.transactions, state.kritisLogs, sTgl, sSif]);
-
-  const last14Days = useMemo(() => {
-    const arr: string[] = [];
-    for (let i = 0; i < 14; i++) {
-      const d = new Date(`${today}T12:00:00Z`);
-      d.setUTCDate(d.getUTCDate() - i);
-      arr.push(d.toISOString().slice(0, 10));
-    }
-    return arr;
-  }, [today]);
 
   // PMI/QC state
   const [qTgl, setQTgl] = useState(today);
@@ -76,34 +47,6 @@ export function LabShiftQcPanel({ state, canWrite, onRefresh, onToast, onOpenAud
   const [detail, setDetail] = useState('');
   const [rtl, setRtl] = useState('');
   const [statusRtl, setStatusRtl] = useState<LabSdmKendalaLog['statusRtl']>('Open');
-
-  const saveShift = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canWrite) return;
-    try {
-      await apiFetch('/api/lab/shifts', {
-        method: 'POST',
-        body: JSON.stringify({
-          tanggal: sTgl,
-          sif: sSif,
-          petugasPj: sPj,
-          totalPasienShift: autoPreview.totalPasien,
-          totalCito: autoPreview.totalCito,
-          totalTestItem: autoPreview.totalTest,
-          jmlNilaiKritis: autoPreview.jmlKritis,
-          jmlSampelReject: autoPreview.jmlReject,
-          jmlRujukanLuar: autoPreview.jmlRujukan,
-          statusKonfirmasi: autoPreview.totalPasien > 0 ? 'Terverifikasi' : 'Valid Nihil',
-          catatanOperanAlatReagen: sCatatan.trim() || '-',
-        }),
-      });
-      setSCatatan('');
-      onToast(`Tutup ${sSif} (${sTgl}) tersimpan.`, 'success');
-      onRefresh();
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'Gagal menyimpan tutup shift.', 'error');
-    }
-  };
 
   const savePmi = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -184,7 +127,6 @@ export function LabShiftQcPanel({ state, canWrite, onRefresh, onToast, onOpenAud
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2 rounded-2xl border border-emerald-900/10 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-[#0D1A15]">
         {([
-          ['SHIFT', 'Tutup 3 Shift & Matriks 14 Hari', ClipboardCheck],
           ['PMI', 'PMI/QC Alat, Suhu 2–8°C & K3/SKP', Thermometer],
           ['SDM', 'SDM & Kendala Reagen/Alat (RTL)', Wrench],
         ] as const).map(([id, label, Icon]) => (
@@ -203,72 +145,6 @@ export function LabShiftQcPanel({ state, canWrite, onRefresh, onToast, onOpenAud
           </button>
         ))}
       </div>
-
-      {sub === 'SHIFT' && (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">
-          <form onSubmit={saveShift} className="xl:col-span-2 space-y-3 rounded-2xl border border-emerald-900/10 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#0D1A15]">
-            <h4 className="text-sm font-bold text-slate-900 dark:text-white">Tutup Shift Harian (SIF 1/2/3)</h4>
-            <div className="grid grid-cols-2 gap-2.5">
-              <input type="date" value={sTgl} onChange={(e) => setSTgl(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-[#09130F]" />
-              <select value={sSif} onChange={(e) => setSSif(e.target.value as LabShift)} className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-[#09130F]">
-                {LAB_SHIFTS.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </div>
-            <input placeholder="Petugas PJ Shift" value={sPj} onChange={(e) => setSPj(e.target.value)} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-[#09130F]" />
-            <div className="grid grid-cols-3 gap-2 rounded-xl bg-emerald-50/70 p-3 text-center font-mono text-xs dark:bg-emerald-950/30">
-              <div><div className="text-[10px] font-sans text-slate-500">Pasien</div><div className="font-bold text-[#064E3B] dark:text-emerald-300">{autoPreview.totalPasien}</div></div>
-              <div><div className="text-[10px] font-sans text-slate-500">Item Test</div><div className="font-bold">{autoPreview.totalTest}</div></div>
-              <div><div className="text-[10px] font-sans text-slate-500">CITO</div><div className="font-bold text-rose-600">{autoPreview.totalCito}</div></div>
-              <div><div className="text-[10px] font-sans text-slate-500">Kritis</div><div className="font-bold text-rose-600">{autoPreview.jmlKritis}</div></div>
-              <div><div className="text-[10px] font-sans text-slate-500">Reject</div><div className="font-bold">{autoPreview.jmlReject}</div></div>
-              <div><div className="text-[10px] font-sans text-slate-500">Rujukan</div><div className="font-bold text-amber-600">{autoPreview.jmlRujukan}</div></div>
-            </div>
-            <textarea rows={3} placeholder="Catatan operan alat, stok reagen, sampel rujukan..." value={sCatatan} onChange={(e) => setSCatatan(e.target.value)} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-[#09130F]" />
-            {canWrite && (
-              <button type="submit" className="w-full rounded-xl bg-[#064E3B] py-2 text-xs font-bold text-white hover:bg-[#15803D]">
-                Konfirmasi Tutup Shift
-              </button>
-            )}
-          </form>
-
-          <div className="xl:col-span-3 overflow-hidden rounded-2xl border border-emerald-900/10 bg-white shadow-sm dark:border-white/10 dark:bg-[#0D1A15]">
-            <div className="border-b border-slate-100 px-4 py-3 dark:border-white/10">
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">Matriks Monitoring 14 Hari (3 Shift)</h4>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-emerald-50/70 text-[11px] uppercase tracking-wider text-[#064E3B] dark:bg-emerald-950/40 dark:text-emerald-200">
-                  <tr>
-                    <th className="px-3 py-2">Tanggal</th>
-                    {LAB_SHIFTS.map((s) => <th key={s} className="px-3 py-2 text-center">{s}</th>)}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-mono text-[11px] dark:divide-white/5">
-                  {last14Days.map((d) => (
-                    <tr key={d}>
-                      <td className="px-3 py-2 font-semibold">{d}</td>
-                      {LAB_SHIFTS.map((s) => {
-                        const found = state.shiftSensus.find((x) => x.tanggal === d && x.sif === s);
-                        return (
-                          <td key={s} className="px-3 py-2 text-center">
-                            {found ? (
-                              <span className="inline-flex items-center gap-1 font-sans font-semibold text-[#15803D] dark:text-[#34D399]">
-                                <CheckCircle2 className="h-3.5 w-3.5" /> {found.totalPasienShift} px
-                              </span>
-                            ) : (
-                              <span className="font-sans text-slate-300 dark:text-slate-600">—</span>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
 
       {sub === 'PMI' && (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-5">

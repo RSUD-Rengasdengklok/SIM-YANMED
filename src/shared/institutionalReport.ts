@@ -18,7 +18,6 @@ import {
   PONEK_DEFAULT_SIGNATORIES,
   type PonekAnalyticsResult,
   type PonekMutuEval,
-  type PonekShiftMatrixUnit,
   type PonekStateBundle,
 } from './ponek';
 import { computeFatmawatiKinerja, FATMAWATI_ASUHAN_LABELS } from './fatmawati';
@@ -1037,7 +1036,7 @@ export function buildIpiReportDataset(
 
   const safetyTable: ReportTableBlock = {
     id: 'tabel-4-2',
-    title: `Tabel 4.2. Capaian 6 Sasaran Keselamatan Pasien (SKP) · Kepatuhan Sensus Shift ${analytics.shiftCompliance.persen}%`,
+    title: 'Tabel 4.2. Capaian 6 Sasaran Keselamatan Pasien (SKP)',
     columns: ['Kode', 'Sasaran Keselamatan Pasien (SKP)', 'Num / Den', 'Capaian', 'Target', 'Status'],
     rows: analytics.skpSummary.map((s) => [
       s.key,
@@ -1218,7 +1217,7 @@ export function buildIpiReportDataset(
     tujuanUmum: `Mengevaluasi tingkat efisiensi kapasitas tempat tidur kritis, pemanfaatan alat life-support, serta capaian mutu dan keselamatan pasien pada ${unitName} selama Periode ${analytics.meta.periodeLabel}.`,
     tujuanKhusus: [
       'Memantau capaian indikator Barber-Johnson (BOR, ALOS, TOI, BTO, NDR, GDR) serta Ventilator Utilization Rate (VUR).',
-      'Mengevaluasi 10 Indikator Mutu Unit PMKP, 6 SKP, kepatuhan sensus 3 shift, serta audit kasus readmisi <= 48 jam.',
+      'Mengevaluasi 10 Indikator Mutu Unit PMKP, 6 SKP, serta audit kasus readmisi <= 48 jam.',
       'Memetakan profil diagnosis kritis (ICD-10), klasifikasi BBL/APGAR neonatal, serta status kelayakan alat life-support.',
       'Menyusun Rencana Tindak Lanjut PDSA beserta kebutuhan kalibrasi, pengadaan, dan pelatihan SDM intensif.',
     ],
@@ -1227,24 +1226,16 @@ export function buildIpiReportDataset(
     orgTim: [
       { title: 'Tim ICU & PICU (Dewasa/Anak)', detail: 'Asuhan kritis hemodinamik, terapi ventilator mekanik & monitoring 24 jam' },
       { title: 'Tim NICU & Perinatologi', detail: 'Perawatan neonatus kritis, inkubator/CPAP, BBLR & pemantauan APGAR' },
-      { title: 'Tim Mutu PMKP & Alat Kritis', detail: 'Sensus shift 3x/hari, audit 10 IMU/6 SKP & kalibrasi life-support' },
+      { title: 'Tim Mutu PMKP & Alat Kritis', detail: 'Audit 10 IMU/6 SKP & kalibrasi life-support' },
     ],
 
     sdmList: seededSdm,
     jamOperasional: `Beroperasi 24 Jam Non-Stop (7 hari/minggu) dengan kapasitas aktif ${lifeSupport.beds.total} tempat tidur (${bundle.hcuActive ? 'termasuk ekspansi 5 Bed HCU Lantai 4' : 'standar 19 bed tanpa HCU'}).`,
-    pengaturanShift: 'Pembagian dinas 3 shift ketat (Pagi 07.00–14.00, Sore 14.00–21.00, Malam 21.00–07.00) dengan rasio perawat-pasien kritis terukur dan konfirmasi sensus 3x sehari.',
+    pengaturanShift: 'Pembagian dinas 3 shift ketat (Pagi 07.00–14.00, Sore 14.00–21.00, Malam 21.00–07.00) dengan rasio perawat-pasien kritis terukur.',
     equipmentList: seededEquip,
 
     evaluasiOperasional: `Pada Periode ${analytics.meta.periodeLabel}, kapasitas ${analytics.summary.kapasitasBed} bed mencatat ${analytics.summary.hp} Hari Perawatan dengan BOR ${analytics.summary.bor}% (${analytics.summary.borStatus}), ALOS ${analytics.summary.alos} hari, TOI ${analytics.summary.toi} hari, dan VUR ${analytics.summary.vur}% (${analytics.summary.ventDays} Vent-Days).`,
     workPrograms: [
-      {
-        id: 'ipi-wp-1',
-        program: 'Kepatuhan Sensus Shift 3x Sehari & Bed Turnaround',
-        jadwal: 'Setiap Shift',
-        target: '>= 95%',
-        realisasi: `${analytics.shiftCompliance.persen}% (${analytics.shiftCompliance.filled}/${analytics.shiftCompliance.expected})`,
-        status: analytics.shiftCompliance.persen >= 95 ? 'Tercapai' : 'Perlu Percepatan',
-      },
       {
         id: 'ipi-wp-2',
         program: 'Pengendalian Angka Readmisi ICU/PICU <= 48 Jam',
@@ -1264,7 +1255,7 @@ export function buildIpiReportDataset(
     ],
 
     evaluasiMutu: analytics.pdsaNarrative || 'Seluruh 10 Indikator Mutu Unit (IMU) PMKP dan 6 Sasaran Keselamatan Pasien dipantau berkala dengan logika TDD otomatis apabila denominator nihil.',
-    ringkasanIkp: `Kepatuhan sensus shift mencapai ${analytics.shiftCompliance.persen}%. Pemantauan pencegahan jatuh, kepatuhan hand hygiene, dan pencegahan VAP/IADP dilaksanakan setiap hari pada seluruh pasien kritis dan neonatal.`,
+    ringkasanIkp: 'Pemantauan pencegahan jatuh, kepatuhan hand hygiene, dan pencegahan VAP/IADP dilaksanakan setiap hari pada seluruh pasien kritis dan neonatal.',
     ringkasanAuditMutu: 'Audit klinis dan rapat mutu bulanan melibatkan DPJP Anestesi, DPJP Anak, Kepala Ruangan, serta Tim PMKP dan PPI RSUD Rengasdengklok.',
     feedbackList: [
       {
@@ -1335,7 +1326,7 @@ export function buildIpiReportDataset(
 
     kesimpulan: [
       `Pada Periode ${analytics.meta.periodeLabel}, ${unitName} mencatat ${analytics.summary.masuk} pasien masuk dan ${analytics.summary.hp} Hari Perawatan dengan BOR ${analytics.summary.bor}%, ALOS ${analytics.summary.alos} hari, TOI ${analytics.summary.toi} hari, dan VUR ${analytics.summary.vur}%.`,
-      `Pemantauan 10 IMU PMKP dan 6 SKP berjalan terukur didukung kepatuhan sensus shift sebesar ${analytics.shiftCompliance.persen}%.`,
+      `Pemantauan 10 IMU PMKP dan 6 SKP berjalan terukur pada seluruh layanan intensif dan perinatologi.`,
       `Rencana Tindak Lanjut PDSA telah ditetapkan untuk menjaga mutu keselamatan pasien kritis, keandalan alat life-support, dan kompetensi SDM.`,
     ],
     rekomendasi: [
@@ -1494,13 +1485,12 @@ export function buildRanapReportDataset(
 
   const safetyTable: ReportTableBlock = {
     id: 'tabel-4-2',
-    title: 'Tabel 4.2. Keselamatan Pasien, Kepatuhan Sensus Shift & Asesmen Awal 24 Jam',
+    title: 'Tabel 4.2. Keselamatan Pasien & Asesmen Awal 24 Jam',
     columns: ['No', 'Parameter Keselamatan & Kepatuhan Klinis', 'Capaian', 'Target', 'Status'],
     rows: [
-      ['1', 'Kepatuhan Sensus Harian 3 Shift Rawat Inap', `${analytics.censusCompliancePct}%`, '>= 95%', analytics.censusCompliancePct >= 95 ? 'TERCAPAI' : 'EVALUASI'],
-      ['2', 'Kelengkapan Asesmen Awal Medis <= 24 Jam', `${analytics.asesmenAwalTotal.pct}% (${analytics.asesmenAwalTotal.num}/${analytics.asesmenAwalTotal.denum})`, '>= 95%', analytics.asesmenAwalTotal.pct >= 95 ? 'TERCAPAI' : 'EVALUASI'],
-      ['3', 'Bayi Rawat Gabung Pulang Bersama Ibu / Rujuk Intensif', `Pulang: ${bayi.pulangBersamaIbu} · Perina/NICU: ${bayi.pindahPerina}/${bayi.pindahNicu}`, 'Terpantau 100%', 'TERPANTAU'],
-      ['4', 'Kejadian Tidak Diharapkan (KTD) / Sentinel Rawat Inap', '0 Kejadian', '0 Kejadian', 'NIHIL'],
+      ['1', 'Kelengkapan Asesmen Awal Medis <= 24 Jam', `${analytics.asesmenAwalTotal.pct}% (${analytics.asesmenAwalTotal.num}/${analytics.asesmenAwalTotal.denum})`, '>= 95%', analytics.asesmenAwalTotal.pct >= 95 ? 'TERCAPAI' : 'EVALUASI'],
+      ['2', 'Bayi Rawat Gabung Pulang Bersama Ibu / Rujuk Intensif', `Pulang: ${bayi.pulangBersamaIbu} · Perina/NICU: ${bayi.pindahPerina}/${bayi.pindahNicu}`, 'Terpantau 100%', 'TERPANTAU'],
+      ['3', 'Kejadian Tidak Diharapkan (KTD) / Sentinel Rawat Inap', '0 Kejadian', '0 Kejadian', 'NIHIL'],
     ],
     centerAlignCols: [0, 2, 3, 4],
   };
@@ -1618,14 +1608,14 @@ export function buildRanapReportDataset(
     ],
     tugasPokokFungsi: [
       `Menyelenggarakan asuhan medis dan keperawatan rawat inap 24 jam secara komprehensif pada 5 zona pelayanan (${ranap.beds.length} bed).`,
-      'Melaksanakan sensus harian 3 shift, pengendalian BOR/ALOS/TOI/BTO, serta tata kelola Bayi Rawat Gabung (non-BOR Kemenkes).',
+      'Melaksanakan pengendalian BOR/ALOS/TOI/BTO serta tata kelola Bayi Rawat Gabung (non-BOR Kemenkes).',
       'Memastikan kepatuhan 10 Indikator Mutu Rawat Inap (IMP-U, INM, SPM), waktu visite DPJP, asesmen awal <= 24 jam, dan ketepatan resume medis.',
       'Menyelenggarakan pencegahan risiko jatuh, pengendalian infeksi (PPI), dan penanganan keluhan pasien secara cepat dan empatik.',
     ],
     tujuanUmum: `Mengevaluasi kinerja efisiensi pemanfaatan tempat tidur, mutu pelayanan klinis, dan keselamatan pasien di ${unitName} RSUD Rengasdengklok Periode ${analytics.periodLabel}.`,
     tujuanKhusus: [
       'Menganalisis posisi efisiensi Diagram Barber-Johnson (BOR, ALOS, TOI, BTO) serta angka kematian (NDR, GDR) lintas 5 zona.',
-      'Mengevaluasi capaian 10 Indikator Mutu Rawat Inap, kepatuhan sensus shift, dan layanan Bayi Rawat Gabung.',
+      'Mengevaluasi capaian 10 Indikator Mutu Rawat Inap dan layanan Bayi Rawat Gabung.',
       'Mengidentifikasi profil 10 besar diagnosis ICD-10, distribusi jaminan (BPJS/UHC Karawang Sehat), serta alur asal masuk pasien.',
       'Menyusun rencana perbaikan (RTL PDSA), kebutuhan kalibrasi alat ruangan, dan peningkatan kompetensi perawat.',
     ],
@@ -1634,7 +1624,7 @@ export function buildRanapReportDataset(
     orgTim: [
       { title: 'Kepala Ruangan 5 Zona', detail: 'Zona Fatmawati, Soekarni, M. Hatta, Sutan Syahrir & Soekarno' },
       { title: 'Tim Mutu, PPI & SKP', detail: 'Audit 10 Indikator Mutu, asesmen 24 jam, visite DPJP & risiko jatuh' },
-      { title: 'Tim Sensus & Admisi/Pulang', detail: 'Sensus 3 shift, manajemen bed turnaround & discharge planning' },
+      { title: 'Tim Admisi & Pemulangan', detail: 'Manajemen bed turnaround & discharge planning' },
     ],
 
     sdmList: [
@@ -1664,7 +1654,7 @@ export function buildRanapReportDataset(
       },
     ],
     jamOperasional: `Layanan Rawat Inap beroperasi 24 Jam (7 hari/minggu) pada 5 Zona dengan total ${ranap.beds.length} tempat tidur aktif serta ruang rawat gabung ibu-bayi.`,
-    pengaturanShift: 'Pengaturan 3 shift (Pagi 07.00–14.00, Sore 14.00–21.00, Malam 21.00–07.00 WIB) disertai timbang terima pasien (handover SBAR) dan konfirmasi sensus harian.',
+    pengaturanShift: 'Pengaturan 3 shift (Pagi 07.00–14.00, Sore 14.00–21.00, Malam 21.00–07.00 WIB) disertai timbang terima pasien (handover SBAR).',
     equipmentList: [
       {
         id: 'rn-eq-1',
@@ -1704,14 +1694,6 @@ export function buildRanapReportDataset(
         target: `BOR ${s.borMin}–${s.borMax}%`,
         realisasi: `BOR ${eff.bor}% · TOI ${eff.toi} hr`,
         status: analytics.barberJohnsonPoint.inEfficientRegion ? 'Tercapai' : 'Perlu Percepatan',
-      },
-      {
-        id: 'rn-wp-2',
-        program: 'Kepatuhan Sensus Shift 3x Sehari & Bed Turnaround',
-        jadwal: 'Harian / Shift',
-        target: '>= 95%',
-        realisasi: `${analytics.censusCompliancePct}%`,
-        status: analytics.censusCompliancePct >= 95 ? 'Tercapai' : 'Berjalan',
       },
       {
         id: 'rn-wp-3',
@@ -1821,7 +1803,7 @@ export function buildRanapReportDataset(
     kesimpulan: [
       `Instalasi Rawat Inap pada Periode ${analytics.periodLabel} melayani ${eff.pasienMasuk} admisi dan ${eff.pasienKeluarTotal} pasien pulang (${eff.hariPerawatan} Hari Perawatan) dengan BOR ${eff.bor}%, ALOS ${eff.alos} hari, TOI ${eff.toi} hari, dan NDR ${eff.ndr}‰.`,
       `Layanan Bayi Rawat Gabung (non-BOR) mencatat ${bayi.totalPeriode} bayi (${bayi.normalPeriode} persalinan normal, ${bayi.scPeriode} SC) dengan pemantauan keselamatan ibu-bayi penuh.`,
-      `Pemantauan 10 indikator mutu rawat inap, kepatuhan sensus shift (${analytics.censusCompliancePct}%), dan asesmen awal 24 jam (${analytics.asesmenAwalTotal.pct}%) menjadi dasar penetapan RTL PDSA.`,
+      `Pemantauan 10 indikator mutu rawat inap dan asesmen awal 24 jam (${analytics.asesmenAwalTotal.pct}%) menjadi dasar penetapan RTL PDSA.`,
     ],
     rekomendasi: [
       'Memperkuat koordinasi discharge planning lintas profesi (DPJP, Perawat, Farmasi, dan Casemix) untuk mempercepat kesiapan tempat tidur.',
@@ -1859,11 +1841,6 @@ export function buildRanapReportDataset(
 export function buildPonekReportDataset(
   state: PonekStateBundle,
   analytics: PonekAnalyticsResult,
-  shiftMatrices: {
-    periodeBulan: string;
-    ponek: PonekShiftMatrixUnit;
-    vk: PonekShiftMatrixUnit;
-  },
   user: UserProfile
 ): InstitutionalReportDataset {
   const { cakupan, tipePeriode, tahun, bulan, triwulan, labelPeriode } = analytics.meta;
@@ -1962,7 +1939,6 @@ export function buildPonekReportDataset(
       ['Distribusi Triase PONEK (Merah / Kuning / Hijau)', `${analytics.triasePonek.Merah} / ${analytics.triasePonek.Kuning} / ${analytics.triasePonek.Hijau}`, 'Response time ≤ 5 mnt: ' + fmtEv(i8.m3_respTime)],
       ['Total Kelahiran Bayi', String(bayi.totalBayi), `Hidup Bugar: ${bayi.hidupBugar} · Asfiksia: ${bayi.asfiksia} · Stillbirth: ${bayi.stillbirth}`],
       ['Profil Berat Badan Lahir (Normal / BBLR / BBLSR / Makrosomia)', `${bayi.normalBbl} / ${bayi.bblr} / ${bayi.bblsr} / ${bayi.makrosomia}`, 'Data agregat tanpa identitas pasien'],
-      ['Kepatuhan Sensus 3 Shift (PONEK / VK)', `${shiftMatrices.ponek.persen.toFixed(1)}% / ${shiftMatrices.vk.persen.toFixed(1)}%`, `Periode ${shiftMatrices.periodeBulan}`],
       ['Total Asuhan Kebidanan (Hamil / Post Partum / Bayi Sehat / Abortus)', `${asuhanKinerja.totalAsuhan} (${asuhanKinerja.byJenis.HAMIL} / ${asuhanKinerja.byJenis.POST_PARTUM} / ${asuhanKinerja.byJenis.BAYI_SEHAT} / ${asuhanKinerja.byJenis.ABORTUS})`, `Checklist: ${fmtPctOrTdd(asuhanKinerja.avgChecklistPct)} · SOAP: ${fmtPctOrTdd(asuhanKinerja.soapLengkapPct)}`],
       ['Total Capaian 7 Poin Kinerja VK & PONEK', String(asuhanKinerja.totalKinerja), 'Agregat otomatis bebas PII (terdeduplikasi)'],
     ],
@@ -2212,9 +2188,9 @@ export function buildPonekReportDataset(
       },
       {
         id: 'pnk-rtl-def-2',
-        program: 'Penguatan kepatuhan pengisian sensus 3 shift terpisah serta checklist kit emergensi maternal-neonatal',
+        program: 'Penguatan kepatuhan checklist kit emergensi maternal-neonatal & 6 SKP',
         kategori: 'Perbaikan Layanan',
-        targetCapaian: 'Kepatuhan sensus ≥ 95% & Kit Siap 100%',
+        targetCapaian: 'Kit Siap 100% & kepatuhan 6 SKP ≥ 95%',
         jadwal: `Bulanan ${tahun}`,
         pic: 'Koordinator VK & PONEK',
       }
@@ -2268,7 +2244,20 @@ export function buildPonekReportDataset(
     workPrograms: [
       { id: 'pnk-wp-1', program: 'Sinkronisasi Real-Time Zona PONEK IGD & Modul PONEK/VK', jadwal: 'Berjalan', target: '1 bed PONEK (PNK-01) & 4 bed VK', realisasi: `${ponekBedCount} PONEK · ${vkBedCount} VK tersinkron`, status: 'Tercapai' },
       { id: 'pnk-wp-2', program: 'Validasi Harian INM SC Emergensi Kategori 1 (T1–T2)', jadwal: 'Harian', target: '≥ 80% ≤ 30 menit', realisasi: fmtEv(i8.m1_scCito), status: i8.m1_scCito.status === 'TERCAPAI' ? 'Tercapai' : 'Berjalan' },
-      { id: 'pnk-wp-3', program: 'Sensus & Checklist Kit Emergensi 3 Shift Terpisah', jadwal: '3 Shift/Hari', target: '≥ 95% kelengkapan', realisasi: `PONEK ${shiftMatrices.ponek.persen.toFixed(1)}% · VK ${shiftMatrices.vk.persen.toFixed(1)}%`, status: shiftMatrices.ponek.persen >= 95 && shiftMatrices.vk.persen >= 95 ? 'Tercapai' : 'Berjalan' },
+      {
+        id: 'pnk-wp-3',
+        program: 'Checklist Kesiapan Kit Emergensi & 6 SKP PONEK/VK',
+        jadwal: 'Rutin Harian',
+        target: '100% Kit Siap Pakai',
+        realisasi:
+          analytics.kesiapanKit.length > 0
+            ? `${analytics.kesiapanKit.filter((k) => k.persen !== null && k.persen >= 100).length}/${analytics.kesiapanKit.length} kit 100% siap`
+            : 'Menunggu checklist kit',
+        status:
+          analytics.kesiapanKit.length > 0 && analytics.kesiapanKit.every((k) => k.persen !== null && k.persen >= 100)
+            ? 'Tercapai'
+            : 'Berjalan',
+      },
     ],
 
     evaluasiMutu: autoRtlText,

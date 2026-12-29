@@ -245,8 +245,8 @@ export function PonekDashboardPanel({
           <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
             {analytics.summary.totalPonek}
           </p>
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            Shift PONEK {analytics.summary.kepatuhanShiftPonek.toFixed(1)}%
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Triase &amp; stabilisasi kegawatdaruratan
           </p>
         </div>
         <div className="rounded-xl bg-white dark:bg-[#111C17] border border-slate-200 dark:border-[#1E3328] p-4">
@@ -261,8 +261,8 @@ export function PonekDashboardPanel({
           <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-blue-700 dark:text-blue-400">
             {analytics.summary.totalVk}
           </p>
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
-            Shift VK {analytics.summary.kepatuhanShiftVk.toFixed(1)}%
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Observasi &amp; pertolongan persalinan
           </p>
         </div>
         <div className="rounded-xl bg-white dark:bg-[#111C17] border border-blue-200/80 dark:border-blue-900/60 p-4">

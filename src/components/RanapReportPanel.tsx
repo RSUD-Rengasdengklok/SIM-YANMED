@@ -40,7 +40,6 @@ export function RanapReportPanel({ ranap, user, onToast }: RanapReportPanelProps
         month,
         quarter,
         ranap.bayiRawatGabung || [],
-        ranap.census || [],
         ranap.references
       ),
     [
@@ -49,7 +48,6 @@ export function RanapReportPanel({ ranap, user, onToast }: RanapReportPanelProps
       ranap.qualityLogs,
       ranap.settings,
       ranap.bayiRawatGabung,
-      ranap.census,
       ranap.references,
       zoneScope,
       periodType,

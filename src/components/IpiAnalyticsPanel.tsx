@@ -1480,7 +1480,7 @@ export function IpiAnalyticsPanel({
                 {summary.ventDays} <span className="text-xs font-normal text-slate-400">hr</span> ({summary.vur.toFixed(1)}%)
               </p>
               <p className="text-[11px] text-slate-500 dark:text-emerald-200/60 mt-1">
-                Kepatuhan Sensus Shift: <span className="font-mono font-semibold">{analytics.shiftCompliance.persen}%</span>
+                Rasio pemakaian ventilator per hari perawatan
               </p>
             </div>
           </div>

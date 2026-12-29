@@ -8,7 +8,6 @@ import {
   PonekAlatSkpLog,
   PonekAsuhanRecord,
   PonekSdmKendalaRecord,
-  PonekSensusShift,
   PonekShiftName,
   PonekStateBundle,
   PonekSubUnit,
@@ -327,38 +326,14 @@ export function createInitialPonekSeed(): PonekStateBundle {
   if (activeVk1) setBed('VK-01', activeVk1.idVk, 'Inpartu Kala II-III');
   if (activeVk2) setBed('VK-02', activeVk2.idVk, 'Inpartu Kala I');
 
-  // Seed 10 hari Sensus 3 Shift (terpisah PONEK vs VK) & Log Alat/6 SKP
-  const sensusShift: PonekSensusShift[] = [];
+  // Seed 10 hari Log Alat/6 SKP
   const alatSkp: PonekAlatSkpLog[] = [];
   const units: PonekSubUnit[] = ['IGD_PONEK', 'VK_BERSALIN'];
-  const shifts: PonekShiftName[] = ['SIF 1 Pagi', 'SIF 2 Sore', 'SIF 3 Malam'];
 
   for (let d = 1; d <= 10; d += 1) {
     const sd = fmtYmd(new Date(yr, mo, d));
     const sp = getPonekPeriodeInfo(sd);
     for (const u of units) {
-      for (const sf of shifts) {
-        sensusShift.push({
-          idSensus: `SNS-${sd.replace(/-/g, '')}-${u}-${sf.replace(/\s+/g, '')}`,
-          tanggal: sd,
-          periodeBulan: sp.periodeBulan,
-          periodeTriwulan: sp.periodeTriwulan,
-          tahun: sp.tahun,
-          subUnit: u,
-          sif: sf,
-          petugasPj: 'Ita Novitasari, A.Md.Keb.',
-          totalPasienShift: 2,
-          totalPersalinanVk: u === 'VK_BERSALIN' ? 1 : 0,
-          totalScCito: 0,
-          totalPebEklamsia: 0,
-          totalRujukanMasuk: 1,
-          totalRujukanKeluar: 0,
-          totalKelahiranHidup: u === 'VK_BERSALIN' ? 1 : 0,
-          statusKonfirmasi: d % 4 === 0 ? 'Nihil Pasien' : 'Ada Pasien',
-          catatanOperanShift: 'Kondisi aman & terkendali',
-          timestampKonfirmasi: `${sd} 14:00:00`,
-        });
-      }
       alatSkp.push({
         idLog: `SKP-${sd.replace(/-/g, '')}-${u}`,
         tanggal: sd,
@@ -690,7 +665,6 @@ export function createInitialPonekSeed(): PonekStateBundle {
     beds,
     ponekTrx,
     vkTrx,
-    sensusShift,
     alatSkp,
     sdmKendala,
     asuhanKebidanan,

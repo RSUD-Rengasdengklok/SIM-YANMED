@@ -9,7 +9,6 @@ import type {
   IpiPublicTvPayload,
   IpiRefCategory,
   IpiRefItem,
-  IpiShiftCensus,
   IpiSkpLog,
   IpiUnitCode,
   ShiftCode,
@@ -19,7 +18,6 @@ import {
   buildIpiPublicTvPayload,
   calcIpiDaysBetween,
   calcIpiKategoriBbl,
-  calcIpiKebutuhanPerawat,
   calcIpiUsia,
   canAccessIpiModule,
   canManageIpiMaster,
@@ -100,7 +98,6 @@ function toBundleResponse(state: IpiStateBundle, isFallback = false): IpiBootstr
   return {
     beds: state.beds,
     episodes: state.episodes.map((e) => normalizeIpiEpisode(e)),
-    census: state.census,
     skpLogs: state.skpLogs,
     logs: state.logs,
     references: state.references,
@@ -319,64 +316,6 @@ function episodeToDb(ep: IpiEpisode) {
   };
 }
 
-function mapCensus(row: Record<string, unknown>): IpiShiftCensus {
-  return {
-    idSensus: String(row.id_sensus || ''),
-    tanggal: String(row.tanggal || '').slice(0, 10),
-    periodeBulan: String(row.periode_bulan || '01'),
-    periodeTriwulan: String(row.periode_triwulan || 'Q1') as IpiShiftCensus['periodeTriwulan'],
-    tahun: Number(row.tahun || new Date().getFullYear()),
-    kodeUnit: String(row.kode_unit || 'ICU') as IpiUnitCode,
-    namaUnit: String(row.nama_unit || ''),
-    sif: String(row.sif || 'SIF 1') as ShiftCode,
-    petugasPj: String(row.petugas_pj || ''),
-    pasienAwal: Number(row.pasien_awal || 0),
-    pasienMasuk: Number(row.pasien_masuk || 0),
-    pindahMasuk: Number(row.pindah_masuk || 0),
-    keluarHidupPindah: Number(row.keluar_hidup_pindah || 0),
-    pulangAps: Number(row.pulang_aps || 0),
-    dirujuk: Number(row.dirujuk || 0),
-    meninggalKurang48: Number(row.meninggal_kurang48 || 0),
-    meninggalLebih48: Number(row.meninggal_lebih48 || 0),
-    pasienSisaAkhir: Number(row.pasien_sisa_akhir || 0),
-    jmlPasienVentilator: Number(row.jml_pasien_ventilator || 0),
-    jmlPerawatJaga: Number(row.jml_perawat_jaga || 1),
-    statusRasioPerawat: String(row.status_rasio_perawat || 'Sesuai'),
-    statusKonfirmasi: String(row.status_konfirmasi || 'Ada Pasien/Mutasi'),
-    catatanOperan: String(row.catatan_operan || ''),
-    timestampKonfirmasi: String(row.timestamp_konfirmasi || ''),
-  };
-}
-
-function censusToDb(c: IpiShiftCensus) {
-  return {
-    id_sensus: c.idSensus,
-    tanggal: c.tanggal.slice(0, 10),
-    periode_bulan: c.periodeBulan,
-    periode_triwulan: c.periodeTriwulan,
-    tahun: c.tahun,
-    kode_unit: c.kodeUnit,
-    nama_unit: c.namaUnit,
-    sif: c.sif,
-    petugas_pj: c.petugasPj,
-    pasien_awal: c.pasienAwal,
-    pasien_masuk: c.pasienMasuk,
-    pindah_masuk: c.pindahMasuk,
-    keluar_hidup_pindah: c.keluarHidupPindah,
-    pulang_aps: c.pulangAps,
-    dirujuk: c.dirujuk,
-    meninggal_kurang48: c.meninggalKurang48,
-    meninggal_lebih48: c.meninggalLebih48,
-    pasien_sisa_akhir: c.pasienSisaAkhir,
-    jml_pasien_ventilator: c.jmlPasienVentilator,
-    jml_perawat_jaga: c.jmlPerawatJaga,
-    status_rasio_perawat: c.statusRasioPerawat,
-    status_konfirmasi: c.statusKonfirmasi,
-    catatan_operan: c.catatanOperan,
-    timestamp_konfirmasi: c.timestampKonfirmasi || new Date().toISOString(),
-  };
-}
-
 function mapSkp(row: Record<string, unknown>): IpiSkpLog {
   return {
     idLog: String(row.id_log || ''),
@@ -493,7 +432,6 @@ function loadFallbackState(): IpiStateBundle {
         fallbackCache = {
           beds: parsed.beds,
           episodes: (parsed.episodes || []).map((e) => normalizeIpiEpisode(e)),
-          census: parsed.census || [],
           skpLogs: parsed.skpLogs || [],
           logs: parsed.logs || [],
           references: parsed.references || IPI_DEFAULT_REFERENCES.map((r) => ({ ...r })),
@@ -991,7 +929,6 @@ async function seedSupabaseIpiTables(
   if (forceOverwrite) {
     // Delete dependent tables first
     await sb.from('ipi_episodes').delete().neq('id_episode', '');
-    await sb.from('ipi_shift_census').delete().neq('id_sensus', '');
     await sb.from('ipi_skp_logs').delete().neq('id_log', '');
     await sb.from('ipi_logs').delete().neq('id_record', '');
     if (!user || canManageIpiMaster(user)) {
@@ -1013,9 +950,6 @@ async function seedSupabaseIpiTables(
 
   const { error: epErr } = await sb.from('ipi_episodes').upsert(seed.episodes.map(episodeToDb), { onConflict: 'id_episode' });
   if (epErr) throw epErr;
-
-  const { error: cenErr } = await sb.from('ipi_shift_census').upsert(seed.census.map(censusToDb), { onConflict: 'id_sensus' });
-  if (cenErr) throw cenErr;
 
   const { error: skpErr } = await sb.from('ipi_skp_logs').upsert(seed.skpLogs.map(skpToDb), { onConflict: 'id_log' });
   if (skpErr) throw skpErr;
@@ -1041,21 +975,19 @@ function mergeDefaultReferences(existing: IpiRefItem[]): IpiRefItem[] {
 
 async function fetchSupabaseIpiState(user: UserProfile | null = null): Promise<IpiStateBundle> {
   const sb = requireClient();
-  const [bedsRes, epRes, cenRes, skpRes, logRes, refRes] = await Promise.all([
+  const [bedsRes, epRes, skpRes, logRes, refRes] = await Promise.all([
     sb.from('ipi_beds').select('*').order('kode_unit', { ascending: true }).order('no_bed', { ascending: true }),
     sb.from('ipi_episodes').select('*').order('tgl_masuk', { ascending: false }).order('timestamp_input', { ascending: false }),
-    sb.from('ipi_shift_census').select('*').order('tanggal', { ascending: false }),
     sb.from('ipi_skp_logs').select('*').order('tanggal', { ascending: false }),
     sb.from('ipi_logs').select('*').order('timestamp', { ascending: false }),
     sb.from('ipi_references').select('*').order('kategori', { ascending: true }).order('kode', { ascending: true }),
   ]);
 
-  const firstErr = bedsRes.error || epRes.error || cenRes.error || skpRes.error || logRes.error || refRes.error;
+  const firstErr = bedsRes.error || epRes.error || skpRes.error || logRes.error || refRes.error;
   if (firstErr) throw firstErr;
 
   const beds = ((bedsRes.data || []) as Record<string, unknown>[]).map(mapBed);
   const episodes = ((epRes.data || []) as Record<string, unknown>[]).map(mapEpisode);
-  const census = ((cenRes.data || []) as Record<string, unknown>[]).map(mapCensus);
   const skpLogs = ((skpRes.data || []) as Record<string, unknown>[]).map(mapSkp);
   const logs = ((logRes.data || []) as Record<string, unknown>[]).map(mapLog);
   const references = mergeDefaultReferences(((refRes.data || []) as Record<string, unknown>[]).map(mapRef));
@@ -1070,13 +1002,13 @@ async function fetchSupabaseIpiState(user: UserProfile | null = null): Promise<I
 
   const isBrandNewEmpty =
     beds.length === 0 ||
-    (!alreadySeeded && episodes.length === 0 && census.length === 0 && skpLogs.length === 0 && logs.length === 0);
+    (!alreadySeeded && episodes.length === 0 && skpLogs.length === 0 && logs.length === 0);
 
   if (isBrandNewEmpty) {
     return seedSupabaseIpiTables(false, user);
   }
 
-  return { beds, episodes, census, skpLogs, logs, references };
+  return { beds, episodes, skpLogs, logs, references };
 }
 
 // ============================================================================
@@ -1346,49 +1278,6 @@ function handleIpiLocalFallback<T>(
     state.beds = state.beds.filter((b) => b.idBed !== idBed);
     saveFallbackState(state);
     return { ...toBundleResponse(state, true), message: `Bed ${bed.noBed} berhasil dihapus.` } as unknown as T;
-  }
-
-  if (rawPath === '/api/ipi/census' && method === 'POST') {
-    const tanggal = String(body.tanggal || getTodayWibIso()).slice(0, 10);
-    const kodeUnit = String(body.kodeUnit || 'ICU') as IpiUnitCode;
-    const sif = (body.sif as ShiftCode) || 'SIF 1';
-    const idSensus = `SNS-${tanggal.replace(/-/g, '')}-${kodeUnit}-${sif.replace(/\s+/g, '')}`;
-    const pasienSisaAkhir = Number(body.pasienSisaAkhir || 0);
-    const jmlVent = Number(body.jmlPasienVentilator || 0);
-    const jmlPerawat = Math.max(1, Number(body.jmlPerawatJaga || 1));
-    const ideal = calcIpiKebutuhanPerawat(kodeUnit, pasienSisaAkhir, jmlVent);
-
-    const record: IpiShiftCensus = {
-      idSensus,
-      tanggal,
-      periodeBulan: tanggal.slice(5, 7),
-      periodeTriwulan: toIpiQuarter(tanggal.slice(5, 7)),
-      tahun: Number(tanggal.slice(0, 4)),
-      kodeUnit,
-      namaUnit: IPI_UNIT_LABELS[kodeUnit],
-      sif,
-      petugasPj: String(body.petugasPj || user.namaLengkap),
-      pasienAwal: Number(body.pasienAwal || 0),
-      pasienMasuk: Number(body.pasienMasuk || 0),
-      pindahMasuk: Number(body.pindahMasuk || 0),
-      keluarHidupPindah: Number(body.keluarHidupPindah || 0),
-      pulangAps: Number(body.pulangAps || 0),
-      dirujuk: Number(body.dirujuk || 0),
-      meninggalKurang48: Number(body.meninggalKurang48 || 0),
-      meninggalLebih48: Number(body.meninggalLebih48 || 0),
-      pasienSisaAkhir,
-      jmlPasienVentilator: jmlVent,
-      jmlPerawatJaga: jmlPerawat,
-      statusRasioPerawat: jmlPerawat >= ideal ? 'Sesuai' : `Kurang (Min ${ideal})`,
-      statusKonfirmasi: String(body.statusKonfirmasi || 'Ada Pasien/Mutasi'),
-      catatanOperan: String(body.catatanOperan || ''),
-      timestampKonfirmasi: new Date().toISOString(),
-    };
-    const idx = state.census.findIndex((c) => c.idSensus === idSensus);
-    if (idx >= 0) state.census[idx] = record;
-    else state.census.unshift(record);
-    saveFallbackState(state);
-    return { ...toBundleResponse(state, true), message: `Sensus ${kodeUnit} ${sif} berhasil dikonfirmasi.` } as unknown as T;
   }
 
   if (rawPath === '/api/ipi/skp' && method === 'POST') {
@@ -1752,49 +1641,6 @@ export async function handleIpiSupabaseRequest<T>(
       if (delErr) throw delErr;
       const nextState = await fetchSupabaseIpiState();
       return { ...toBundleResponse(nextState, false), message: `Bed ${String(bedRow.no_bed)} berhasil dihapus.` } as unknown as T;
-    }
-
-    if (rawPath === '/api/ipi/census' && method === 'POST') {
-      const tanggal = String(body.tanggal || getTodayWibIso()).slice(0, 10);
-      const kodeUnit = String(body.kodeUnit || 'ICU') as IpiUnitCode;
-      const sif = (body.sif as ShiftCode) || 'SIF 1';
-      const idSensus = `SNS-${tanggal.replace(/-/g, '')}-${kodeUnit}-${sif.replace(/\s+/g, '')}`;
-      const pasienSisaAkhir = Number(body.pasienSisaAkhir || 0);
-      const jmlVent = Number(body.jmlPasienVentilator || 0);
-      const jmlPerawat = Math.max(1, Number(body.jmlPerawatJaga || 1));
-      const ideal = calcIpiKebutuhanPerawat(kodeUnit, pasienSisaAkhir, jmlVent);
-
-      const record: IpiShiftCensus = {
-        idSensus,
-        tanggal,
-        periodeBulan: tanggal.slice(5, 7),
-        periodeTriwulan: toIpiQuarter(tanggal.slice(5, 7)),
-        tahun: Number(tanggal.slice(0, 4)),
-        kodeUnit,
-        namaUnit: IPI_UNIT_LABELS[kodeUnit],
-        sif,
-        petugasPj: String(body.petugasPj || user.namaLengkap),
-        pasienAwal: Number(body.pasienAwal || 0),
-        pasienMasuk: Number(body.pasienMasuk || 0),
-        pindahMasuk: Number(body.pindahMasuk || 0),
-        keluarHidupPindah: Number(body.keluarHidupPindah || 0),
-        pulangAps: Number(body.pulangAps || 0),
-        dirujuk: Number(body.dirujuk || 0),
-        meninggalKurang48: Number(body.meninggalKurang48 || 0),
-        meninggalLebih48: Number(body.meninggalLebih48 || 0),
-        pasienSisaAkhir,
-        jmlPasienVentilator: jmlVent,
-        jmlPerawatJaga: jmlPerawat,
-        statusRasioPerawat: jmlPerawat >= ideal ? 'Sesuai' : `Kurang (Min ${ideal})`,
-        statusKonfirmasi: String(body.statusKonfirmasi || 'Ada Pasien/Mutasi'),
-        catatanOperan: String(body.catatanOperan || ''),
-        timestampKonfirmasi: new Date().toISOString(),
-      };
-
-      const { error: upErr } = await sb.from('ipi_shift_census').upsert(censusToDb(record), { onConflict: 'id_sensus' });
-      if (upErr) throw upErr;
-      const nextState = await fetchSupabaseIpiState();
-      return { ...toBundleResponse(nextState, false), message: `Sensus ${kodeUnit} ${sif} berhasil dikonfirmasi.` } as unknown as T;
     }
 
     if (rawPath === '/api/ipi/skp' && method === 'POST') {

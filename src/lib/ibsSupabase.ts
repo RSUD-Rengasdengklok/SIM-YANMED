@@ -18,7 +18,6 @@ import {
   type IbsReportLog,
   type IbsRoomStatus,
   type IbsSdmRecord,
-  type IbsShiftSensus,
   type IbsSignatories,
   type IbsStateBundle,
   type IbsTindakanMaster,
@@ -347,33 +346,6 @@ export async function handleIbsSupabaseRequest<T>(
     const nextRooms = state.kamarOk.filter((r) => r.kodeOk !== kodeOk);
     await writeIbsState({ ...state, kamarOk: nextRooms });
     return { kamarOk: nextRooms } as T;
-  }
-
-  // Upsert Shift Sensus
-  if (rawPath === '/api/ibs/shifts' && method === 'POST') {
-    if (!canWriteIbsOperations(profile)) throw new Error('Anda tidak memiliki izin tutup shift IBS.');
-    const state = await readIbsState();
-    const incoming = body as unknown as IbsShiftSensus;
-    const [yStr, mStr] = (incoming.tanggal || getIbsWibToday()).split('-');
-    const tahun = Number(yStr) || new Date().getFullYear();
-    const periodeBulan = Math.min(12, Math.max(1, Number(mStr) || 1));
-    const entry: IbsShiftSensus = {
-      ...incoming,
-      idSensus: incoming.idSensus || `SNS-${incoming.tanggal}-${incoming.shift.slice(0, 4)}`,
-      tahun,
-      periodeBulan,
-      periodeTriwulan: Math.ceil(periodeBulan / 3),
-      petugasPj: incoming.petugasPj || profile?.namaLengkap || 'Petugas IBS',
-      timestampKonfirmasi: new Date().toISOString(),
-    };
-    const idx = state.shiftSensus.findIndex(
-      (s) => s.tanggal === entry.tanggal && s.shift === entry.shift
-    );
-    const nextShifts = [...state.shiftSensus];
-    if (idx >= 0) nextShifts[idx] = entry;
-    else nextShifts.unshift(entry);
-    await writeIbsState({ ...state, shiftSensus: nextShifts });
-    return { shift: entry, shiftSensus: nextShifts } as T;
   }
 
   // Create Lingkungan OK & 6 SKP Log

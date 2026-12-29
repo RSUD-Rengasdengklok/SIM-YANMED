@@ -31,7 +31,6 @@ import {
   type IbsReportLog,
   type IbsRoomStatus,
   type IbsSdmRecord,
-  type IbsShiftSensus,
   type IbsSignatories,
   type IbsStateBundle,
   type IbsTindakanMaster,
@@ -79,9 +78,9 @@ const SUB_MENUS: Array<{ key: IbsSubMenu; label: string; icon: typeof BarChart3;
   },
   {
     key: 'compliance',
-    label: 'Shift, OK & SDM',
+    label: 'Lingkungan OK & SDM',
     icon: ClipboardCheck,
-    guide: 'Tutup shift harian pada matriks 1–31 (klik sel kosong untuk Valid Nihil), catat suhu/kelembapan OK serta 6 SKP, dan perbarui beban kerja 10 SDM serta log kendala/RTL (PDSA).',
+    guide: 'Catat suhu/kelembapan OK serta 6 SKP, dan perbarui beban kerja 10 SDM serta log kendala/RTL (PDSA).',
   },
   {
     key: 'reports',
@@ -174,11 +173,6 @@ export function IbsView({
     return list.filter((o) => o.ksmSmf === ksmFilter);
   }, [data?.operations, tahun, ksmFilter]);
 
-  const periodShifts = useMemo(
-    () => filterIbsByPeriod(data?.shiftSensus || [], periodMode, tahun, bulan, triwulan),
-    [data?.shiftSensus, periodMode, tahun, bulan, triwulan]
-  );
-
   const periodEnv = useMemo(
     () => filterIbsByPeriod(data?.lingkunganLogs || [], periodMode, tahun, bulan, triwulan),
     [data?.lingkunganLogs, periodMode, tahun, bulan, triwulan]
@@ -248,12 +242,6 @@ export function IbsView({
   const handleDeleteRoom = async (kodeOk: string) => {
     await apiFetch(`/api/ibs/rooms/${encodeURIComponent(kodeOk)}`, { method: 'DELETE' });
     showToast(`Kamar ${kodeOk} dihapus.`);
-    await loadBootstrap();
-  };
-
-  const handleSaveShift = async (entry: IbsShiftSensus) => {
-    await apiFetch('/api/ibs/shifts', { method: 'POST', body: JSON.stringify(entry) });
-    showToast(`Shift ${entry.tanggal} (${entry.statusKonfirmasi}) tersimpan.`);
     await loadBootstrap();
   };
 
@@ -485,7 +473,6 @@ export function IbsView({
               periodOps={filteredOps}
               yearOps={yearOps}
               indicators={indicators}
-              shiftSensus={periodShifts}
               lingkunganLogs={periodEnv}
             />
           </SubTabKeepAlive>
@@ -522,13 +509,11 @@ export function IbsView({
               tahun={tahun}
               bulan={bulan}
               kamarOk={data.kamarOk}
-              shiftSensus={data.shiftSensus}
               lingkunganLogs={data.lingkunganLogs}
               sdmRecords={data.sdmRecords}
               kendalaRtl={data.kendalaRtl}
               targets={targets}
               canWrite={canWrite}
-              onSaveShift={handleSaveShift}
               onSaveLingkungan={handleSaveLingkungan}
               onSaveSdm={handleSaveSdm}
               onSaveRtl={handleSaveRtl}
@@ -544,7 +529,6 @@ export function IbsView({
                 periodOps: filteredOps,
                 yearOps,
                 indicators,
-                shiftSensus: periodShifts,
                 lingkunganLogs: periodEnv,
                 sdmRecords: data.sdmRecords.filter((r) => r.tahun === tahun && (periodMode === 'TAHUNAN' || r.periodeBulan === bulan)),
                 kendalaRtl: data.kendalaRtl.filter((r) => r.tahun === tahun && (periodMode === 'TAHUNAN' || r.periodeBulan === bulan)),
