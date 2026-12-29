@@ -37,6 +37,10 @@ const STATE_ROW_ID = 'default';
 let fallbackActive = false;
 let cachedState: RajalStateBundle | null = null;
 
+export function clearRajalMemoryCache(): void {
+  cachedState = null;
+}
+
 function isMissingRelation(err: { code?: string; message?: string } | null | undefined): boolean {
   if (!err) return false;
   const code = String(err.code || '');

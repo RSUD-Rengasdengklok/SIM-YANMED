@@ -30,6 +30,10 @@ const STATE_ROW_ID = 'default';
 let fallbackActive = false;
 let cachedState: IbsStateBundle | null = null;
 
+export function clearIbsMemoryCache(): void {
+  cachedState = null;
+}
+
 function isMissingRelation(err: { code?: string; message?: string } | null | undefined): boolean {
   if (!err) return false;
   const code = String(err.code || '');

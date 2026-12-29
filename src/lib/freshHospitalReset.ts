@@ -8,6 +8,11 @@ import { createInitialPonekSeed } from '../shared/ponekSeed';
 import { createInitialIbsSeed } from '../shared/ibsSeed';
 import { createInitialLabNuhaSeed, createInitialLabSeed } from '../shared/labSeed';
 import { clearPrivacyUnmaskSession } from './privacySession';
+import { clearRajalMemoryCache } from './rajalSupabase';
+import { clearPonekMemoryCache } from './ponekSupabase';
+import { clearIbsMemoryCache } from './ibsSupabase';
+import { clearLabMemoryCache } from './labSupabase';
+import { clearIpiMemoryCache } from './ipiSupabase';
 
 export const FRESH_HOSPITAL_CONFIRMATION_PHRASE = 'RESET RUMAH SAKIT BARU';
 
@@ -32,6 +37,11 @@ const MODULE_LOCAL_CACHE_KEYS = [
 
 export function clearBrowserModuleFallbackCaches(): void {
   clearPrivacyUnmaskSession();
+  clearRajalMemoryCache();
+  clearPonekMemoryCache();
+  clearIbsMemoryCache();
+  clearLabMemoryCache();
+  clearIpiMemoryCache();
   if (typeof window === 'undefined') return;
   try {
     for (const key of MODULE_LOCAL_CACHE_KEYS) {
@@ -170,8 +180,8 @@ export async function resetFreshHospitalSupabase(
   }
 
   // 4. Reset JSON state stores preserving 100% of master lists, beds (as READY), references, targets, signatories
-  // 4a. Rawat Jalan
-  const rajalGet = await sb.from('rajal_state_store').select('payload').eq('id', 'singleton').maybeSingle();
+  // 4a. Rawat Jalan (row id = 'default')
+  const rajalGet = await sb.from('rajal_state_store').select('payload').eq('id', 'default').maybeSingle();
   if (!rajalGet.error) {
     const cur = (rajalGet.data?.payload || null) as RajalStateBundle | null;
     const base = createInitialRajalSeed();
@@ -186,14 +196,15 @@ export async function resetFreshHospitalSupabase(
     };
     const { error } = await sb
       .from('rajal_state_store')
-      .upsert({ id: 'singleton', payload: nextRajal, updated_at: nowIso }, { onConflict: 'id' });
+      .upsert({ id: 'default', payload: nextRajal, updated_at: nowIso }, { onConflict: 'id' });
+    await sb.from('rajal_state_store').delete().eq('id', 'singleton');
     if (error) warnings.push(`Rawat Jalan: ${error.message}`);
     else clearedModules.push('Transaksi & Log Rawat Jalan (Poliklinik)');
   } else if (!isMissingTableError(rajalGet.error)) {
     warnings.push(`Rawat Jalan: ${rajalGet.error.message}`);
   }
 
-  // 4b. PONEK & VK
+  // 4b. PONEK & VK (row id = 'default')
   const ponekGet = await sb.from('ponek_state').select('payload').eq('id', 'default').maybeSingle();
   if (!ponekGet.error) {
     const cur = (ponekGet.data?.payload || null) as PonekStateBundle | null;
@@ -223,8 +234,8 @@ export async function resetFreshHospitalSupabase(
     warnings.push(`PONEK & VK: ${ponekGet.error.message}`);
   }
 
-  // 4c. IBS (Kamar Operasi)
-  const ibsGet = await sb.from('ibs_state_store').select('payload').eq('id', 'singleton').maybeSingle();
+  // 4c. IBS / Kamar Operasi (row id = 'default')
+  const ibsGet = await sb.from('ibs_state_store').select('payload').eq('id', 'default').maybeSingle();
   if (!ibsGet.error) {
     const cur = (ibsGet.data?.payload || null) as IbsStateBundle | null;
     const base = createInitialIbsSeed();
@@ -245,15 +256,16 @@ export async function resetFreshHospitalSupabase(
     };
     const { error } = await sb
       .from('ibs_state_store')
-      .upsert({ id: 'singleton', payload: nextIbs, updated_at: nowIso }, { onConflict: 'id' });
+      .upsert({ id: 'default', payload: nextIbs, updated_at: nowIso }, { onConflict: 'id' });
+    await sb.from('ibs_state_store').delete().eq('id', 'singleton');
     if (error) warnings.push(`IBS: ${error.message}`);
     else clearedModules.push('Operasi & Log Kamar Bedah Sentral (OK -> READY)');
   } else if (!isMissingTableError(ibsGet.error)) {
     warnings.push(`IBS: ${ibsGet.error.message}`);
   }
 
-  // 4d. Laboratorium
-  const labGet = await sb.from('lab_state_store').select('payload').eq('id', 'singleton').maybeSingle();
+  // 4d. Laboratorium (row id = 'default')
+  const labGet = await sb.from('lab_state_store').select('payload').eq('id', 'default').maybeSingle();
   if (!labGet.error) {
     const cur = (labGet.data?.payload || null) as LabStateBundle | null;
     const base = createInitialLabSeed();
@@ -281,15 +293,16 @@ export async function resetFreshHospitalSupabase(
     };
     const { error } = await sb
       .from('lab_state_store')
-      .upsert({ id: 'singleton', payload: nextLab, updated_at: nowIso }, { onConflict: 'id' });
+      .upsert({ id: 'default', payload: nextLab, updated_at: nowIso }, { onConflict: 'id' });
+    await sb.from('lab_state_store').delete().eq('id', 'singleton');
     if (error) warnings.push(`Laboratorium: ${error.message}`);
     else clearedModules.push('Transaksi, TBAK, PMI/QC & Log Laboratorium');
   } else if (!isMissingTableError(labGet.error)) {
     warnings.push(`Laboratorium: ${labGet.error.message}`);
   }
 
-  // 4e. Lab NUHA Archive
-  const nuhaGet = await sb.from('lab_nuha_store').select('payload').eq('id', 'singleton').maybeSingle();
+  // 4e. Lab NUHA Archive (row id = 'default')
+  const nuhaGet = await sb.from('lab_nuha_store').select('payload').eq('id', 'default').maybeSingle();
   if (!nuhaGet.error) {
     const cur = (nuhaGet.data?.payload || null) as LabNuhaArchiveBundle | null;
     const base = createInitialLabNuhaSeed();
@@ -301,7 +314,8 @@ export async function resetFreshHospitalSupabase(
     };
     const { error } = await sb
       .from('lab_nuha_store')
-      .upsert({ id: 'singleton', payload: nextNuha, updated_at: nowIso }, { onConflict: 'id' });
+      .upsert({ id: 'default', payload: nextNuha, updated_at: nowIso }, { onConflict: 'id' });
+    await sb.from('lab_nuha_store').delete().eq('id', 'singleton');
     if (error) warnings.push(`Arsip Lab NUHA: ${error.message}`);
     else clearedModules.push('Arsip Transaksi Lab NUHA');
   } else if (!isMissingTableError(nuhaGet.error)) {

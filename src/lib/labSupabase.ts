@@ -49,6 +49,11 @@ let fallbackNuhaActive = false;
 let cachedLab: LabStateBundle | null = null;
 let cachedNuha: LabNuhaArchiveBundle | null = null;
 
+export function clearLabMemoryCache(): void {
+  cachedLab = null;
+  cachedNuha = null;
+}
+
 function isMissingRelation(err: { code?: string; message?: string } | null | undefined): boolean {
   if (!err) return false;
   const code = String(err.code || '');

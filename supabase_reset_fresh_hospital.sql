@@ -117,7 +117,8 @@ BEGIN
           'logs', '[]'::jsonb
         ),
         updated_at = NOW()
-    WHERE id = 'singleton';
+    WHERE id = 'default';
+    DELETE FROM public.rajal_state_store WHERE id = 'singleton';
   END IF;
 END $$;
 
@@ -181,7 +182,8 @@ BEGIN
           'updatedAt', to_jsonb(NOW())
         ),
         updated_at = NOW()
-    WHERE id = 'singleton';
+    WHERE id = 'default';
+    DELETE FROM public.ibs_state_store WHERE id = 'singleton';
   END IF;
 END $$;
 
@@ -207,7 +209,8 @@ BEGIN
           'updatedAt', to_jsonb(NOW())
         ),
         updated_at = NOW()
-    WHERE id = 'singleton';
+    WHERE id = 'default';
+    DELETE FROM public.lab_state_store WHERE id = 'singleton';
   END IF;
 END $$;
 
@@ -222,7 +225,8 @@ BEGIN
           'updatedAt', to_jsonb(NOW())
         ),
         updated_at = NOW()
-    WHERE id = 'singleton';
+    WHERE id = 'default';
+    DELETE FROM public.lab_nuha_store WHERE id = 'singleton';
   END IF;
 END $$;
 

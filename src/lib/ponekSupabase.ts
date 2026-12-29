@@ -36,6 +36,10 @@ const STATE_ROW_ID = 'default';
 let fallbackActive = false;
 let cachedState: PonekStateBundle | null = null;
 
+export function clearPonekMemoryCache(): void {
+  cachedState = null;
+}
+
 function isMissingRelation(err: { code?: string; message?: string } | null | undefined): boolean {
   if (!err) return false;
   const code = String(err.code || '');

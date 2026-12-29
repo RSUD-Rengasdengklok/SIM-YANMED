@@ -40,6 +40,10 @@ const FALLBACK_NOTICE =
 let fallbackActive = false;
 let fallbackCache: IpiStateBundle | null = null;
 
+export function clearIpiMemoryCache(): void {
+  fallbackCache = null;
+}
+
 function requireClient() {
   if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
   return supabase;
