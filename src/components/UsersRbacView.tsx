@@ -1,14 +1,21 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { KeyRound, Pencil, Plus, Save, Shield, Trash2, Users, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, KeyRound, Pencil, Plus, RotateCcw, Save, Shield, Trash2, Users, X } from 'lucide-react';
 import { FeatureKey, RanapZoneCode, RoleCode, RolePermissionsMap, UnitCode, UserProfile } from '../shared/types';
 import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
 import { RANAP_ZONE_MAP, RANAP_ZONES } from '../shared/ranap';
 import { RAJAL_DEFAULT_POLIS } from '../shared/rajal';
 import { apiFetch } from '../lib/api';
 import { isSupabaseEnabled } from '../lib/supabase';
+import {
+  clearBrowserModuleFallbackCaches,
+  FRESH_HOSPITAL_CONFIRMATION_PHRASE,
+  type FreshHospitalResetResult,
+} from '../lib/freshHospitalReset';
 
 interface UsersRbacViewProps {
+  currentUser?: UserProfile | null;
   onRbacUpdated: (perms: RolePermissionsMap) => void;
+  onFreshHospitalReset?: () => Promise<void> | void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -35,7 +42,7 @@ const ROLES: RoleCode[] = [
   'STAF_UNIT',
 ];
 
-export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
+export function UsersRbacView({ currentUser, onRbacUpdated, onFreshHospitalReset, onToast }: UsersRbacViewProps) {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [matrix, setMatrix] = useState<RolePermissionsMap | null>(null);
   const [loading, setLoading] = useState(true);
@@ -58,6 +65,11 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
   const [bulkPassword, setBulkPassword] = useState('');
   const [seedingBulk, setSeedingBulk] = useState(false);
 
+  const [showFreshResetModal, setShowFreshResetModal] = useState(false);
+  const [freshResetConfirm, setFreshResetConfirm] = useState('');
+  const [runningFreshReset, setRunningFreshReset] = useState(false);
+  const [freshResetResult, setFreshResetResult] = useState<FreshHospitalResetResult | null>(null);
+
   const [editTarget, setEditTarget] = useState<UserProfile | null>(null);
   const [editNama, setEditNama] = useState('');
   const [editJabatan, setEditJabatan] = useState('');
@@ -68,6 +80,37 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
   const [editRajalPoliScope, setEditRajalPoliScope] = useState<string[]>([]);
   const [editAktif, setEditAktif] = useState(true);
   const [savingEdit, setSavingEdit] = useState(false);
+
+  const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
+
+  const handleFreshHospitalReset = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!isSuperAdmin) return;
+    if (freshResetConfirm.trim() !== FRESH_HOSPITAL_CONFIRMATION_PHRASE) {
+      onToast(`Ketik persis "${FRESH_HOSPITAL_CONFIRMATION_PHRASE}" untuk melanjutkan.`, 'error');
+      return;
+    }
+    setRunningFreshReset(true);
+    try {
+      const res = await apiFetch<FreshHospitalResetResult>('/api/admin/reset-transactional-data', {
+        method: 'POST',
+        body: JSON.stringify({ confirmation: freshResetConfirm.trim() }),
+      });
+      clearBrowserModuleFallbackCaches();
+      setFreshResetResult(res);
+      setShowFreshResetModal(false);
+      setFreshResetConfirm('');
+      onToast(
+        res.message || 'Seluruh data operasional berhasil dikosongkan. Data master tetap aman.',
+        res.warnings && res.warnings.length > 0 ? 'info' : 'success'
+      );
+      await onFreshHospitalReset?.();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal mengosongkan data operasional.', 'error');
+    } finally {
+      setRunningFreshReset(false);
+    }
+  };
 
   const openEditModal = (u: UserProfile) => {
     setEditTarget(u);
@@ -507,6 +550,163 @@ export function UsersRbacView({ onRbacUpdated, onToast }: UsersRbacViewProps) {
           </tbody>
         </table>
       </div>
+
+      {/* Super Admin Data Maintenance: Reset to Fresh Hospital State */}
+      {isSuperAdmin && (
+        <div className="bg-white dark:bg-[#111D18] border border-red-200 dark:border-red-900/50 rounded-3xl p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 flex items-center justify-center text-red-600 dark:text-red-400 shrink-0">
+                <RotateCcw className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">
+                  Pemeliharaan Data — Reset ke Kondisi Rumah Sakit Baru
+                </h3>
+                <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] mt-1 leading-relaxed">
+                  Kosongkan seluruh data pasien, kunjungan, transaksi layanan, stok darah, klaim, PMKP/IKP, dan log operasional agar sistem mulai dari nol. Seluruh data master, tempat tidur, dan akun pengguna tetap dipertahankan.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setFreshResetConfirm('');
+                setShowFreshResetModal(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="w-4 h-4" /> Kosongkan Data Operasional
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+            <div className="rounded-2xl bg-red-50/60 dark:bg-red-950/20 border border-red-200/80 dark:border-red-900/40 p-4 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-red-700 dark:text-red-400">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>Yang Dikosongkan (Menjadi 0)</span>
+              </div>
+              <ul className="text-xs text-[#4B5E54] dark:text-[#A9BEB2] space-y-1 list-disc list-inside leading-relaxed">
+                <li>Data pasien, episode & transaksi seluruh 15 unit (IGD, Rajal, Ranap, PONEK/VK, ICU/PICU/NICU/Perina, IBS, Lab & NUHA, Radiologi, Farmasi, Gizi, Rehab, CSSD, PJZ)</li>
+                <li>Catatan visite, asuhan kebidanan/Fatmawati, PMI/QC, SKP, lingkungan OK & rujukan eksternal</li>
+                <li>Stok kantong darah, restok & permintaan darah BDRS serta klaim & kunci periode RM/Casemix</li>
+                <li>Capaian bulanan PMKP, laporan IKP, survei budaya, rujukan lintas unit, notifikasi, riwayat laporan & audit log</li>
+              </ul>
+            </div>
+
+            <div className="rounded-2xl bg-[#F3F8F5] dark:bg-[#0D1A14] border border-[#CBE5D4] dark:border-[#1F3A2C] p-4 space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#15803D] dark:text-[#34D399]">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>Data Master yang Tetap Aman (Tidak Berubah)</span>
+              </div>
+              <ul className="text-xs text-[#4B5E54] dark:text-[#A9BEB2] space-y-1 list-disc list-inside leading-relaxed">
+                <li>Seluruh akun pengguna, profil & matriks hak akses (RBAC)</li>
+                <li>Master tempat tidur Rawat Inap, IGD, PONEK/VK, ICU/PICU/NICU/Perina & Kamar OK IBS (status otomatis kembali ke <strong>READY</strong>)</li>
+                <li>Master poliklinik, dokter & DPJP, staf unit, modalitas, jaminan, target mutu/SLA & penandatangan</li>
+                <li>Katalog 146 pemeriksaan Radiologi, 253 pemeriksaan Lab Perda, tindakan IBS & komponen/UTD BDRS</li>
+              </ul>
+            </div>
+          </div>
+
+          {isSupabaseEnabled && (
+            <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+              Mode Supabase aktif: pembersihan berjalan langsung ke tabel Supabase. Bila ada tabel arsip yang dibatasi kebijakan RLS, Anda juga dapat menjalankan skrip <span className="font-mono font-semibold text-[#0F1E17] dark:text-white">supabase_reset_fresh_hospital.sql</span> di Supabase SQL Editor.
+            </p>
+          )}
+
+          {freshResetResult && (
+            <div className="rounded-2xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#15803D] dark:text-[#34D399]">
+                  Reset terakhir selesai ({new Date(freshResetResult.resetAt).toLocaleString('id-ID')})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFreshResetResult(null)}
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-xs text-[#4B5E54] dark:text-[#A9BEB2]">{freshResetResult.message}</p>
+              {freshResetResult.warnings.length > 0 && (
+                <ul className="text-[11px] text-amber-700 dark:text-amber-400 space-y-1 list-disc list-inside">
+                  {freshResetResult.warnings.map((w, idx) => (
+                    <li key={idx}>{w}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Fresh Hospital Reset Confirmation Modal */}
+      {showFreshResetModal && isSuperAdmin && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#111D18] border border-red-200 dark:border-red-900/60 rounded-3xl w-full max-w-md p-6 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5 text-red-600 dark:text-red-400">
+                <AlertTriangle className="w-5 h-5" />
+                <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">
+                  Konfirmasi Reset Rumah Sakit Baru
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!runningFreshReset) setShowFreshResetModal(false);
+                }}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] leading-relaxed">
+              Tindakan ini akan menghapus <strong>seluruh data pasien, kunjungan, transaksi, stok darah, klaim, PMKP/IKP, dan log operasional</strong> secara permanen. Seluruh data master, daftar tempat tidur (READY), dan akun pengguna tidak akan berubah.
+            </p>
+            <form onSubmit={handleFreshHospitalReset} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#0F1E17] dark:text-white mb-1.5">
+                  Ketik frasa konfirmasi berikut untuk melanjutkan:
+                </label>
+                <div className="px-3 py-2 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs font-mono font-bold text-red-700 dark:text-red-300 select-all mb-2">
+                  {FRESH_HOSPITAL_CONFIRMATION_PHRASE}
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={freshResetConfirm}
+                  onChange={(e) => setFreshResetConfirm(e.target.value)}
+                  placeholder={FRESH_HOSPITAL_CONFIRMATION_PHRASE}
+                  disabled={runningFreshReset}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE5DF] dark:border-[#243B31] text-sm font-mono text-[#0F1E17] dark:text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={runningFreshReset}
+                  onClick={() => setShowFreshResetModal(false)}
+                  className="px-4 py-2 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-xs font-medium cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    runningFreshReset ||
+                    freshResetConfirm.trim() !== FRESH_HOSPITAL_CONFIRMATION_PHRASE
+                  }
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                >
+                  {runningFreshReset ? 'Mengosongkan data...' : 'Ya, Kosongkan Data Operasional'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Reset Password Modal */}
       {resetTarget && (

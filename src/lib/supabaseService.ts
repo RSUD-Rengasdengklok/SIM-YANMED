@@ -49,6 +49,28 @@ import { fetchPublicPonekTvSupabase, handlePonekSupabaseRequest } from './ponekS
 import { handlePmkpSupabaseRequest } from './pmkpSupabase';
 import { handleRmSupabaseRequest } from './rmSupabase';
 import { normalizeRanapZone } from '../shared/ranap';
+import { resetFreshHospitalSupabase } from './freshHospitalReset';
+import { collectAndMaskPiiClone } from '../shared/patientPrivacy';
+import {
+  fetchPatientPiiVaultSupabase,
+  upsertPatientPiiVaultSupabase,
+} from './piiVaultSupabase';
+import {
+  clearPrivacyUnmaskSession,
+  mergeSessionVaultEntries,
+} from './privacySession';
+
+const SKIP_SUPABASE_PII_MASK_PREFIXES = [
+  '/api/auth',
+  '/api/users',
+  '/api/masters',
+  '/api/targets',
+  '/api/roles',
+  '/api/privacy',
+  '/api/admin',
+  '/api/ai',
+  '/api/reports/log',
+];
 
 export { fetchPublicRajalTvSupabase, fetchPublicIbsTvSupabase, fetchPublicLabTvSupabase, fetchPublicPonekTvSupabase };
 
@@ -467,7 +489,7 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   const method = (options.method || 'GET').toUpperCase();
   const [rawPath, rawQuery = ''] = url.split('?');
   const params = new URLSearchParams(rawQuery);
-  const body = options.body ? (JSON.parse(String(options.body)) as Record<string, unknown>) : {};
+  let body = options.body ? (JSON.parse(String(options.body)) as Record<string, unknown>) : {};
 
   // ---- Health ----
   if (rawPath === '/api/health') {
@@ -536,6 +558,7 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
 
   if (rawPath === '/api/auth/logout' && method === 'POST') {
     await sb.auth.signOut();
+    clearPrivacyUnmaskSession();
     cachedProfile = null;
     cachedRecords = [];
     cachedReferrals = [];
@@ -559,6 +582,63 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
   }
   const user = cachedProfile!;
   const isAll = user.role === 'SUPER_ADMIN' || user.role === 'MANAJEMEN';
+
+  // ---- Privacy: Super Admin Unmask / Lock PII ----
+  if (rawPath === '/api/privacy/unmask' && method === 'POST') {
+    if (user.role !== 'SUPER_ADMIN') {
+      throw new Error('Akses ditolak. Hanya Super Admin yang dapat membuka sensor nama pasien dan NIK.');
+    }
+    const vault = await fetchPatientPiiVaultSupabase(user);
+    const entryCount = Object.keys(vault).length;
+    const unlockedAt = new Date().toISOString();
+    await sb.from('audit_logs').insert({
+      action: 'EXPORT',
+      entity: 'privacy_unmask',
+      entity_id: `UNMASK-${Date.now().toString(36).toUpperCase()}`,
+      unit_code: 'ALL',
+      actor_id: user.id,
+      actor_username: user.username,
+      actor_name: user.namaLengkap,
+      actor_role: user.role,
+      summary: `Super Admin (${user.namaLengkap}) membuka sensor Nama Pasien & NIK sementara`,
+      new_data: { unlockedAt, entryCount },
+    });
+    return { success: true, vault, entryCount, unlockedAt } as unknown as T;
+  }
+
+  if (rawPath === '/api/privacy/lock' && method === 'POST') {
+    if (user.role !== 'SUPER_ADMIN') {
+      throw new Error('Akses ditolak. Hanya Super Admin yang dapat mengelola mode sensor.');
+    }
+    const lockedAt = new Date().toISOString();
+    await sb.from('audit_logs').insert({
+      action: 'UPDATE',
+      entity: 'privacy_lock',
+      entity_id: `LOCK-${Date.now().toString(36).toUpperCase()}`,
+      unit_code: 'ALL',
+      actor_id: user.id,
+      actor_username: user.username,
+      actor_name: user.namaLengkap,
+      actor_role: user.role,
+      summary: `Super Admin (${user.namaLengkap}) mengunci kembali sensor Nama Pasien & NIK`,
+      new_data: { lockedAt },
+    });
+    return { success: true, lockedAt } as unknown as T;
+  }
+
+  // ---- Automatic PII Masking on all transactional writes in Supabase mode ----
+  const isWriteMethod = method === 'POST' || method === 'PUT' || method === 'PATCH';
+  const skipMask = SKIP_SUPABASE_PII_MASK_PREFIXES.some(
+    (prefix) => rawPath === prefix || rawPath.startsWith(`${prefix}/`)
+  );
+  if (isWriteMethod && !skipMask && body && typeof body === 'object') {
+    const { masked, entries } = collectAndMaskPiiClone(body);
+    body = masked;
+    if (entries.length > 0) {
+      await upsertPatientPiiVaultSupabase(entries);
+      mergeSessionVaultEntries(entries);
+    }
+  }
 
   if (rawPath === '/api/auth/profile' && method === 'PUT') {
     const namaLengkap = String(body.namaLengkap || '').trim();
@@ -1363,6 +1443,16 @@ export async function handleSupabaseApiRequest<T>(url: string, options: RequestI
         rejectReasons: analytics.byAlasanReject,
       },
     });
+  }
+
+  if (rawPath === '/api/admin/reset-transactional-data' && method === 'POST') {
+    const result = await resetFreshHospitalSupabase(
+      cachedProfile,
+      String(body.confirmation || '')
+    );
+    cachedRecords = [];
+    cachedReferrals = [];
+    return result as unknown as T;
   }
 
   const bdrsHandled = await handleBdrsSupabaseRequest<T>(rawPath, method, body, cachedProfile);

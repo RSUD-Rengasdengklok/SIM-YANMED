@@ -948,14 +948,20 @@ async function seedSupabaseIpiTables(
     }
   }
 
-  const { error: epErr } = await sb.from('ipi_episodes').upsert(seed.episodes.map(episodeToDb), { onConflict: 'id_episode' });
-  if (epErr) throw epErr;
+  if (seed.episodes.length > 0) {
+    const { error: epErr } = await sb.from('ipi_episodes').upsert(seed.episodes.map(episodeToDb), { onConflict: 'id_episode' });
+    if (epErr) throw epErr;
+  }
 
-  const { error: skpErr } = await sb.from('ipi_skp_logs').upsert(seed.skpLogs.map(skpToDb), { onConflict: 'id_log' });
-  if (skpErr) throw skpErr;
+  if (seed.skpLogs.length > 0) {
+    const { error: skpErr } = await sb.from('ipi_skp_logs').upsert(seed.skpLogs.map(skpToDb), { onConflict: 'id_log' });
+    if (skpErr) throw skpErr;
+  }
 
-  const { error: logErr } = await sb.from('ipi_logs').upsert(seed.logs.map(logToDb), { onConflict: 'id_record' });
-  if (logErr) throw logErr;
+  if (seed.logs.length > 0) {
+    const { error: logErr } = await sb.from('ipi_logs').upsert(seed.logs.map(logToDb), { onConflict: 'id_record' });
+    if (logErr) throw logErr;
+  }
 
   try {
     window.localStorage.setItem(SEEDED_SB_KEY, '1');
@@ -992,19 +998,9 @@ async function fetchSupabaseIpiState(user: UserProfile | null = null): Promise<I
   const logs = ((logRes.data || []) as Record<string, unknown>[]).map(mapLog);
   const references = mergeDefaultReferences(((refRes.data || []) as Record<string, unknown>[]).map(mapRef));
 
-  // Auto-seed once when Supabase tables are freshly migrated and completely empty
-  let alreadySeeded = false;
-  try {
-    alreadySeeded = window.localStorage.getItem(SEEDED_SB_KEY) === '1';
-  } catch {
-    alreadySeeded = false;
-  }
-
-  const isBrandNewEmpty =
-    beds.length === 0 ||
-    (!alreadySeeded && episodes.length === 0 && skpLogs.length === 0 && logs.length === 0);
-
-  if (isBrandNewEmpty) {
+  // Bootstrap master beds & references only when beds table has not been initialized yet.
+  // Empty transactional tables (episodes, skpLogs, logs) are valid fresh-hospital states.
+  if (beds.length === 0) {
     return seedSupabaseIpiTables(false, user);
   }
 

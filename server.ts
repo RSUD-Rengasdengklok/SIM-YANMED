@@ -327,6 +327,16 @@ import {
   MAX_SIMRS_IMPORT_ROWS,
   MAX_SIMRS_MEDIA_BYTES,
 } from './src/shared/simrsImport.ts';
+import {
+  collectAndMaskPiiInPlace,
+  maskPiiInPayload,
+  PiiVaultEntry,
+} from './src/shared/patientPrivacy.ts';
+import {
+  clearVault,
+  getVaultMap,
+  recordVaultEntries,
+} from './server/piiVault.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -344,6 +354,12 @@ function loadState(): PersistedState {
       const raw = fs.readFileSync(STATE_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as PersistedState;
       if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.records)) {
+        const legacyEntries: PiiVaultEntry[] = [];
+        collectAndMaskPiiInPlace(parsed, legacyEntries);
+        if (legacyEntries.length > 0) {
+          recordVaultEntries(legacyEntries);
+          saveState(parsed);
+        }
         return parsed;
       }
     }
@@ -357,6 +373,11 @@ function loadState(): PersistedState {
 
 function saveState(next: PersistedState): void {
   try {
+    const collected: PiiVaultEntry[] = [];
+    collectAndMaskPiiInPlace(next, collected);
+    if (collected.length > 0) {
+      recordVaultEntries(collected);
+    }
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
     }
@@ -449,7 +470,8 @@ function broadcastEvent(
   payload: unknown,
   targetUnit: UnitCode | 'ALL' = 'ALL'
 ): void {
-  const msg = JSON.stringify({ event, payload, timestamp: new Date().toISOString() });
+  const safePayload = payload && typeof payload === 'object' ? maskPiiInPayload(payload) : payload;
+  const msg = JSON.stringify({ event, payload: safePayload, timestamp: new Date().toISOString() });
   wss.clients.forEach((client) => {
     const ws = client as AuthedSocket;
     if (ws.readyState !== WebSocket.OPEN) return;
@@ -517,8 +539,8 @@ function pushAudit(
     actorName: actor.namaLengkap,
     actorRole: actor.role,
     summary,
-    oldData,
-    newData,
+    oldData: oldData ? maskPiiInPayload(oldData) : null,
+    newData: newData ? maskPiiInPayload(newData) : null,
   };
   state.auditLogs.unshift(item);
   if (state.auditLogs.length > 500) state.auditLogs.length = 500;
@@ -680,6 +702,53 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 // Scoped larger JSON limit solely for multimodal SIMRS document/photo upload
 app.use('/api/ai/parse-simrs-batch', express.json({ limit: '16mb' }));
 app.use(express.json({ limit: '2mb' }));
+
+const SKIP_INCOMING_PII_MASK_PREFIXES = [
+  '/auth',
+  '/users',
+  '/masters',
+  '/targets',
+  '/roles',
+  '/privacy',
+  '/admin',
+  '/ai',
+  '/reports/log',
+];
+
+// Patient PII masking middleware:
+// 1. On authenticated write requests, deposit real patient names/NIK into AES-256-GCM vault and mask req.body in-place
+//    so handlers, audit summaries, notifications, and persisted state never store plaintext PII.
+// 2. On all outgoing JSON responses except /api/privacy/unmask, enforce defense-in-depth masking.
+app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+  const method = req.method.toUpperCase();
+  const isWrite = method === 'POST' || method === 'PUT' || method === 'PATCH';
+  const skipIncoming = SKIP_INCOMING_PII_MASK_PREFIXES.some(
+    (prefix) => req.path === prefix || req.path.startsWith(`${prefix}/`)
+  );
+
+  if (isWrite && !skipIncoming && req.body && typeof req.body === 'object') {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const session = token ? sessions.get(token) : undefined;
+    if (session && session.expiresAt >= Date.now()) {
+      const collected: PiiVaultEntry[] = [];
+      collectAndMaskPiiInPlace(req.body, collected);
+      if (collected.length > 0) {
+        recordVaultEntries(collected);
+      }
+    }
+  }
+
+  if (req.path !== '/privacy/unmask') {
+    const origJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      const safeBody = body && typeof body === 'object' ? maskPiiInPayload(body) : body;
+      return origJson(safeBody);
+    }) as typeof res.json;
+  }
+
+  next();
+});
 
 interface AuthedRequest extends Request {
   user?: UserProfile;
@@ -9600,6 +9669,236 @@ app.get('/api/audit-logs', requireAuth, requireFeature('audit_log'), (req: Authe
     ? state.auditLogs
     : state.auditLogs.filter((l) => l.unitCode === user.unitCode || l.unitCode === 'ALL');
   res.json({ logs });
+});
+
+// ===================== PRIVACY: SUPER ADMIN UNMASK / LOCK PII =====================
+app.post('/api/privacy/unmask', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (user.role !== 'SUPER_ADMIN') {
+    res.status(403).json({
+      error: 'Akses ditolak. Hanya Super Admin yang dapat membuka sensor nama pasien dan NIK.',
+    });
+    return;
+  }
+  const vault = getVaultMap();
+  const entryCount = Object.keys(vault).length;
+  const unlockedAt = new Date().toISOString();
+  pushAudit(
+    user,
+    'EXPORT',
+    'privacy_unmask',
+    `UNMASK-${Date.now().toString(36).toUpperCase()}`,
+    'ALL',
+    `Super Admin (${user.namaLengkap}) membuka sensor Nama Pasien & NIK sementara`,
+    null,
+    { unlockedAt, entryCount }
+  );
+  saveState(state);
+  res.json({
+    success: true,
+    vault,
+    entryCount,
+    unlockedAt,
+  });
+});
+
+app.post('/api/privacy/lock', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (user.role !== 'SUPER_ADMIN') {
+    res.status(403).json({
+      error: 'Akses ditolak. Hanya Super Admin yang dapat mengelola mode sensor.',
+    });
+    return;
+  }
+  const lockedAt = new Date().toISOString();
+  pushAudit(
+    user,
+    'UPDATE',
+    'privacy_lock',
+    `LOCK-${Date.now().toString(36).toUpperCase()}`,
+    'ALL',
+    `Super Admin (${user.namaLengkap}) mengunci kembali sensor Nama Pasien & NIK`,
+    null,
+    { lockedAt }
+  );
+  saveState(state);
+  res.json({ success: true, lockedAt });
+});
+
+// ===================== SUPER ADMIN: RESET DATA TRANSAKSIONAL (RUMAH SAKIT BARU) =====================
+app.post('/api/admin/reset-transactional-data', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (user.role !== 'SUPER_ADMIN') {
+    res.status(403).json({
+      error: 'Akses ditolak. Hanya Super Admin yang dapat mengosongkan data operasional rumah sakit.',
+    });
+    return;
+  }
+
+  const confirmation = String((req.body as Record<string, unknown> | undefined)?.confirmation || '').trim();
+  if (confirmation !== 'RESET RUMAH SAKIT BARU') {
+    res.status(400).json({
+      error: 'Frasa konfirmasi tidak sesuai. Ketik persis: RESET RUMAH SAKIT BARU',
+    });
+    return;
+  }
+
+  const nowIso = new Date().toISOString();
+
+  // 1. Kosongkan seluruh transaksi inti, rujukan, notifikasi, laporan & audit log
+  state.records = [];
+  state.referrals = [];
+  state.notifications = [];
+  state.auditLogs = [];
+  state.reportLogs = [];
+
+  // 2. IGD: pertahankan master bed & staf, kosongkan pasien
+  const igd = ensureIgdState();
+  igd.patients = [];
+
+  // 3. Rawat Inap: pertahankan master bed (READY), settings, references, fatmawatiTargets
+  const ranap = ensureRanapState();
+  ranap.beds = ranap.beds.map((b) => ({
+    ...b,
+    statusBed: 'READY',
+    activeEpisodeId: undefined,
+    catatanBed: '',
+    updatedAt: nowIso,
+  }));
+  ranap.episodes = [];
+  ranap.qualityLogs = [];
+  ranap.bayiRawatGabung = [];
+  ranap.asuhanFatmawati = [];
+
+  // 4. BDRS: pertahankan komponen, sumber UTD, settings; kosongkan stok/restok/permintaan
+  const bdrs = ensureBdrsState();
+  bdrs.restocks = [];
+  bdrs.bags = [];
+  bdrs.requests = [];
+
+  // 5. Rekam Medis & Casemix
+  const rm = ensureRmState();
+  rm.inap = [];
+  rm.jalan = [];
+  rm.pending = [];
+  rm.locks = [];
+
+  // 6. Intensif & Perinatologi: pertahankan master bed (READY) & referensi
+  const ipi = ensureIpiState();
+  ipi.beds = ipi.beds.map((b) => ({
+    ...b,
+    statusBed: 'READY',
+    activeEpisodeId: '',
+    catatanBed: '',
+  }));
+  ipi.episodes = [];
+  ipi.skpLogs = [];
+  ipi.logs = [];
+
+  // 7. PMKP & Keselamatan Pasien
+  const pmkp = ensurePmkpState();
+  pmkp.entries = {};
+  pmkp.ikpReports = [];
+  pmkp.cultureSurveys = [];
+
+  // 8. Rawat Jalan: pertahankan master poliklinik & referensi
+  const rajal = ensureRajalState();
+  rajal.visits = [];
+  rajal.jamBuka = [];
+  rajal.sensus = [];
+  rajal.identifikasi = [];
+  rajal.logs = [];
+
+  // 9. PONEK & VK: pertahankan master bed (READY), referensi & target kinerja
+  const ponek = ensurePonekState();
+  ponek.beds = ponek.beds.map((b) => ({
+    ...b,
+    statusBed: 'READY',
+    idTransaksiAktif: '',
+    catatanBed: '',
+  }));
+  ponek.ponekTrx = [];
+  ponek.vkTrx = [];
+  ponek.alatSkp = [];
+  ponek.sdmKendala = [];
+  ponek.asuhanKebidanan = [];
+
+  // 10. IBS (Kamar Operasi): pertahankan master OK (READY), tindakan, referensi & penandatangan
+  const ibs = ensureIbsState();
+  ibs.operations = [];
+  ibs.lingkunganLogs = [];
+  ibs.sdmRecords = [];
+  ibs.kendalaRtl = [];
+  ibs.reportLogs = [];
+  ibs.kamarOk = ibs.kamarOk.map((r) => ({
+    ...r,
+    statusSaatIni: 'READY',
+    idOperasiAktif: '',
+  }));
+  if (ibs.signatories) {
+    ibs.signatories = {
+      ...ibs.signatories,
+      narasiPdsa: '',
+      rekomendasiEksekutif: '',
+    };
+  }
+  ibs.updatedAt = nowIso;
+
+  // 11. Laboratorium & NUHA: pertahankan 253 master pemeriksaan, referensi & penandatangan
+  const lab = ensureLabState();
+  lab.transactions = [];
+  lab.kritisLogs = [];
+  lab.rujukanKeluar = [];
+  lab.auditSkp = [];
+  lab.pmiQcLogs = [];
+  lab.sdmKendala = [];
+  lab.reportLogs = [];
+  if (lab.signatories) {
+    lab.signatories = {
+      ...lab.signatories,
+      narasiPdsaPlan: '',
+      narasiPdsaDo: '',
+      narasiPdsaStudy: '',
+      narasiPdsaAct: '',
+    };
+  }
+  lab.updatedAt = nowIso;
+
+  const labNuha = ensureLabNuhaState();
+  labNuha.rikjangRows = [];
+  labNuha.batches = [];
+  labNuha.updatedAt = nowIso;
+
+  clearVault();
+  saveState(state);
+
+  broadcastEvent('system:reset', { resetAt: nowIso }, 'ALL');
+  broadcastEvent('record:deleted', { reset: true }, 'ALL');
+  broadcastEvent('ranap:updated', { action: 'fresh_hospital_reset' }, 'ALL');
+  broadcastEvent('igd:updated', { action: 'fresh_hospital_reset' }, 'ALL');
+  broadcastEvent('ipi:updated', { action: 'fresh_hospital_reset' }, 'ALL');
+  broadcastEvent('ponek:updated', { action: 'fresh_hospital_reset' }, 'ALL');
+  broadcastEvent('rajal:updated', { action: 'fresh_hospital_reset' }, 'ALL');
+  broadcastEvent('ibs:updated', { action: 'fresh_hospital_reset' }, 'ALL');
+  broadcastEvent('lab:updated', { action: 'fresh_hospital_reset' }, 'ALL');
+  broadcastEvent('bdrs:updated', { action: 'fresh_hospital_reset' }, 'ALL');
+  broadcastEvent('rm:updated', { action: 'fresh_hospital_reset' }, 'ALL');
+
+  res.json({
+    success: true,
+    mode: 'local',
+    clearedModules: [
+      'Transaksi Seluruh Unit Pelayanan & Penunjang',
+      'IGD, Rawat Jalan, Rawat Inap, PONEK & VK, ICU/PICU/NICU/Perina, IBS, Lab & NUHA',
+      'Stok & Permintaan Darah BDRS, Klaim RM/Casemix, PMKP/IKP/Survei Budaya',
+      'Rujukan Lintas Unit, Notifikasi, Riwayat Laporan & Audit Log',
+      'Seluruh Tempat Tidur & Kamar Operasi -> READY',
+    ],
+    warnings: [],
+    message:
+      'Seluruh data pasien, transaksi, dan log operasional berhasil dikosongkan. Seluruh data master, tempat tidur (READY), dan akun pengguna tetap aman.',
+    resetAt: nowIso,
+  });
 });
 
 // ===================== VITE DEV / STATIC PROD =====================

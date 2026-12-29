@@ -566,9 +566,11 @@ export async function handleIgdSupabaseRequest<T>(
     } catch {
       // ignore
     }
-    const { error } = await sb.from('igd_patients').insert(seedPatients.map(patientToDb));
-    if (error) throw new Error(isMissingRelationOrRpc(error) ? MISSING_MIGRATION_MSG : error.message);
-    return { ...(await loadIgdBundle()), message: 'Data simulasi IGD berhasil direset & disinkronkan ulang dengan PONEK & VK.' } as unknown as T;
+    if (seedPatients.length > 0) {
+      const { error } = await sb.from('igd_patients').insert(seedPatients.map(patientToDb));
+      if (error) throw new Error(isMissingRelationOrRpc(error) ? MISSING_MIGRATION_MSG : error.message);
+    }
+    return { ...(await loadIgdBundle()), message: 'Data pasien IGD berhasil dikosongkan dan master bed & staf dipertahankan.' } as unknown as T;
   }
 
   return null;

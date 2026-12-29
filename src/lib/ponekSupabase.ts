@@ -139,7 +139,7 @@ async function readState(): Promise<{ state: PonekStateBundle; fallbackNotice?: 
       const parsed = data.payload as PonekStateBundle;
       if (!hasLegacyPonekVkBeds(parsed)) {
         if (!Array.isArray(parsed.asuhanKebidanan)) {
-          parsed.asuhanKebidanan = createInitialPonekSeed().asuhanKebidanan || [];
+          parsed.asuhanKebidanan = [];
         }
         if (!parsed.kinerjaTargets || typeof parsed.kinerjaTargets !== 'object') {
           parsed.kinerjaTargets = {};

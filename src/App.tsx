@@ -17,6 +17,8 @@ import {
   Database,
   Download,
   Droplets,
+  Eye,
+  EyeOff,
   FileBarChart2,
   FileCheck2,
   FlaskConical,
@@ -82,6 +84,16 @@ import { useOverviewUnitDashboards } from './hooks/useOverviewUnitDashboards';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { EditProfileModal } from './components/EditProfileModal';
 import type { TvSlideTab } from './components/UnifiedTvDisplay';
+import type { PiiVaultMap } from './shared/patientPrivacy';
+import {
+  applyClientPrivacyTransform,
+  clearPrivacyUnmaskSession,
+  getPrivacyUnlockedAt,
+  isPrivacyUnmaskActive,
+  PRIVACY_AUTO_LOCK_MS,
+  setPrivacyUnmaskSession,
+  subscribePrivacySession,
+} from './lib/privacySession';
 
 const ChartsSuite = lazy(() =>
   import('./components/ChartsSuite').then((m) => ({ default: m.ChartsSuite }))
@@ -258,6 +270,10 @@ export default function App() {
   const [changePassOpen, setChangePassOpen] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [simrsImportOpen, setSimrsImportOpen] = useState(false);
+  const [privacyUnmasked, setPrivacyUnmasked] = useState(() => isPrivacyUnmaskActive());
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
+  const [privacyMinutesLeft, setPrivacyMinutesLeft] = useState(15);
 
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
@@ -359,6 +375,110 @@ export default function App() {
     [filter, unitScope, pushToast]
   );
 
+  const bumpAllModuleTicks = useCallback(() => {
+    setBdrsRefreshTick((n) => n + 1);
+    setRanapRefreshTick((n) => n + 1);
+    setIgdRefreshTick((n) => n + 1);
+    setPonekRefreshTick((n) => n + 1);
+    setIpiRefreshTick((n) => n + 1);
+    setRajalRefreshTick((n) => n + 1);
+    setIbsRefreshTick((n) => n + 1);
+    setLabRefreshTick((n) => n + 1);
+    setRmRefreshTick((n) => n + 1);
+    setPmkpRefreshTick((n) => n + 1);
+  }, []);
+
+  const handleLockPrivacy = useCallback(
+    async (isAuto = false) => {
+      clearPrivacyUnmaskSession();
+      setPrivacyUnmasked(false);
+      setPrivacyModalOpen(false);
+      try {
+        if (getAuthToken() && user?.role === 'SUPER_ADMIN') {
+          await apiFetch('/api/privacy/lock', { method: 'POST' });
+        }
+      } catch {
+        // Ignore lock audit errors on transient network issues
+      }
+      bumpAllModuleTicks();
+      if (user) {
+        await loadBootstrap(unitScope);
+      }
+      pushToast(
+        isAuto
+          ? 'Sensor Nama Pasien & NIK otomatis dikunci kembali setelah 15 menit.'
+          : 'Sensor Nama Pasien & NIK kembali diaktifkan untuk seluruh tampilan & ekspor.',
+        'info'
+      );
+    },
+    [bumpAllModuleTicks, loadBootstrap, pushToast, unitScope, user]
+  );
+
+  const handleUnlockPrivacy = useCallback(async () => {
+    if (!user || user.role !== 'SUPER_ADMIN' || privacyBusy) return;
+    setPrivacyBusy(true);
+    try {
+      const res = await apiFetch<{
+        success: boolean;
+        vault: PiiVaultMap;
+        entryCount: number;
+        unlockedAt: string;
+      }>('/api/privacy/unmask', { method: 'POST' });
+      setPrivacyUnmaskSession(res.vault || {});
+      setPrivacyUnmasked(true);
+      setPrivacyMinutesLeft(Math.ceil(PRIVACY_AUTO_LOCK_MS / 60000));
+      setPrivacyModalOpen(false);
+      bumpAllModuleTicks();
+      await loadBootstrap(unitScope);
+      pushToast(
+        `Mode Buka Sensor aktif untuk sesi Super Admin (${res.entryCount} entri identitas). Otomatis terkunci dalam 15 menit.`,
+        'success'
+      );
+    } catch (err) {
+      pushToast(
+        err instanceof Error ? err.message : 'Gagal membuka sensor identitas pasien.',
+        'error'
+      );
+    } finally {
+      setPrivacyBusy(false);
+    }
+  }, [bumpAllModuleTicks, loadBootstrap, privacyBusy, pushToast, unitScope, user]);
+
+  // Keep React state synced with in-memory privacy session
+  useEffect(() => {
+    return subscribePrivacySession(() => {
+      setPrivacyUnmasked(isPrivacyUnmaskActive());
+    });
+  }, []);
+
+  // Auto-lock PII reveal after 15 minutes and update countdown label
+  useEffect(() => {
+    if (!privacyUnmasked) return;
+    if (!user || user.role !== 'SUPER_ADMIN') {
+      clearPrivacyUnmaskSession();
+      setPrivacyUnmasked(false);
+      return;
+    }
+    const unlockedAt = getPrivacyUnlockedAt() ?? Date.now();
+    const updateRemaining = () => {
+      const elapsed = Date.now() - unlockedAt;
+      const remainingMs = Math.max(0, PRIVACY_AUTO_LOCK_MS - elapsed);
+      setPrivacyMinutesLeft(Math.max(1, Math.ceil(remainingMs / 60000)));
+      if (remainingMs <= 0) {
+        void handleLockPrivacy(true);
+      }
+    };
+    updateRemaining();
+    const intervalId = window.setInterval(updateRemaining, 30000);
+    const timeoutId = window.setTimeout(() => {
+      void handleLockPrivacy(true);
+    }, Math.max(1000, PRIVACY_AUTO_LOCK_MS - (Date.now() - unlockedAt)));
+    return () => {
+      window.clearInterval(intervalId);
+      window.clearTimeout(timeoutId);
+    };
+  }, [privacyUnmasked, user, handleLockPrivacy]);
+
   // Restore Supabase Auth session automatically on page refresh
   useEffect(() => {
     if (!isSupabaseEnabled || !supabase) {
@@ -395,6 +515,8 @@ export default function App() {
       if (event === 'TOKEN_REFRESHED' && session) {
         setAuthToken(session.access_token);
       } else if (event === 'SIGNED_OUT') {
+        clearPrivacyUnmaskSession();
+        setPrivacyUnmasked(false);
         setAuthToken('');
         setUser(null);
         setMaster(null);
@@ -432,10 +554,16 @@ export default function App() {
         .channel('rsud-sim-yanmed-realtime')
         .on('postgres_changes', { event: '*', schema: 'public', table: 'service_records' }, (payload) => {
           if (payload.eventType === 'INSERT') {
-            const rec = mapDbRecord(payload.new as Record<string, unknown>);
+            const rec = applyClientPrivacyTransform(
+              mapDbRecord(payload.new as Record<string, unknown>),
+              '/ws'
+            );
             setRecords((prev) => (prev.some((p) => p.id === rec.id) ? prev : [rec, ...prev]));
           } else if (payload.eventType === 'UPDATE') {
-            const rec = mapDbRecord(payload.new as Record<string, unknown>);
+            const rec = applyClientPrivacyTransform(
+              mapDbRecord(payload.new as Record<string, unknown>),
+              '/ws'
+            );
             setRecords((prev) => prev.map((p) => (p.id === rec.id ? rec : p)));
           } else if (payload.eventType === 'DELETE') {
             const oldId = String((payload.old as Record<string, unknown>)?.id || '');
@@ -445,10 +573,16 @@ export default function App() {
         })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'cross_unit_referrals' }, (payload) => {
           if (payload.eventType === 'INSERT') {
-            const rf = mapDbReferral(payload.new as Record<string, unknown>);
+            const rf = applyClientPrivacyTransform(
+              mapDbReferral(payload.new as Record<string, unknown>),
+              '/ws'
+            );
             setReferrals((prev) => (prev.some((p) => p.id === rf.id) ? prev : [rf, ...prev]));
           } else if (payload.eventType === 'UPDATE') {
-            const rf = mapDbReferral(payload.new as Record<string, unknown>);
+            const rf = applyClientPrivacyTransform(
+              mapDbReferral(payload.new as Record<string, unknown>),
+              '/ws'
+            );
             setReferrals((prev) => prev.map((p) => (p.id === rf.id ? rf : p)));
           }
         })
@@ -481,11 +615,14 @@ export default function App() {
         try {
           const msg = JSON.parse(evt.data) as { event: string; payload: unknown };
           if (msg.event === 'record:created') {
-            const rec = msg.payload as ServiceRecord;
+            const rec = applyClientPrivacyTransform(msg.payload as ServiceRecord, '/ws');
             setRecords((prev) => (prev.some((p) => p.id === rec.id) ? prev : [rec, ...prev]));
             refreshAnalytics(unitScope, filter);
           } else if (msg.event === 'records:bulk_created') {
-            const payload = msg.payload as { records?: ServiceRecord[] };
+            const payload = applyClientPrivacyTransform(
+              msg.payload as { records?: ServiceRecord[] },
+              '/ws'
+            );
             const batch = Array.isArray(payload.records) ? payload.records : [];
             if (batch.length > 0) {
               setRecords((prev) => {
@@ -496,7 +633,7 @@ export default function App() {
               refreshAnalytics(unitScope, filter);
             }
           } else if (msg.event === 'record:updated') {
-            const rec = msg.payload as ServiceRecord;
+            const rec = applyClientPrivacyTransform(msg.payload as ServiceRecord, '/ws');
             setRecords((prev) => prev.map((p) => (p.id === rec.id ? rec : p)));
             refreshAnalytics(unitScope, filter);
             setPmkpRefreshTick((n) => n + 1);
@@ -533,10 +670,10 @@ export default function App() {
             refreshAnalytics(unitScope, filter);
             setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'referral:created') {
-            const rf = msg.payload as CrossUnitReferral;
+            const rf = applyClientPrivacyTransform(msg.payload as CrossUnitReferral, '/ws');
             setReferrals((prev) => (prev.some((p) => p.id === rf.id) ? prev : [rf, ...prev]));
           } else if (msg.event === 'referral:updated') {
-            const rf = msg.payload as CrossUnitReferral;
+            const rf = applyClientPrivacyTransform(msg.payload as CrossUnitReferral, '/ws');
             setReferrals((prev) => prev.map((p) => (p.id === rf.id ? rf : p)));
           } else if (msg.event === 'notification:created') {
             const n = msg.payload as NotificationItem;
@@ -551,6 +688,16 @@ export default function App() {
             if (user && map[user.role]) {
               setPermissions(map[user.role]);
             }
+          } else if (msg.event === 'system:reset') {
+            clearPrivacyUnmaskSession();
+            setPrivacyUnmasked(false);
+            setRecords([]);
+            setReferrals([]);
+            setNotifications([]);
+            setAuditLogs([]);
+            setReportLogs([]);
+            bumpAllModuleTicks();
+            refreshAnalytics(unitScope, filter);
           }
         } catch {
           // Ignore malformed WS frame
@@ -587,6 +734,9 @@ export default function App() {
   const handleLogout = async () => {
     setProfileOpen(false);
     setNotifOpen(false);
+    clearPrivacyUnmaskSession();
+    setPrivacyUnmasked(false);
+    setPrivacyModalOpen(false);
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' });
     } catch {
@@ -992,6 +1142,43 @@ export default function App() {
                     </option>
                   ))}
                 </select>
+              )}
+
+              {/* Super Admin-Only Patient PII Masking Toggle */}
+              {user.role === 'SUPER_ADMIN' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (privacyUnmasked) {
+                      void handleLockPrivacy(false);
+                    } else {
+                      setPrivacyModalOpen(true);
+                    }
+                  }}
+                  title={
+                    privacyUnmasked
+                      ? `Sensor Nama Pasien & NIK sedang terbuka (otomatis terkunci dalam ~${privacyMinutesLeft} menit). Klik untuk mengunci kembali.`
+                      : 'Nama Pasien & NIK disensor otomatis. Klik untuk membuka sementara khusus Super Admin.'
+                  }
+                  className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border text-xs font-bold transition-colors cursor-pointer shrink-0 ${
+                    privacyUnmasked
+                      ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-400 dark:border-amber-600 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                      : 'bg-[#F0FAF3] dark:bg-[#12261D] border-[#C6E4D0] dark:border-[#244A39] text-[#15803D] dark:text-[#34D399] hover:bg-[#E1F4E7] dark:hover:bg-[#183427]'
+                  }`}
+                >
+                  {privacyUnmasked ? (
+                    <>
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden md:inline">Sensor Terbuka · Kunci</span>
+                      <span className="text-[10px] font-mono opacity-80">{privacyMinutesLeft}m</span>
+                    </>
+                  ) : (
+                    <>
+                      <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden md:inline">Sensor PII Aktif</span>
+                    </>
+                  )}
+                </button>
               )}
 
               {/* Notification Bell Dropdown */}
@@ -1752,8 +1939,27 @@ export default function App() {
 
               {activeTab === 'rbac' && can('manajemen_user_role') && (
                 <UsersRbacView
+                  currentUser={user}
                   onRbacUpdated={(map) => {
                     if (user && map[user.role]) setPermissions(map[user.role]);
+                  }}
+                  onFreshHospitalReset={async () => {
+                    setRecords([]);
+                    setReferrals([]);
+                    setNotifications([]);
+                    setAuditLogs([]);
+                    setReportLogs([]);
+                    setBdrsRefreshTick((n) => n + 1);
+                    setRanapRefreshTick((n) => n + 1);
+                    setIgdRefreshTick((n) => n + 1);
+                    setPonekRefreshTick((n) => n + 1);
+                    setIpiRefreshTick((n) => n + 1);
+                    setRajalRefreshTick((n) => n + 1);
+                    setIbsRefreshTick((n) => n + 1);
+                    setLabRefreshTick((n) => n + 1);
+                    setRmRefreshTick((n) => n + 1);
+                    setPmkpRefreshTick((n) => n + 1);
+                    await loadBootstrap(unitScope);
                   }}
                   onToast={pushToast}
                 />
@@ -1945,6 +2151,57 @@ export default function App() {
                 className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
               >
                 Ya, Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin PII Unmask Confirmation Modal */}
+      {privacyModalOpen && user.role === 'SUPER_ADMIN' && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl w-full max-w-md p-6 space-y-4 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">
+                  Buka Sensor Nama Pasien & NIK?
+                </h3>
+                <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] leading-relaxed">
+                  Secara bawaan seluruh Nama Pasien dan NIK disensor (contoh:{' '}
+                  <span className="font-mono font-semibold text-[#0F1E17] dark:text-white">Tn. Ah*** Su*****</span>{' '}
+                  &amp;{' '}
+                  <span className="font-mono font-semibold text-[#0F1E17] dark:text-white">3215********0001</span>),
+                  sementara No. RM tetap utuh.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-[#F6FAF7] dark:bg-[#0D1713] border border-[#E6EEE9] dark:border-[#1E3129] p-3.5 text-xs text-[#3C5147] dark:text-[#B4C8BC] space-y-1.5">
+              <p>• Hanya berlaku sementara pada sesi Super Admin Anda (tidak memengaruhi layar pengguna lain).</p>
+              <p>• Seluruh tampilan modul serta unduhan PDF/Excel/CSV akan menampilkan identitas asli selama mode ini aktif.</p>
+              <p>• Aktivitas pembukaan sensor dicatat otomatis pada <strong>Audit Log</strong> dan terkunci otomatis setelah <strong>15 menit</strong> atau saat logout.</p>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={privacyBusy}
+                onClick={() => setPrivacyModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-xs font-semibold text-[#0F1E17] dark:text-white cursor-pointer disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={privacyBusy}
+                onClick={() => void handleUnlockPrivacy()}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                {privacyBusy ? 'Membuka Brankas...' : 'Ya, Buka Sensor Sementara'}
               </button>
             </div>
           </div>

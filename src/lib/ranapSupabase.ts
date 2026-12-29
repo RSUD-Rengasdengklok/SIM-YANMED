@@ -346,7 +346,7 @@ async function loadRanapBundle(): Promise<RanapBootstrapBundle> {
       : {};
   const asuhanFatmawati = Array.isArray(customJson.asuhanFatmawati)
     ? (customJson.asuhanFatmawati as FatmawatiAsuhanRecord[])
-    : buildInitialFatmawatiSeed(episodes, bayiRawatGabung);
+    : [];
   const fatmawatiTargets =
     customJson.fatmawatiTargets && typeof customJson.fatmawatiTargets === 'object'
       ? (customJson.fatmawatiTargets as Partial<Record<FatmawatiKinerjaKey, number | null>>)

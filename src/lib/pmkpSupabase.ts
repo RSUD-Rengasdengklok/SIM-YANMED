@@ -191,50 +191,6 @@ async function loadStateFromSupabase(): Promise<PmkpStateBundle> {
   const ikpRows = (ikpRes.data || []) as Array<{ id: string; payload: PmkpIkpReport }>;
   const cultureRows = (cultureRes.data || []) as Array<{ id: string; payload: PmkpCultureSurveyResponse }>;
 
-  const isEmpty = entryRows.length === 0 && ikpRows.length === 0 && cultureRows.length === 0;
-  const alreadySeeded = typeof window !== 'undefined' && window.localStorage.getItem(SEEDED_SB_KEY) === '1';
-
-  if (isEmpty && !alreadySeeded) {
-    const seed = createInitialPmkpSeed();
-    const entryInserts = Object.values(seed.entries).map((e) => ({
-      id: e.id,
-      indicator_id: e.indicatorId,
-      month: e.month,
-      payload: e,
-      updated_at: e.updatedAt || new Date().toISOString(),
-    }));
-    const ikpInserts = seed.ikpReports.map((r) => ({
-      id: r.id,
-      incident_date: r.incidentDate,
-      risk_band: r.riskBand,
-      investigation_status: r.investigationStatus,
-      payload: r,
-      updated_at: r.updatedAt || new Date().toISOString(),
-    }));
-    const cultureInserts = seed.cultureSurveys.map((c) => ({
-      id: c.id,
-      period_year: c.periodYear,
-      payload: c,
-      submitted_at: c.submittedAt,
-    }));
-
-    const [eSeed, iSeed, cSeed] = await Promise.all([
-      supabase.from('pmkp_entries').upsert(entryInserts),
-      supabase.from('pmkp_ikp_reports').upsert(ikpInserts),
-      supabase.from('pmkp_culture_surveys').upsert(cultureInserts),
-    ]);
-
-    if (isMissingRelation(eSeed.error) || isMissingRelation(iSeed.error) || isMissingRelation(cSeed.error)) {
-      fallbackActive = true;
-      return loadFallbackState();
-    }
-
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem(SEEDED_SB_KEY, '1');
-    }
-    return seed;
-  }
-
   const entries: Record<string, PmkpMonthlyEntry> = {};
   for (const row of entryRows) {
     if (row?.payload && row.id) entries[row.id] = row.payload;
