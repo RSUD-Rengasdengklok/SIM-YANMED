@@ -24,6 +24,7 @@ import {
   KeyRound,
   LayoutGrid,
   LogOut,
+  Menu,
   Moon,
   Pencil,
   Plus,
@@ -60,12 +61,16 @@ import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from './shared/unitsData';
 import { RANAP_ZONE_MAP } from './shared/ranap';
 import { canAccessIgdModule } from './shared/igd';
 import { canAccessPonekModule } from './shared/ponek';
-import { canAccessIpiModule } from './shared/ipi';
-import { canAccessRajalModule } from './shared/rajal';
+import { canAccessIpiModule, canManageIpiMaster } from './shared/ipi';
+import { canAccessRajalModule, canManageRajalMaster } from './shared/rajal';
 import { canAccessRadiologiModule } from './shared/radiologi';
 import { canAccessIbsModule } from './shared/ibs';
 import { canAccessLabModule } from './shared/lab';
 import { canAccessRmModule } from './shared/rmCasemix';
+import { isTabbedModule, MODULE_SUB_TABS, type TabbedModuleKey } from './shared/moduleNav';
+import { useModuleSubTabs } from './hooks/useModuleSubTabs';
+import { OpenSubTabsBar } from './components/OpenSubTabsBar';
+import { MobileSubMenuDrawer, WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { detectActiveShift, formatDmy, formatPct } from './shared/dateUtils';
 import { apiFetch, buildFilterQuery, getAuthToken, setAuthToken } from './lib/api';
 import { isSupabaseEnabled, supabase } from './lib/supabase';
@@ -141,7 +146,6 @@ const LabView = lazy(() =>
 const UnifiedTvDisplay = lazy(() =>
   import('./components/UnifiedTvDisplay').then((m) => ({ default: m.UnifiedTvDisplay }))
 );
-import rsudLogo from './assets/images/logo-rsud-rengasdengklok.png';
 
 type NavTab =
   | 'ringkasan'
@@ -207,6 +211,8 @@ export default function App() {
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
 
   const [activeTab, setActiveTab] = useState<NavTab>('ringkasan');
+  const [expandedModule, setExpandedModule] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [bdrsRefreshTick, setBdrsRefreshTick] = useState(0);
   const [ranapRefreshTick, setRanapRefreshTick] = useState(0);
   const [igdRefreshTick, setIgdRefreshTick] = useState(0);
@@ -697,6 +703,42 @@ export default function App() {
   const canLabSafe = user ? canAccessLabModule(user) : false;
   const canRmSafe = user ? canAccessRmModule(user) : false;
 
+  const allowedSubTabsMap = useMemo<Partial<Record<TabbedModuleKey, string[]>>>(() => {
+    if (!user) return {};
+    return {
+      rajal: MODULE_SUB_TABS.rajal
+        .filter((d) => d.key !== 'master' || canManageRajalMaster(user))
+        .map((d) => d.key),
+      ipi: MODULE_SUB_TABS.ipi
+        .filter((d) => d.key !== 'master' || canManageIpiMaster(user))
+        .map((d) => d.key),
+      radiologi: MODULE_SUB_TABS.radiologi
+        .filter(
+          (d) =>
+            (d.key !== 'laporan' || Boolean(permissions.generate_laporan)) &&
+            (d.key !== 'master' || Boolean(permissions.master_data))
+        )
+        .map((d) => d.key),
+    };
+  }, [user, permissions.generate_laporan, permissions.master_data]);
+
+  const {
+    getModuleState,
+    openSubTab,
+    closeSubTab,
+    closeOtherSubTabs,
+    closeAllSubTabs,
+    sidebarCollapsed,
+    setSidebarCollapsed,
+  } = useModuleSubTabs(user?.id, allowedSubTabsMap);
+
+  // Auto-expand the active module in the left sidebar when switching modules
+  useEffect(() => {
+    if (isTabbedModule(activeTab)) {
+      setExpandedModule(activeTab);
+    }
+  }, [activeTab]);
+
   const overviewUnitTicks = useMemo(
     () => ({
       rajal: rajalRefreshTick,
@@ -835,100 +877,63 @@ export default function App() {
     referralForRecord?.toUnit ||
     (unitScope === 'ALL' ? (user.unitCode === 'ALL' ? 'RAD' : user.unitCode) : unitScope);
 
+  const activeSubTabModule: TabbedModuleKey | null = isTabbedModule(activeTab) ? activeTab : null;
+  const activeModSubState = activeSubTabModule ? getModuleState(activeSubTabModule) : null;
+  const activeModAllowedDefs = activeSubTabModule
+    ? MODULE_SUB_TABS[activeSubTabModule].filter((d) => {
+        const allowed = allowedSubTabsMap[activeSubTabModule];
+        return !allowed || allowed.includes(d.key);
+      })
+    : [];
+
   return (
     <div className="min-h-screen bg-[#E6EFE9] dark:bg-[#070E0B] text-[#0F1E17] dark:text-white p-0 md:p-3 lg:p-4 transition-colors">
       {/* Main 3-Column Rounded Workspace Canvas */}
       <div className="max-w-[1480px] mx-auto min-h-[calc(100vh-2rem)] bg-[#F6FAF7] dark:bg-[#0B1410] md:rounded-[28px] border border-[#D4E2D9] dark:border-[#1B2E25] shadow-[0_24px_70px_-28px_rgba(6,78,59,0.2)] flex overflow-hidden">
-        {/* Column 1: Minimal Left Icon + Label Rail (Desktop) */}
-        <aside className="hidden md:flex w-[88px] shrink-0 bg-[#FBFDFB] dark:bg-[#0E1813] border-r border-[#DCE7DF] dark:border-[#1B2D25] flex-col items-center justify-between py-6 select-none">
-          <div className="flex flex-col items-center gap-6 w-full min-h-0 flex-1">
-            {/* Official RSUD Rengasdengklok Logo */}
-            <button
-              type="button"
-              onClick={() => setActiveTab('ringkasan')}
-              title="SIM-YANMED RSUD Rengasdengklok"
-              className="w-11 h-11 rounded-2xl bg-white dark:bg-[#13231C] border border-[#DCE7DF] dark:border-[#243B31] p-1 flex items-center justify-center shrink-0 shadow-xs cursor-pointer transition-transform hover:scale-105"
-            >
-              {!logoFailed ? (
-                <img
-                  src={rsudLogo}
-                  alt="Logo RSUD Rengasdengklok"
-                  referrerPolicy="no-referrer"
-                  onError={() => setLogoFailed(true)}
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <span className="w-full h-full rounded-xl bg-[#15803D] text-white font-extrabold text-xs flex items-center justify-center">
-                  RS
-                </span>
-              )}
-            </button>
-
-            <nav className="flex flex-col items-center gap-1.5 w-full px-1.5 overflow-y-auto no-scrollbar">
-              {visibleNav.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    title={item.label}
-                    onClick={() => setActiveTab(item.key)}
-                    className={`w-full py-2 px-1 rounded-2xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
-                      active
-                        ? 'text-[#064E3B] dark:text-[#34D399]'
-                        : 'text-[#6B8275] dark:text-[#7E998B] hover:text-[#0F1E17] dark:hover:text-white'
-                    }`}
-                  >
-                    <span
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
-                        active
-                          ? 'bg-[#E6F4EC] dark:bg-[#163125] text-[#15803D] dark:text-[#34D399]'
-                          : 'bg-transparent'
-                      }`}
-                    >
-                      <Icon className="w-[18px] h-[18px]" />
-                    </span>
-                    <span
-                      className={`text-[10.5px] leading-tight truncate max-w-[74px] ${
-                        active ? 'font-bold text-[#0F1E17] dark:text-white' : 'font-medium'
-                      }`}
-                    >
-                      {item.shortLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </nav>
-          </div>
-
-          <div className="flex flex-col items-center gap-1.5 pt-3 border-t border-[#E4EEE7] dark:border-[#1B2D25] w-full px-2">
-            <button
-              type="button"
-              title="Ubah Password"
-              onClick={() => setChangePassOpen(true)}
-              className="w-10 h-10 rounded-xl text-[#6B8275] dark:text-[#7E998B] hover:bg-[#EAF4EE] dark:hover:bg-[#162920] hover:text-[#15803D] dark:hover:text-[#34D399] flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <KeyRound className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              title="Keluar"
-              onClick={handleLogout}
-              className="w-10 h-10 rounded-xl text-[#6B8275] dark:text-[#7E998B] hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-400 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
-        </aside>
+        {/* Column 1: Expandable Accordion Sidebar / Compact Rail (Desktop) */}
+        <WorkspaceSidebar
+          visibleNav={visibleNav}
+          activeModule={activeTab}
+          expandedModule={expandedModule}
+          collapsed={sidebarCollapsed}
+          logoFailed={logoFailed}
+          allowedSubTabsMap={allowedSubTabsMap}
+          getModuleState={getModuleState}
+          onLogoError={() => setLogoFailed(true)}
+          onToggleCollapsed={() => setSidebarCollapsed((v) => !v)}
+          onSelectModule={(key) => {
+            setActiveTab(key as NavTab);
+            if (isTabbedModule(key)) setExpandedModule(key);
+          }}
+          onToggleExpand={(key) => {
+            setExpandedModule((prev) => (prev === key ? null : key));
+          }}
+          onOpenSubTab={(mod, subKey) => {
+            setActiveTab(mod as NavTab);
+            setExpandedModule(mod);
+            openSubTab(mod, subKey);
+          }}
+          onOpenChangePass={() => setChangePassOpen(true)}
+          onLogout={handleLogout}
+        />
 
         {/* Column 2: Center Workspace Content */}
         <div className="flex-1 min-w-0 flex flex-col bg-[#F6FAF7] dark:bg-[#0B1410]">
           {/* Clean Minimal Single-Row Header */}
-          <header className="px-5 sm:px-8 pt-6 pb-4 flex items-center justify-between gap-4 sticky top-0 z-30 bg-[#F6FAF7]/95 dark:bg-[#0B1410]/95 backdrop-blur-xs">
-            <h1 className="text-xl sm:text-[22px] font-bold tracking-tight text-[#0F1E17] dark:text-white whitespace-nowrap shrink-0">
-              {activeNavMeta?.label || 'Overview'}
-            </h1>
+          <header className="px-4 sm:px-6 lg:px-8 pt-5 pb-3.5 flex items-center justify-between gap-3 sticky top-0 z-30 bg-[#F6FAF7]/95 dark:bg-[#0B1410]/95 backdrop-blur-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Buka menu dan sub-bagian"
+                className="md:hidden w-9 h-9 rounded-xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] flex items-center justify-center text-[#0F1E17] dark:text-white shrink-0 cursor-pointer"
+              >
+                <Menu className="w-[18px] h-[18px]" />
+              </button>
+              <h1 className="text-lg sm:text-[21px] font-bold tracking-tight text-[#0F1E17] dark:text-white whitespace-nowrap truncate">
+                {activeNavMeta?.label || 'Overview'}
+              </h1>
+            </div>
 
             {/* Minimal Right Utility Controls */}
             <div className="flex items-center gap-2 sm:gap-2.5 ml-auto">
@@ -1194,8 +1199,21 @@ export default function App() {
             </div>
           </header>
 
+          {/* Flexible Open Sub-Tabs Bar (Active Tabbed Module Only) */}
+          {activeSubTabModule && activeModSubState && (
+            <OpenSubTabsBar
+              tabs={activeModAllowedDefs}
+              openTabs={activeModSubState.openTabs}
+              activeTab={activeModSubState.activeTab}
+              onSelect={(subKey) => openSubTab(activeSubTabModule, subKey)}
+              onClose={(subKey) => closeSubTab(activeSubTabModule, subKey)}
+              onCloseOthers={() => closeOtherSubTabs(activeSubTabModule)}
+              onCloseAll={() => closeAllSubTabs(activeSubTabModule)}
+            />
+          )}
+
           {/* Main Scrollable Content */}
-          <main className="flex-1 px-5 sm:px-8 pb-24 md:pb-8 pt-1 space-y-8 overflow-x-hidden">
+          <main className="flex-1 px-4 sm:px-6 lg:px-8 pb-24 md:pb-8 pt-4 space-y-6 overflow-x-hidden">
             {activeTab === 'ringkasan' && (
               <div className="space-y-8">
                 <OverviewBento
@@ -1537,6 +1555,9 @@ export default function App() {
                     refreshAnalytics(unitScope, filter);
                   }}
                   onToast={pushToast}
+                  externalActiveSubTab={getModuleState('master').activeTab}
+                  externalOpenSubTabs={getModuleState('master').openTabs}
+                  onExternalSubTabChange={(t) => openSubTab('master', t)}
                 />
               )}
 
@@ -1555,10 +1576,14 @@ export default function App() {
                       ? (id) => {
                           setFocusPonekId(id || null);
                           setActiveTab('ponek');
+                          if (id) openSubTab('ponek', 'board');
                         }
                       : undefined
                   }
                   onToast={pushToast}
+                  externalActiveSubTab={getModuleState('igd').activeTab}
+                  externalOpenSubTabs={getModuleState('igd').openTabs}
+                  onExternalSubTabChange={(t) => openSubTab('igd', t)}
                 />
               )}
 
@@ -1575,6 +1600,9 @@ export default function App() {
                   }}
                   onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ponek' })}
                   onToast={pushToast}
+                  externalActiveSubTab={getModuleState('ponek').activeTab}
+                  externalOpenSubTabs={getModuleState('ponek').openTabs}
+                  onExternalSubTabChange={(t) => openSubTab('ponek', t)}
                 />
               )}
 
@@ -1587,6 +1615,9 @@ export default function App() {
                     onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ranap' })}
                     onToast={pushToast}
                     refreshTrigger={ranapRefreshTick}
+                    externalActiveSubTab={getModuleState('ranap').activeTab}
+                    externalOpenSubTabs={getModuleState('ranap').openTabs}
+                    onExternalSubTabChange={(t) => openSubTab('ranap', t)}
                   />
                 )}
 
@@ -1597,6 +1628,9 @@ export default function App() {
                   refreshTrigger={ipiRefreshTick}
                   onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ipi' })}
                   onToast={pushToast}
+                  externalActiveSubTab={getModuleState('ipi').activeTab}
+                  externalOpenSubTabs={getModuleState('ipi').openTabs}
+                  onExternalSubTabChange={(t) => openSubTab('ipi', t)}
                 />
               )}
 
@@ -1607,6 +1641,9 @@ export default function App() {
                   isDark={darkMode}
                   onToast={pushToast}
                   refreshTrigger={bdrsRefreshTick}
+                  externalActiveSubTab={getModuleState('bdrs').activeTab}
+                  externalOpenSubTabs={getModuleState('bdrs').openTabs}
+                  onExternalSubTabChange={(t) => openSubTab('bdrs', t)}
                 />
               )}
 
@@ -1647,6 +1684,9 @@ export default function App() {
                   }}
                   onReportLogsUpdated={setReportLogs}
                   onToast={pushToast}
+                  externalActiveSubTab={getModuleState('radiologi').activeTab}
+                  externalOpenSubTabs={getModuleState('radiologi').openTabs}
+                  onExternalSubTabChange={(t) => openSubTab('radiologi', t)}
                 />
               )}
 
@@ -1655,6 +1695,9 @@ export default function App() {
                   user={user}
                   refreshTrigger={ibsRefreshTick}
                   onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'ibs' })}
+                  externalActiveSubTab={getModuleState('ibs').activeTab}
+                  externalOpenSubTabs={getModuleState('ibs').openTabs}
+                  onExternalSubTabChange={(t) => openSubTab('ibs', t)}
                 />
               )}
 
@@ -1664,6 +1707,9 @@ export default function App() {
                   refreshTick={labRefreshTick}
                   onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'lab' })}
                   onToast={pushToast}
+                  externalActiveSubTab={getModuleState('laboratorium').activeTab}
+                  externalOpenSubTabs={getModuleState('laboratorium').openTabs}
+                  onExternalSubTabChange={(t) => openSubTab('laboratorium', t)}
                 />
               )}
 
@@ -1674,6 +1720,9 @@ export default function App() {
                   isDark={darkMode}
                   refreshTrigger={rmRefreshTick}
                   onToast={pushToast}
+                  externalActiveSubTab={getModuleState('rm').activeTab}
+                  externalOpenSubTabs={getModuleState('rm').openTabs}
+                  onExternalSubTabChange={(t) => openSubTab('rm', t)}
                 />
               )}
 
@@ -1683,6 +1732,9 @@ export default function App() {
                   isDark={darkMode}
                   refreshTrigger={pmkpRefreshTick}
                   onToast={pushToast}
+                  externalActiveSubTab={getModuleState('pmkp').activeTab}
+                  externalOpenSubTabs={getModuleState('pmkp').openTabs}
+                  onExternalSubTabChange={(t) => openSubTab('pmkp', t)}
                 />
               )}
 
@@ -1692,6 +1744,9 @@ export default function App() {
                   refreshTrigger={rajalRefreshTick}
                   onOpenTvDisplay={() => setTvState({ open: true, defaultTab: 'rajal' })}
                   onToast={pushToast}
+                  externalActiveSubTab={getModuleState('rajal').activeTab}
+                  externalOpenSubTabs={getModuleState('rajal').openTabs}
+                  onExternalSubTabChange={(t) => openSubTab('rajal', t)}
                 />
               )}
 
@@ -1759,6 +1814,24 @@ export default function App() {
           );
         })}
       </nav>
+
+      <MobileSubMenuDrawer
+        open={mobileMenuOpen}
+        onClose={() => setMobileMenuOpen(false)}
+        visibleNav={visibleNav}
+        activeModule={activeTab}
+        allowedSubTabsMap={allowedSubTabsMap}
+        getModuleState={getModuleState}
+        onSelectModule={(key) => {
+          setActiveTab(key as NavTab);
+          if (isTabbedModule(key)) setExpandedModule(key);
+        }}
+        onOpenSubTab={(mod, subKey) => {
+          setActiveTab(mod as NavTab);
+          setExpandedModule(mod);
+          openSubTab(mod, subKey);
+        }}
+      />
 
       {/* Modals (lazy-loaded on first open) */}
       {recordModalOpen && (

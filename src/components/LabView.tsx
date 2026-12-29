@@ -38,11 +38,17 @@ import { LabShiftQcPanel } from './LabShiftQcPanel';
 import { LabNuhaImportPanel } from './LabNuhaImportPanel';
 import { LabReportMasterPanel } from './LabReportMasterPanel';
 
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
+
 interface LabViewProps {
   user: UserProfile;
   refreshTick: number;
   onOpenTvDisplay: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }
 
 type LabBootstrapResponse = LabStateBundle & {
@@ -178,11 +184,27 @@ const PANDUAN_PER_TAB: Record<LabTabId, { title: string; steps: string[]; tip: s
   },
 };
 
-export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabViewProps) {
+export function LabView({
+  user,
+  refreshTick,
+  onOpenTvDisplay,
+  onToast,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
+}: LabViewProps) {
   const today = getLabWibToday();
   const [yNow, mNow] = today.split('-').map(Number);
 
-  const [tab, setTab] = useState<LabTabId>('dashboard');
+  const [localTab, setLocalTab] = useState<LabTabId>('dashboard');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const tab = (isSubTabControlled ? (externalActiveSubTab ?? null) : localTab) as LabTabId | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localTab];
+  const setTab = (next: LabTabId) => {
+    if (isSubTabControlled) onExternalSubTabChange(next);
+    else setLocalTab(next);
+  };
   const [showPanduan, setShowPanduan] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -243,7 +265,7 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
     );
   }
 
-  const activePanduan = PANDUAN_PER_TAB[tab];
+  const activePanduan = tab ? PANDUAN_PER_TAB[tab] : null;
 
   return (
     <div className="space-y-5">
@@ -282,7 +304,7 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
       </div>
 
       {/* Collapsible Contextual Panduan Pengisian */}
-      {showPanduan && (
+      {showPanduan && activePanduan && (
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs dark:border-emerald-800/50 dark:bg-emerald-950/30">
           <div className="flex items-start justify-between gap-2">
             <h3 className="font-bold text-[#064E3B] dark:text-emerald-200">{activePanduan.title}</h3>
@@ -305,31 +327,41 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
         </div>
       )}
 
-      {/* Horizontal Sub-Menu Tabs (10 Tabs) */}
-      <div className="flex flex-wrap gap-1.5 rounded-2xl border border-emerald-900/10 bg-white p-2 dark:border-white/10 dark:bg-[#0D1A15]">
-        {TABS.map((t) => {
-          const Icon = t.icon;
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
-                active
-                  ? 'bg-[#064E3B] text-white'
-                  : 'text-slate-600 hover:bg-emerald-50 hover:text-[#064E3B] dark:text-slate-300 dark:hover:bg-white/5 dark:hover:text-emerald-200'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Horizontal Sub-Menu Tabs (hidden when controlled by sidebar + OpenSubTabsBar) */}
+      {!isSubTabControlled && (
+        <div className="flex flex-wrap gap-1.5 rounded-2xl border border-emerald-900/10 bg-white p-2 dark:border-white/10 dark:bg-[#0D1A15]">
+          {TABS.map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                  active
+                    ? 'bg-[#064E3B] text-white'
+                    : 'text-slate-600 hover:bg-emerald-50 hover:text-[#064E3B] dark:text-slate-300 dark:hover:bg-white/5 dark:hover:text-emerald-200'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
-      {/* Active Sub-Menu Panel */}
-      {tab === 'dashboard' && (
+      {isSubTabControlled && openTabs.length === 0 && (
+        <EmptySubTabsState
+          moduleName="Instalasi Laboratorium"
+          tabs={MODULE_SUB_TABS.laboratorium}
+          onOpen={(k) => setTab(k as LabTabId)}
+        />
+      )}
+
+      {/* Active Sub-Menu Panels (Keep-Alive) */}
+      <SubTabKeepAlive tabKey="dashboard" activeKey={tab} openKeys={openTabs}>
         <LabDashboardPanel
           stats={stats}
           sumberData={sumberData}
@@ -344,9 +376,9 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
           onQuarterChange={setFilterQuarter}
           nuhaRowCount={data.nuha.rikjangRows.length}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {tab === 'input' && (
+      <SubTabKeepAlive tabKey="input" activeKey={tab} openKeys={openTabs}>
         <LabInputQueuePanel
           state={data}
           canWrite={canWrite}
@@ -354,9 +386,9 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
           onRefresh={loadData}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {tab === 'tbak' && (
+      <SubTabKeepAlive tabKey="tbak" activeKey={tab} openKeys={openTabs}>
         <LabHistoryPanel
           mode="tbak"
           state={data}
@@ -367,9 +399,9 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
           onRefresh={loadData}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {tab === 'rujukan' && (
+      <SubTabKeepAlive tabKey="rujukan" activeKey={tab} openKeys={openTabs}>
         <LabRujukanKeluarPanel
           state={data}
           filterYear={filterYear}
@@ -379,9 +411,9 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
           onRefresh={loadData}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {tab === 'audit-skp' && (
+      <SubTabKeepAlive tabKey="audit-skp" activeKey={tab} openKeys={openTabs}>
         <LabAuditSkpPanel
           state={data}
           filterYear={filterYear}
@@ -391,9 +423,9 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
           onRefresh={loadData}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {tab === 'rekap' && (
+      <SubTabKeepAlive tabKey="rekap" activeKey={tab} openKeys={openTabs}>
         <LabHistoryPanel
           mode="rekap"
           state={data}
@@ -404,9 +436,9 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
           onRefresh={loadData}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {tab === 'shift' && (
+      <SubTabKeepAlive tabKey="shift" activeKey={tab} openKeys={openTabs}>
         <LabShiftQcPanel
           state={data}
           canWrite={canWrite}
@@ -414,9 +446,9 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
           onToast={onToast}
           onOpenAuditSkp={() => setTab('audit-skp')}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {tab === 'nuha' && (
+      <SubTabKeepAlive tabKey="nuha" activeKey={tab} openKeys={openTabs}>
         <LabNuhaImportPanel
           state={data}
           nuha={data.nuha}
@@ -426,9 +458,9 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
           onRefresh={loadData}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {tab === 'report' && (
+      <SubTabKeepAlive tabKey="report" activeKey={tab} openKeys={openTabs}>
         <LabReportMasterPanel
           mode="report"
           state={data}
@@ -437,9 +469,9 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
           onRefresh={loadData}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {tab === 'master' && (
+      <SubTabKeepAlive tabKey="master" activeKey={tab} openKeys={openTabs}>
         <LabReportMasterPanel
           mode="master"
           state={data}
@@ -448,7 +480,7 @@ export function LabView({ user, refreshTick, onOpenTvDisplay, onToast }: LabView
           onRefresh={loadData}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
     </div>
   );
 }

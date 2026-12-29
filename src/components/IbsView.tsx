@@ -44,12 +44,18 @@ import { IbsCompliancePanel } from './IbsCompliancePanel';
 import { IbsReportPanel } from './IbsReportPanel';
 import { IbsMasterPanel } from './IbsMasterPanel';
 
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
+
 export type IbsSubMenu = 'dashboard' | 'live_ok' | 'history' | 'compliance' | 'reports' | 'master';
 
 interface IbsViewProps {
   user: UserProfile;
   refreshTrigger?: number;
   onOpenTvDisplay: () => void;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }
 
 const SUB_MENUS: Array<{ key: IbsSubMenu; label: string; icon: typeof BarChart3; guide: string }> = [
@@ -91,11 +97,28 @@ const SUB_MENUS: Array<{ key: IbsSubMenu; label: string; icon: typeof BarChart3;
   },
 ];
 
-export function IbsView({ user, refreshTrigger = 0, onOpenTvDisplay }: IbsViewProps) {
+export function IbsView({
+  user,
+  refreshTrigger = 0,
+  onOpenTvDisplay,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
+}: IbsViewProps) {
   const today = getIbsWibToday();
   const [todayY, todayM] = today.split('-').map(Number);
 
-  const [subMenu, setSubMenu] = useState<IbsSubMenu>('dashboard');
+  const [localSubMenu, setLocalSubMenu] = useState<IbsSubMenu>('dashboard');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const subMenu = (
+    isSubTabControlled ? (externalActiveSubTab ?? null) : localSubMenu
+  ) as IbsSubMenu | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localSubMenu];
+  const setSubMenu = (next: IbsSubMenu) => {
+    if (isSubTabControlled) onExternalSubTabChange(next);
+    else setLocalSubMenu(next);
+  };
   const [showGuide, setShowGuide] = useState(false);
 
   const [periodMode, setPeriodMode] = useState<IbsPeriodMode>('BULANAN');
@@ -383,27 +406,33 @@ export function IbsView({ user, refreshTrigger = 0, onOpenTvDisplay }: IbsViewPr
 
       {/* Sub-Menu Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#DCE7DF] dark:border-[#1E3129]">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {SUB_MENUS.map((m) => {
-            const Icon = m.icon;
-            const active = subMenu === m.key;
-            return (
-              <button
-                key={m.key}
-                type="button"
-                onClick={() => setSubMenu(m.key)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  active
-                    ? 'bg-[#064E3B] text-white dark:bg-[#15803D]'
-                    : 'bg-white dark:bg-[#111D18] text-[#55695E] dark:text-[#9BB2A5] border border-[#DCE7DF] dark:border-[#1E3129] hover:text-[#0F1E17] dark:hover:text-white'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {m.label}
-              </button>
-            );
-          })}
-        </div>
+        {!isSubTabControlled ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {SUB_MENUS.map((m) => {
+              const Icon = m.icon;
+              const active = subMenu === m.key;
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => setSubMenu(m.key)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#064E3B] text-white dark:bg-[#15803D]'
+                      : 'bg-white dark:bg-[#111D18] text-[#55695E] dark:text-[#9BB2A5] border border-[#DCE7DF] dark:border-[#1E3129] hover:text-[#0F1E17] dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <span className="text-xs font-semibold text-[#55695E] dark:text-[#9BB2A5]">
+            Instalasi Bedah Sentral (IBS)
+          </span>
+        )}
         <button
           type="button"
           onClick={() => setShowGuide((g) => !g)}
@@ -416,7 +445,7 @@ export function IbsView({ user, refreshTrigger = 0, onOpenTvDisplay }: IbsViewPr
       </div>
 
       {/* Collapsible Guide Banner */}
-      {showGuide && (
+      {showGuide && subMenu && (
         <div className="rounded-xl bg-[#ECF4EF] dark:bg-[#13231C] border border-[#DCE7DF] dark:border-[#1E3129] px-4 py-3 text-xs text-[#0F1E17] dark:text-emerald-100">
           <strong>Panduan {activeMeta.label}:</strong> {activeMeta.guide}
         </div>
@@ -442,7 +471,14 @@ export function IbsView({ user, refreshTrigger = 0, onOpenTvDisplay }: IbsViewPr
         </div>
       ) : data ? (
         <>
-          {subMenu === 'dashboard' && (
+          {isSubTabControlled && openTabs.length === 0 && (
+            <EmptySubTabsState
+              moduleName="Kamar Operasi (IBS)"
+              tabs={MODULE_SUB_TABS.ibs}
+              onOpen={(k) => setSubMenu(k as IbsSubMenu)}
+            />
+          )}
+          <SubTabKeepAlive tabKey="dashboard" activeKey={subMenu} openKeys={openTabs}>
             <IbsDashboardPanel
               tahun={tahun}
               periodeLabel={periodeLabel}
@@ -452,8 +488,8 @@ export function IbsView({ user, refreshTrigger = 0, onOpenTvDisplay }: IbsViewPr
               shiftSensus={periodShifts}
               lingkunganLogs={periodEnv}
             />
-          )}
-          {subMenu === 'live_ok' && (
+          </SubTabKeepAlive>
+          <SubTabKeepAlive tabKey="live_ok" activeKey={subMenu} openKeys={openTabs}>
             <IbsLiveOkPanel
               kamarOk={data.kamarOk}
               operations={data.operations}
@@ -468,8 +504,8 @@ export function IbsView({ user, refreshTrigger = 0, onOpenTvDisplay }: IbsViewPr
               onDeleteOperation={handleDeleteOperation}
               onUpdateRoomStatus={handleUpdateRoomStatus}
             />
-          )}
-          {subMenu === 'history' && (
+          </SubTabKeepAlive>
+          <SubTabKeepAlive tabKey="history" activeKey={subMenu} openKeys={openTabs}>
             <IbsHistoryPanel
               periodeLabel={periodeLabel}
               tahun={tahun}
@@ -480,8 +516,8 @@ export function IbsView({ user, refreshTrigger = 0, onOpenTvDisplay }: IbsViewPr
               signatories={data.signatories}
               onLogReport={handleLogReport}
             />
-          )}
-          {subMenu === 'compliance' && (
+          </SubTabKeepAlive>
+          <SubTabKeepAlive tabKey="compliance" activeKey={subMenu} openKeys={openTabs}>
             <IbsCompliancePanel
               tahun={tahun}
               bulan={bulan}
@@ -498,8 +534,8 @@ export function IbsView({ user, refreshTrigger = 0, onOpenTvDisplay }: IbsViewPr
               onSaveRtl={handleSaveRtl}
               onDeleteRtl={handleDeleteRtl}
             />
-          )}
-          {subMenu === 'reports' && (
+          </SubTabKeepAlive>
+          <SubTabKeepAlive tabKey="reports" activeKey={subMenu} openKeys={openTabs}>
             <IbsReportPanel
               exportCtx={{
                 periodeLabel,
@@ -518,8 +554,8 @@ export function IbsView({ user, refreshTrigger = 0, onOpenTvDisplay }: IbsViewPr
               onSaveSignatories={handleSaveSignatories}
               onLogReport={handleLogReport}
             />
-          )}
-          {subMenu === 'master' && (
+          </SubTabKeepAlive>
+          <SubTabKeepAlive tabKey="master" activeKey={subMenu} openKeys={openTabs}>
             <IbsMasterPanel
               kamarOk={data.kamarOk}
               tindakan={data.tindakan}
@@ -533,7 +569,7 @@ export function IbsView({ user, refreshTrigger = 0, onOpenTvDisplay }: IbsViewPr
               onSaveReferensi={handleSaveReferensi}
               onDeleteReferensi={handleDeleteReferensi}
             />
-          )}
+          </SubTabKeepAlive>
         </>
       ) : null}
     </div>

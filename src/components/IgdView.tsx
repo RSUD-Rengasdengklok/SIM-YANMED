@@ -53,6 +53,9 @@ import { IgdNewPatientModal, IgdPatientDrawer } from './IgdPatientModals';
 import { IgdAnalyticsPanel } from './IgdAnalyticsPanel';
 import { IgdMasterPanel } from './IgdMasterPanel';
 
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
+
 type IgdTab = 'board' | 'beds' | 'boarding' | 'analytics' | 'masters';
 type IgdAlertFilter = 'ALL' | 'LOS_OVER_4H' | 'LOS_OVER_6H' | 'BOARDING' | 'PENDING_SUPPORT' | 'COMPLETED_HISTORY';
 type DatePreset = 'ALL' | 'TODAY' | '7DAYS' | 'MONTH' | 'CUSTOM';
@@ -64,6 +67,9 @@ interface IgdViewProps {
   onOpenTvDisplay: () => void;
   onOpenPonekModule?: (focusPonekId?: string) => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }
 
 function triageStyle(t: IgdTriageLevel) {
@@ -87,13 +93,31 @@ function hasPendingSupport(p: IgdPatient): boolean {
   );
 }
 
-export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPonekModule, onToast }: IgdViewProps) {
+export function IgdView({
+  user,
+  master,
+  refreshTick,
+  onOpenTvDisplay,
+  onOpenPonekModule,
+  onToast,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
+}: IgdViewProps) {
   const defaultZone = useMemo(() => getIgdDefaultZoneFilter(user), [user]);
   const canWrite = useMemo(() => canWriteIgd(user), [user]);
   const canDelete = useMemo(() => canDeleteIgdPatient(user), [user]);
   const canManage = useMemo(() => canManageIgdMasters(user), [user]);
 
-  const [tab, setTab] = useState<IgdTab>('board');
+  const [localTab, setLocalTab] = useState<IgdTab>('board');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const tab = (isSubTabControlled ? (externalActiveSubTab ?? null) : localTab) as IgdTab | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localTab];
+  const setTab = (next: IgdTab) => {
+    if (isSubTabControlled) onExternalSubTabChange(next);
+    else setLocalTab(next);
+  };
   const [beds, setBeds] = useState<IgdBed[]>([]);
   const [staff, setStaff] = useState<IgdStaff[]>([]);
   const [patients, setPatients] = useState<IgdPatient[]>([]);
@@ -478,35 +502,41 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
         </div>
       </div>
 
-      {/* Sub-Tabs */}
+      {/* Sub-Tabs & Date Filter */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-emerald-900/60">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { id: 'board', label: 'Track Board', Icon: Activity },
-              { id: 'beds', label: 'Peta Bed', Icon: BedDouble },
-              { id: 'boarding', label: 'Boarding & Penunjang', Icon: Clock },
-              { id: 'analytics', label: 'Analitik Mutu', Icon: BarChart3 },
-              { id: 'masters', label: 'Master Bed & Nakes', Icon: Settings2 },
-            ] as const
-          ).map(({ id, label, Icon }) => {
-            const active = tab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setTab(id)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  active
-                    ? 'bg-[#15803D] text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100 dark:text-emerald-200/80 dark:hover:bg-emerald-900/40'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" /> {label}
-              </button>
-            );
-          })}
-        </div>
+        {!isSubTabControlled ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'board', label: 'Track Board', Icon: Activity },
+                { id: 'beds', label: 'Peta Bed', Icon: BedDouble },
+                { id: 'boarding', label: 'Boarding & Penunjang', Icon: Clock },
+                { id: 'analytics', label: 'Analitik Mutu', Icon: BarChart3 },
+                { id: 'masters', label: 'Master Bed & Nakes', Icon: Settings2 },
+              ] as const
+            ).map(({ id, label, Icon }) => {
+              const active = tab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTab(id)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                    active
+                      ? 'bg-[#15803D] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-emerald-200/80 dark:hover:bg-emerald-900/40'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" /> {label}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-xs font-semibold text-[#55695E] dark:text-[#9BB2A5]">
+            Filter Periode &amp; Data IGD
+          </div>
+        )}
 
         {/* Date Filter */}
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -590,7 +620,16 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
       )}
 
       {/* TAB 1: TRACK BOARD */}
-      {tab === 'board' && (
+      {isSubTabControlled && openTabs.length === 0 && (
+        <EmptySubTabsState
+          moduleName="IGD Umum"
+          tabs={MODULE_SUB_TABS.igd}
+          onOpen={(k) => setTab(k as IgdTab)}
+        />
+      )}
+
+      {/* TAB 1: TRACK BOARD */}
+      <SubTabKeepAlive tabKey="board" activeKey={tab} openKeys={openTabs}>
         <div className="space-y-3">
           {loading ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-500 dark:border-emerald-900/60 dark:bg-[#0B1F16]">
@@ -746,10 +785,10 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
             </div>
           )}
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 2: BED MAP */}
-      {tab === 'beds' && (
+      <SubTabKeepAlive tabKey="beds" activeKey={tab} openKeys={openTabs}>
         <div className="space-y-4">
           {IGD_ZONES.map((z) => {
             const zBeds = beds.filter((b) => b.zone === z.key);
@@ -831,10 +870,10 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
             );
           })}
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 3: BOARDING & SUPPORT */}
-      {tab === 'boarding' && (
+      <SubTabKeepAlive tabKey="boarding" activeKey={tab} openKeys={openTabs}>
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {boardingPatients.map((p) => {
             const sup = p.supportServices;
@@ -899,20 +938,20 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
             </div>
           )}
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 4: ANALYTICS */}
-      {tab === 'analytics' && (
+      <SubTabKeepAlive tabKey="analytics" activeKey={tab} openKeys={openTabs}>
         <IgdAnalyticsPanel
           patients={dateScopedPatients}
           nowMs={nowMs}
           dateLabel={dateLabel}
           onSelectPatient={(p) => setSelectedPatientId(p.id)}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 5: MASTERS */}
-      {tab === 'masters' && (
+      <SubTabKeepAlive tabKey="masters" activeKey={tab} openKeys={openTabs}>
         <IgdMasterPanel
           beds={beds}
           staff={staff}
@@ -924,7 +963,7 @@ export function IgdView({ user, master, refreshTick, onOpenTvDisplay, onOpenPone
           onSaveStaff={handleSaveStaff}
           onDeleteStaff={handleDeleteStaff}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* Modals */}
       <IgdNewPatientModal

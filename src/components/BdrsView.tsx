@@ -47,6 +47,9 @@ import { BdrsRequestModal } from './BdrsRequestModal';
 import { BdrsAnalyticsPanel } from './BdrsAnalyticsPanel';
 import { IndoDateInput } from './IndoDateInput';
 
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
+
 type BdrsTab = 'permintaan' | 'stok' | 'restok' | 'rekap' | 'pengaturan';
 
 interface BdrsViewProps {
@@ -55,6 +58,9 @@ interface BdrsViewProps {
   isDark: boolean;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   refreshTrigger?: number;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }
 
 const REQUEST_STATUS_COLORS: Record<BdrsRequestStatus, string> = {
@@ -65,8 +71,27 @@ const REQUEST_STATUS_COLORS: Record<BdrsRequestStatus, string> = {
   Dibatalkan: 'text-rose-700 dark:text-rose-300',
 };
 
-export function BdrsView({ user, master, isDark, onToast, refreshTrigger = 0 }: BdrsViewProps) {
-  const [activeTab, setActiveTab] = useState<BdrsTab>('permintaan');
+export function BdrsView({
+  user,
+  master,
+  isDark,
+  onToast,
+  refreshTrigger = 0,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
+}: BdrsViewProps) {
+  const [localActiveTab, setLocalActiveTab] = useState<BdrsTab>('permintaan');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const activeTab = (
+    isSubTabControlled ? (externalActiveSubTab ?? null) : localActiveTab
+  ) as BdrsTab | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localActiveTab];
+  const setActiveTab = (next: BdrsTab) => {
+    if (isSubTabControlled) onExternalSubTabChange(next);
+    else setLocalActiveTab(next);
+  };
   const [bundle, setBundle] = useState<BdrsBootstrapBundle | null>(null);
   const [alerts, setAlerts] = useState<BdrsLowStockAlert[]>([]);
   const [loading, setLoading] = useState(true);
@@ -475,31 +500,41 @@ export function BdrsView({ user, master, isDark, onToast, refreshTrigger = 0 }: 
         </div>
       )}
 
-      {/* Segmented Sub-Tab Controls */}
-      <div className="flex items-center gap-1 p-1 bg-[#EBF1ED] dark:bg-[#13211B] rounded-xl overflow-x-auto">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setActiveTab(tab.key)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                active
-                  ? 'bg-white dark:bg-[#1D3128] text-[#064E3B] dark:text-emerald-200 shadow-sm'
-                  : 'text-[#4B6156] dark:text-[#98B2A5] hover:text-[#0F1E17] dark:hover:text-white'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Segmented Sub-Tab Controls (hidden when controlled by sidebar + OpenSubTabsBar) */}
+      {!isSubTabControlled && (
+        <div className="flex items-center gap-1 p-1 bg-[#EBF1ED] dark:bg-[#13211B] rounded-xl overflow-x-auto">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setActiveTab(tab.key)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-white dark:bg-[#1D3128] text-[#064E3B] dark:text-emerald-200 shadow-sm'
+                    : 'text-[#4B6156] dark:text-[#98B2A5] hover:text-[#0F1E17] dark:hover:text-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {isSubTabControlled && openTabs.length === 0 && (
+        <EmptySubTabsState
+          moduleName="Bank Darah Rumah Sakit (BDRS)"
+          tabs={MODULE_SUB_TABS.bdrs}
+          onOpen={(k) => setActiveTab(k as BdrsTab)}
+        />
+      )}
 
       {/* TAB 1: PERMINTAAN & CROSSMATCH */}
-      {activeTab === 'permintaan' && (
+      <SubTabKeepAlive tabKey="permintaan" activeKey={activeTab} openKeys={openTabs}>
         <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl overflow-hidden">
           <div className="p-4 border-b border-[#E2E9E5] dark:border-[#22362D] flex flex-wrap items-center justify-between gap-3">
             <div className="relative flex-1 min-w-[220px] max-w-sm">
@@ -640,10 +675,10 @@ export function BdrsView({ user, master, isDark, onToast, refreshTrigger = 0 }: 
             </table>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 2: STOK KANTONG (FEFO) */}
-      {activeTab === 'stok' && (
+      <SubTabKeepAlive tabKey="stok" activeKey={activeTab} openKeys={openTabs}>
         <div className="space-y-4">
           <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5 flex-1">
@@ -868,10 +903,10 @@ export function BdrsView({ user, master, isDark, onToast, refreshTrigger = 0 }: 
             </div>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 3: RESTOK UTD PMI */}
-      {activeTab === 'restok' && (
+      <SubTabKeepAlive tabKey="restok" activeKey={activeTab} openKeys={openTabs}>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <form
             onSubmit={handleRestockSubmit}
@@ -1053,10 +1088,10 @@ export function BdrsView({ user, master, isDark, onToast, refreshTrigger = 0 }: 
             </div>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 4: REKAP & KEUANGAN */}
-      {activeTab === 'rekap' && (
+      <SubTabKeepAlive tabKey="rekap" activeKey={activeTab} openKeys={openTabs}>
         <BdrsAnalyticsPanel
           requests={bundle.requests}
           components={bundle.components}
@@ -1064,10 +1099,11 @@ export function BdrsView({ user, master, isDark, onToast, refreshTrigger = 0 }: 
           isDark={isDark}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 5: PENGATURAN & MASTER */}
-      {activeTab === 'pengaturan' && settingsDraft && (
+      {settingsDraft && (
+      <SubTabKeepAlive tabKey="pengaturan" activeKey={activeTab} openKeys={openTabs}>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <form
             onSubmit={handleSaveSettings}
@@ -1216,6 +1252,7 @@ export function BdrsView({ user, master, isDark, onToast, refreshTrigger = 0 }: 
             </div>
           </div>
         </div>
+      </SubTabKeepAlive>
       )}
 
       <BdrsRequestModal

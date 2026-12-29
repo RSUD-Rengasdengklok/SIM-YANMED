@@ -175,21 +175,44 @@ function getScaleClasses(scale: number): {
   };
 }
 
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
+
 interface RmViewProps {
   user: UserProfile;
   master: MasterDataBundle;
   isDark: boolean;
   refreshTrigger: number;
   onToast: (text: string, type?: 'success' | 'error' | 'info') => void;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }
 
-export function RmView({ user, master, isDark, refreshTrigger, onToast }: RmViewProps) {
+export function RmView({
+  user,
+  master,
+  isDark,
+  refreshTrigger,
+  onToast,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
+}: RmViewProps) {
   const [bundle, setBundle] = useState<RmBootstrapBundle | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Navigation tab
-  const [tab, setTab] = useState<RmTab>('dashboard');
+  const [localTab, setLocalTab] = useState<RmTab>('dashboard');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const tab = (isSubTabControlled ? (externalActiveSubTab ?? null) : localTab) as RmTab | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localTab];
+  const setTab = (next: RmTab) => {
+    if (isSubTabControlled) onExternalSubTabChange(next);
+    else setLocalTab(next);
+  };
 
   // Global Period & Service Filters (shared across Dashboard, Monitoring, Konsul, Pending)
   const [periodFilter, setPeriodFilter] = useState<RmPeriodDateFilter>({
@@ -1505,48 +1528,54 @@ export function RmView({ user, master, isDark, refreshTrigger, onToast }: RmView
 
       {/* Main View Switcher Bar */}
       <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl px-3 py-2.5 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { id: 'dashboard' as RmTab, label: 'Ringkasan Dashboard', icon: BarChart3 },
-              {
-                id: 'monitoring' as RmTab,
-                label: `Tabel Monitoring (${allUnifiedRows.length})`,
-                icon: Table2,
-              },
-              {
-                id: 'konsul' as RmTab,
-                label: `Konsul 2 DPJP (${kpi.totalKonsul})`,
-                icon: Users,
-              },
-              {
-                id: 'pending' as RmTab,
-                label: `Pending T1 & T2 (${scopedPending.length})`,
-                icon: Stethoscope,
-              },
-              { id: 'import' as RmTab, label: 'Import Cerdas', icon: FileSpreadsheet },
-              { id: 'locks' as RmTab, label: `Kunci Periode (${kpi.activeLocks})`, icon: Lock },
-            ]
-          ).map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                  active
-                    ? 'bg-[#064E3B] text-white'
-                    : 'text-[#55695E] dark:text-[#9BB2A5] hover:bg-[#F3F6F4] dark:hover:bg-[#162720]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
+        {!isSubTabControlled ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'dashboard' as RmTab, label: 'Ringkasan Dashboard', icon: BarChart3 },
+                {
+                  id: 'monitoring' as RmTab,
+                  label: `Tabel Monitoring (${allUnifiedRows.length})`,
+                  icon: Table2,
+                },
+                {
+                  id: 'konsul' as RmTab,
+                  label: `Konsul 2 DPJP (${kpi.totalKonsul})`,
+                  icon: Users,
+                },
+                {
+                  id: 'pending' as RmTab,
+                  label: `Pending T1 & T2 (${scopedPending.length})`,
+                  icon: Stethoscope,
+                },
+                { id: 'import' as RmTab, label: 'Import Cerdas', icon: FileSpreadsheet },
+                { id: 'locks' as RmTab, label: `Kunci Periode (${kpi.activeLocks})`, icon: Lock },
+              ]
+            ).map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl text-xs font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#064E3B] text-white'
+                      : 'text-[#55695E] dark:text-[#9BB2A5] hover:bg-[#F3F6F4] dark:hover:bg-[#162720]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="px-2 text-xs font-semibold text-[#55695E] dark:text-[#9BB2A5]">
+            Monitoring Klaim &amp; Rekam Medis
+          </div>
+        )}
 
         <div className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5] px-2 whitespace-nowrap">
           Rawat Inap: <span className="font-mono tabular-nums text-[#0F1E17] dark:text-white">{kpi.ranapCount}</span> · Rajal/IGD:{' '}
@@ -1555,8 +1584,16 @@ export function RmView({ user, master, isDark, refreshTrigger, onToast }: RmView
         </div>
       </div>
 
+      {isSubTabControlled && openTabs.length === 0 && (
+        <EmptySubTabsState
+          moduleName="Rekam Medis & Casemix"
+          tabs={MODULE_SUB_TABS.rm}
+          onOpen={(k) => setTab(k as RmTab)}
+        />
+      )}
+
       {/* TAB 1: RINGKASAN DASHBOARD (5 PANELS) */}
-      {tab === 'dashboard' && (
+      <SubTabKeepAlive tabKey="dashboard" activeKey={tab} openKeys={openTabs}>
         <RmAnalyticsPanel
           inap={scopedInap}
           jalan={scopedJalan}
@@ -1585,10 +1622,10 @@ export function RmView({ user, master, isDark, refreshTrigger, onToast }: RmView
           }}
           onOpenPendingTable={() => setTab('pending')}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 2: TABEL MONITORING TERPADU */}
-      {tab === 'monitoring' && (
+      <SubTabKeepAlive tabKey="monitoring" activeKey={tab} openKeys={openTabs}>
         <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl overflow-hidden">
           {/* Quick Service Segment Bar */}
           <div className="px-4 py-3 border-b border-[#DCE5DF] dark:border-[#243B31] flex flex-wrap items-center justify-between gap-2 bg-[#F8FBF9] dark:bg-[#0E1914]">
@@ -2139,10 +2176,10 @@ export function RmView({ user, master, isDark, refreshTrigger, onToast }: RmView
             </div>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 3: TAMPILAN KHUSUS KONSUL INTERNAL (2 DPJP) */}
-      {tab === 'konsul' && (
+      <SubTabKeepAlive tabKey="konsul" activeKey={tab} openKeys={openTabs}>
         <RmKonsulPanel
           inap={scopedInap}
           jalan={scopedJalan}
@@ -2172,10 +2209,10 @@ export function RmView({ user, master, isDark, refreshTrigger, onToast }: RmView
             setTab('monitoring');
           }}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 4: PENDING TAHAP 1 & TAHAP 2 */}
-      {tab === 'pending' && (
+      <SubTabKeepAlive tabKey="pending" activeKey={tab} openKeys={openTabs}>
         <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl overflow-hidden">
           <div className="p-4 border-b border-[#DCE5DF] dark:border-[#243B31] flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -2362,20 +2399,20 @@ export function RmView({ user, master, isDark, refreshTrigger, onToast }: RmView
             </table>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 5: IMPORT CERDAS */}
-      {tab === 'import' && (
+      <SubTabKeepAlive tabKey="import" activeKey={tab} openKeys={openTabs}>
         <RmImportPanel
           master={master}
           locks={bundle.locks}
           canWrite={allowWrite}
           onExecuteImport={handleExecuteImport}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 6: KUNCI PERIODE */}
-      {tab === 'locks' && (
+      <SubTabKeepAlive tabKey="locks" activeKey={tab} openKeys={openTabs}>
         <RmLockPanel
           locks={bundle.locks}
           canManage={allowLocks}
@@ -2383,7 +2420,7 @@ export function RmView({ user, master, isDark, refreshTrigger, onToast }: RmView
           onToggleLock={handleToggleLock}
           onDeleteLock={handleDeleteLock}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* MODALS */}
       <RmClaimModal

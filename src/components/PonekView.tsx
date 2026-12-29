@@ -57,6 +57,9 @@ const PonekAsuhanPanel = lazy(() =>
   import('./PonekAsuhanPanel').then((m) => ({ default: m.PonekAsuhanPanel }))
 );
 
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
+
 type PonekTab = 'dashboard' | 'board' | 'asuhan' | 'history' | 'compliance' | 'report';
 type RekapSubTab = 'ponek' | 'vk' | 'asuhan' | 'emergensi' | 'rujukan' | 'tim' | 'inmSc';
 
@@ -68,6 +71,9 @@ interface PonekViewProps {
   onDataChanged?: () => void;
   onOpenTvDisplay?: () => void;
   onToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }
 
 const BED_STATUS_LABELS: Record<PonekBedStatus, string> = {
@@ -120,12 +126,28 @@ export function PonekView({
   onDataChanged,
   onOpenTvDisplay,
   onToast,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
 }: PonekViewProps) {
   const today = getPonekWibToday();
   const [state, setState] = useState<(PonekStateBundle & { todayWib?: string }) | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState<PonekTab>('dashboard');
+  const [localActiveTab, setLocalActiveTab] = useState<PonekTab>('dashboard');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const activeTab = (
+    isSubTabControlled ? (externalActiveSubTab ?? null) : localActiveTab
+  ) as PonekTab | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localActiveTab];
+  const setActiveTab = useCallback(
+    (next: PonekTab) => {
+      if (isSubTabControlled) onExternalSubTabChange(next);
+      else setLocalActiveTab(next);
+    },
+    [isSubTabControlled, onExternalSubTabChange]
+  );
 
   // Dashboard filters
   const [cakupan, setCakupan] = useState<PonekScopeMode>('GABUNGAN');
@@ -716,40 +738,50 @@ export function PonekView({
         </div>
       )}
 
-      {/* Primary Module Tabs */}
-      <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 dark:border-[#1E3328] pb-2">
-        {(
-          [
-            { key: 'dashboard', label: 'Dashboard & 8 Mutu', icon: LayoutDashboard },
-            { key: 'board', label: 'Papan Bed (Dual-Board)', icon: BedDouble },
-            { key: 'asuhan', label: 'Asuhan Kebidanan', icon: ClipboardList },
-            { key: 'history', label: 'Riwayat & 7 Rekap', icon: History },
-            { key: 'compliance', label: 'Shift, Kit, 6 SKP & SDM', icon: ClipboardCheck },
-            { key: 'report', label: 'Laporan PDF & PPTX', icon: FileBarChart2 },
-          ] as Array<{ key: PonekTab; label: string; icon: typeof LayoutDashboard }>
-        ).map((t) => {
-          const Icon = t.icon;
-          const active = activeTab === t.key;
-          return (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setActiveTab(t.key)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                active
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-white dark:bg-[#0F1A15] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-[#1E3328] hover:border-emerald-400'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {t.label}
-            </button>
-          );
-        })}
-      </div>
+      {/* Primary Module Tabs (hidden when controlled by sidebar + OpenSubTabsBar) */}
+      {!isSubTabControlled && (
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-200 dark:border-[#1E3328] pb-2">
+          {(
+            [
+              { key: 'dashboard', label: 'Dashboard & 8 Mutu', icon: LayoutDashboard },
+              { key: 'board', label: 'Papan Bed (Dual-Board)', icon: BedDouble },
+              { key: 'asuhan', label: 'Asuhan Kebidanan', icon: ClipboardList },
+              { key: 'history', label: 'Riwayat & 7 Rekap', icon: History },
+              { key: 'compliance', label: 'Shift, Kit, 6 SKP & SDM', icon: ClipboardCheck },
+              { key: 'report', label: 'Laporan PDF & PPTX', icon: FileBarChart2 },
+            ] as Array<{ key: PonekTab; label: string; icon: typeof LayoutDashboard }>
+          ).map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setActiveTab(t.key)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-white dark:bg-[#0F1A15] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-[#1E3328] hover:border-emerald-400'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {isSubTabControlled && openTabs.length === 0 && (
+        <EmptySubTabsState
+          moduleName="PONEK & VK"
+          tabs={MODULE_SUB_TABS.ponek}
+          onOpen={(k) => setActiveTab(k as PonekTab)}
+        />
+      )}
 
       {/* TAB 1: DASHBOARD & 8 MUTU */}
-      {activeTab === 'dashboard' && (
+      <SubTabKeepAlive tabKey="dashboard" activeKey={activeTab} openKeys={openTabs}>
         <PonekDashboardPanel
           analytics={analytics}
           cakupan={cakupan}
@@ -763,10 +795,10 @@ export function PonekView({
           triwulan={triwulan}
           onTriwulanChange={setTriwulan}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 2: DUAL-BOARD (1 EMERALD PONEK + 4 BLUE VK) */}
-      {activeTab === 'board' && (
+      <SubTabKeepAlive tabKey="board" activeKey={activeTab} openKeys={openTabs}>
         <div className="space-y-5">
           {/* BOARD IGD PONEK — EMERALD */}
           <section className="rounded-2xl border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-[#0F1A15] overflow-hidden">
@@ -1132,10 +1164,10 @@ export function PonekView({
             </div>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 3: ASUHAN KEBIDANAN & 7 KINERJA VK/PONEK */}
-      {activeTab === 'asuhan' && (
+      <SubTabKeepAlive tabKey="asuhan" activeKey={activeTab} openKeys={openTabs}>
         <Suspense
           fallback={
             <div className="rounded-2xl border border-slate-200 dark:border-[#1E3328] bg-white dark:bg-[#0F1A15] p-10 text-center text-xs text-slate-500 dark:text-slate-400">
@@ -1158,10 +1190,11 @@ export function PonekView({
             onToast={onToast}
           />
         </Suspense>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 4: RIWAYAT & 7 MULTI-REKAP */}
-      {activeTab === 'history' && multiRekap && (
+      {multiRekap && (
+      <SubTabKeepAlive tabKey="history" activeKey={activeTab} openKeys={openTabs}>
         <div className="space-y-4">
           {/* Filter Bar */}
           <div className="rounded-2xl border border-slate-200 dark:border-[#1E3328] bg-white dark:bg-[#0F1A15] p-4 space-y-3">
@@ -1696,10 +1729,11 @@ export function PonekView({
             )}
           </div>
         </div>
+      </SubTabKeepAlive>
       )}
 
       {/* TAB 4: SHIFT, KIT, 6 SKP & SDM */}
-      {activeTab === 'compliance' && (
+      <SubTabKeepAlive tabKey="compliance" activeKey={activeTab} openKeys={openTabs}>
         <PonekCompliancePanel
           state={state}
           canEdit={canEdit}
@@ -1709,10 +1743,10 @@ export function PonekView({
           onSaveAlatSkp={handleSaveAlatSkp}
           onSaveSdmKendala={handleSaveSdmKendala}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 5: STUDIO LAPORAN RESMI */}
-      {activeTab === 'report' && (
+      <SubTabKeepAlive tabKey="report" activeKey={activeTab} openKeys={openTabs}>
         <PonekReportPanel
           state={state}
           user={user}
@@ -1722,7 +1756,7 @@ export function PonekView({
           }}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* Modals */}
       <PonekPatientModal

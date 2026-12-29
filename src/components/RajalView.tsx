@@ -62,6 +62,8 @@ import {
   RajalPoliEditModal,
   RajalVisitModal,
 } from './RajalModals';
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
 
 type RajalSubTab =
   | 'dashboard'
@@ -86,11 +88,17 @@ export function RajalView({
   refreshTrigger = 0,
   onOpenTvDisplay,
   onToast,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
 }: {
   user: UserProfile;
   refreshTrigger?: number;
   onOpenTvDisplay: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }) {
   const todayStr = getWibToday();
   const [year, setYear] = useState<number>(() => Number(todayStr.slice(0, 4)) || 2026);
@@ -104,7 +112,17 @@ export function RajalView({
     return 'Q4';
   });
   const [selectedPoli, setSelectedPoli] = useState<string>('ALL');
-  const [activeTab, setActiveTab] = useState<RajalSubTab>('dashboard');
+  const [localActiveTab, setLocalActiveTab] = useState<RajalSubTab>('dashboard');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const activeTab = (
+    isSubTabControlled ? (externalActiveSubTab ?? null) : localActiveTab
+  ) as RajalSubTab | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localActiveTab];
+  const setActiveTab = (next: RajalSubTab) => {
+    if (isSubTabControlled) onExternalSubTabChange(next);
+    else setLocalActiveTab(next);
+  };
   const [pelayananTab, setPelayananTab] = useState<'live' | 'kunjungan' | 'jambuka'>('live');
   const [showGuide, setShowGuide] = useState(false);
   const [showReminders, setShowReminders] = useState(false);
@@ -331,7 +349,7 @@ export function RajalView({
     ...(canMaster ? [{ key: 'master' as RajalSubTab, label: 'Master Data', icon: Settings }] : []),
   ];
 
-  const guide = RAJAL_MENU_GUIDES[activeTab];
+  const guide = activeTab ? RAJAL_MENU_GUIDES[activeTab] : null;
 
   if (loading && !bundle) {
     return (
@@ -533,31 +551,33 @@ export function RajalView({
           </button>
         </div>
 
-        {/* Sub-tab Navigation */}
-        <div className="flex flex-wrap gap-1.5 pt-1">
-          {subTabs.map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveTab(t.key)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  activeTab === t.key
-                    ? 'bg-[#15803D] text-white'
-                    : 'bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Sub-tab Navigation (hidden when controlled by sidebar + OpenSubTabsBar) */}
+        {!isSubTabControlled && (
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            {subTabs.map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setActiveTab(t.key)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    activeTab === t.key
+                      ? 'bg-[#15803D] text-white'
+                      : 'bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Collapsible Panduan Pengisian */}
-      {showGuide && (
+      {showGuide && guide && (
         <div className="rounded-2xl bg-[#ECFDF5] dark:bg-[#0E2B20] border border-[#BBF7D0] dark:border-[#1E4D3A] p-4 space-y-2">
           <div className="text-xs font-bold text-[#064E3B] dark:text-emerald-200">{guide.title}</div>
           <ol className="list-decimal list-inside space-y-1 text-xs text-[#065F46] dark:text-emerald-100/90">
@@ -571,12 +591,21 @@ export function RajalView({
         </div>
       )}
 
-      {/* Sub-tab Content */}
-      {activeTab === 'dashboard' && (
-        <RajalDashboardPanel analytics={analytics} periodLabel={periodLabel} />
+      {/* Empty state when all sub-tabs closed */}
+      {isSubTabControlled && openTabs.length === 0 && (
+        <EmptySubTabsState
+          moduleName="Instalasi Rawat Jalan"
+          tabs={MODULE_SUB_TABS.rajal.filter((d) => d.key !== 'master' || canMaster)}
+          onOpen={(k) => setActiveTab(k as RajalSubTab)}
+        />
       )}
 
-      {activeTab === 'pelayanan' && (
+      {/* Sub-tab Content (Keep-Alive for open tabs) */}
+      <SubTabKeepAlive tabKey="dashboard" activeKey={activeTab} openKeys={openTabs}>
+        <RajalDashboardPanel analytics={analytics} periodLabel={periodLabel} />
+      </SubTabKeepAlive>
+
+      <SubTabKeepAlive tabKey="pelayanan" activeKey={activeTab} openKeys={openTabs}>
         <div className="space-y-4">
           {/* Sub-tabs inside Pelayanan */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-3">
@@ -942,9 +971,9 @@ export function RajalView({
             </div>
           )}
         </div>
-      )}
+      </SubTabKeepAlive>
 
-      {activeTab === 'riwayat' && (
+      <SubTabKeepAlive tabKey="riwayat" activeKey={activeTab} openKeys={openTabs}>
         <div className="space-y-4">
           <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4 flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[220px]">
@@ -1071,9 +1100,10 @@ export function RajalView({
             </div>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
-      {activeTab === 'identifikasi' && (() => {
+      <SubTabKeepAlive tabKey="identifikasi" activeKey={activeTab} openKeys={openTabs}>
+      {(() => {
         const parsedManualN = Number(svManualN);
         const effN =
           svManualN.trim() !== '' && Number.isFinite(parsedManualN) && parsedManualN > 0
@@ -1496,8 +1526,9 @@ export function RajalView({
           </div>
         );
       })()}
+      </SubTabKeepAlive>
 
-      {activeTab === 'kepatuhan' && (
+      <SubTabKeepAlive tabKey="kepatuhan" activeKey={activeTab} openKeys={openTabs}>
         <RajalCompliancePanel
           analytics={analytics}
           polis={allowedPolis}
@@ -1522,9 +1553,9 @@ export function RajalView({
           onRefresh={() => loadData(true)}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {activeTab === 'laporan' && (
+      <SubTabKeepAlive tabKey="laporan" activeKey={activeTab} openKeys={openTabs}>
         <RajalReportPanel
           analytics={analytics}
           polis={bundle.polis}
@@ -1534,37 +1565,39 @@ export function RajalView({
           onRefresh={() => loadData(true)}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {activeTab === 'master' && canMaster && (
-        <RajalMasterPanel
-          polis={bundle.polis}
-          references={bundle.references}
-          onAddPoli={() => {
-            setEditPoli(null);
-            setCreatePoliOpen(true);
-          }}
-          onEditPoli={(p) => {
-            setCreatePoliOpen(false);
-            setEditPoli(p);
-          }}
-          onDeletePoli={(p: RajalPoli) =>
-            setDeleteTarget({
-              title: 'Hapus Unit / Poliklinik?',
-              message: `Unit "${p.kodePoli} — ${p.namaPoli}" akan dihapus. Penghapusan ditolak jika unit sudah memiliki riwayat kunjungan.`,
-              endpoint: `/api/rajal/master/polis/${encodeURIComponent(p.kodePoli)}`,
-            })
-          }
-          onDeleteRef={(r: RajalRefItem) =>
-            setDeleteTarget({
-              title: 'Hapus Referensi?',
-              message: `Referensi "${r.kode} — ${r.label}" akan dihapus.`,
-              endpoint: `/api/rajal/master/references/${encodeURIComponent(r.id)}`,
-            })
-          }
-          onRefresh={() => loadData(true)}
-          onToast={onToast}
-        />
+      {canMaster && (
+        <SubTabKeepAlive tabKey="master" activeKey={activeTab} openKeys={openTabs}>
+          <RajalMasterPanel
+            polis={bundle.polis}
+            references={bundle.references}
+            onAddPoli={() => {
+              setEditPoli(null);
+              setCreatePoliOpen(true);
+            }}
+            onEditPoli={(p) => {
+              setCreatePoliOpen(false);
+              setEditPoli(p);
+            }}
+            onDeletePoli={(p: RajalPoli) =>
+              setDeleteTarget({
+                title: 'Hapus Unit / Poliklinik?',
+                message: `Unit "${p.kodePoli} — ${p.namaPoli}" akan dihapus. Penghapusan ditolak jika unit sudah memiliki riwayat kunjungan.`,
+                endpoint: `/api/rajal/master/polis/${encodeURIComponent(p.kodePoli)}`,
+              })
+            }
+            onDeleteRef={(r: RajalRefItem) =>
+              setDeleteTarget({
+                title: 'Hapus Referensi?',
+                message: `Referensi "${r.kode} — ${r.label}" akan dihapus.`,
+                endpoint: `/api/rajal/master/references/${encodeURIComponent(r.id)}`,
+              })
+            }
+            onRefresh={() => loadData(true)}
+            onToast={onToast}
+          />
+        </SubTabKeepAlive>
       )}
 
       {/* Modals */}

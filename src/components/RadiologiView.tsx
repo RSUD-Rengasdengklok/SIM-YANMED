@@ -35,6 +35,9 @@ import {
   RadiologiReportPanel,
 } from './RadiologiReportMasterPanel';
 
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
+
 interface RadiologiViewProps {
   user: UserProfile;
   records: ServiceRecord[];
@@ -56,6 +59,9 @@ interface RadiologiViewProps {
   onTargetsUpdated: (t: QualityTargets) => void;
   onReportLogsUpdated: (logs: ReportLogItem[]) => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }
 
 type LogSubTab = 'semua' | 'antrean' | 'thorax' | 'reject';
@@ -84,8 +90,21 @@ export function RadiologiView({
   onTargetsUpdated,
   onReportLogsUpdated,
   onToast,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
 }: RadiologiViewProps) {
-  const [subTab, setSubTab] = useState<RadiologiSubTab>('dashboard');
+  const [localSubTab, setLocalSubTab] = useState<RadiologiSubTab>('dashboard');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const subTab = (
+    isSubTabControlled ? (externalActiveSubTab ?? null) : localSubTab
+  ) as RadiologiSubTab | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localSubTab];
+  const setSubTab = (next: RadiologiSubTab) => {
+    if (isSubTabControlled) onExternalSubTabChange(next);
+    else setLocalSubTab(next);
+  };
   const [logTab, setLogTab] = useState<LogSubTab>('semua');
   const [showGuide, setShowGuide] = useState(false);
   const [search, setSearch] = useState('');
@@ -163,7 +182,7 @@ export function RadiologiView({
       .sort((a, b) => (b.tanggalMasuk + b.waktuDaftar).localeCompare(a.tanggalMasuk + a.waktuDaftar));
   }, [periodFilteredRad, logTab, search]);
 
-  const activeGuide = RAD_MENU_GUIDES[subTab];
+  const activeGuide = subTab ? RAD_MENU_GUIDES[subTab] : null;
   const periodLabel = getRadiologiPeriodLabel(filter);
 
   const yearOptions = useMemo(() => {
@@ -234,29 +253,35 @@ export function RadiologiView({
 
         {/* Sub-menu Navigation + Period Filter */}
         <div className="pt-3 border-t border-[#EEF3F0] dark:border-[#1D2F27] flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE7DF] dark:border-[#1E3129] self-start">
-            {navTabs
-              .filter((t) => t.show)
-              .map((t) => {
-                const Icon = t.icon;
-                const active = subTab === t.key;
-                return (
-                  <button
-                    key={t.key}
-                    type="button"
-                    onClick={() => setSubTab(t.key)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
-                      active
-                        ? 'bg-white dark:bg-[#182922] text-[#15803D] dark:text-[#34D399] shadow-xs'
-                        : 'text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                    {t.label}
-                  </button>
-                );
-              })}
-          </div>
+          {!isSubTabControlled ? (
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[#F3F6F4] dark:bg-[#0B1410] border border-[#DCE7DF] dark:border-[#1E3129] self-start">
+              {navTabs
+                .filter((t) => t.show)
+                .map((t) => {
+                  const Icon = t.icon;
+                  const active = subTab === t.key;
+                  return (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => setSubTab(t.key)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                        active
+                          ? 'bg-white dark:bg-[#182922] text-[#15803D] dark:text-[#34D399] shadow-xs'
+                          : 'text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      {t.label}
+                    </button>
+                  );
+                })}
+            </div>
+          ) : (
+            <div className="text-xs font-semibold text-[#55695E] dark:text-[#9BB2A5]">
+              Filter Periode Radiologi
+            </div>
+          )}
 
           {/* Shared Period Filter */}
           <div className="flex flex-wrap items-center gap-2">
@@ -354,7 +379,7 @@ export function RadiologiView({
       </div>
 
       {/* Collapsible Panduan Pengisian Banner */}
-      {showGuide && (
+      {showGuide && activeGuide && (
         <div className="rounded-2xl bg-[#ECFDF5] dark:bg-[#10251C] border border-[#A7F3D0] dark:border-[#1F4A38] p-4 space-y-2">
           <div className="flex items-start justify-between gap-3">
             <div>
@@ -385,16 +410,26 @@ export function RadiologiView({
         </div>
       )}
 
+      {isSubTabControlled && openTabs.length === 0 && (
+        <EmptySubTabsState
+          moduleName="Instalasi Radiologi"
+          tabs={MODULE_SUB_TABS.radiologi.filter(
+            (d) => (d.key !== 'laporan' || canGenerateReport) && (d.key !== 'master' || canManageMaster)
+          )}
+          onOpen={(k) => setSubTab(k as RadiologiSubTab)}
+        />
+      )}
+
       {/* Sub-Menu Views */}
-      {subTab === 'dashboard' && (
+      <SubTabKeepAlive tabKey="dashboard" activeKey={subTab} openKeys={openTabs}>
         <RadiologiDashboardPanel
           analytics={analytics}
           darkMode={darkMode}
           onOpenQueue={handleOpenQueue}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {subTab === 'transaksi' && (
+      <SubTabKeepAlive tabKey="transaksi" activeKey={subTab} openKeys={openTabs}>
         <div className="space-y-4">
           {/* Sub-tab & Search bar */}
           <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -568,27 +603,31 @@ export function RadiologiView({
             )}
           </div>
         </div>
+      </SubTabKeepAlive>
+
+      {canGenerateReport && (
+        <SubTabKeepAlive tabKey="laporan" activeKey={subTab} openKeys={openTabs}>
+          <RadiologiReportPanel
+            analytics={analytics}
+            filter={filter}
+            reportLogs={reportLogs}
+            user={user}
+            onReportLogsUpdated={onReportLogsUpdated}
+            onToast={onToast}
+          />
+        </SubTabKeepAlive>
       )}
 
-      {subTab === 'laporan' && canGenerateReport && (
-        <RadiologiReportPanel
-          analytics={analytics}
-          filter={filter}
-          reportLogs={reportLogs}
-          user={user}
-          onReportLogsUpdated={onReportLogsUpdated}
-          onToast={onToast}
-        />
-      )}
-
-      {subTab === 'master' && canManageMaster && (
-        <RadiologiMasterPanel
-          master={master}
-          targets={targets}
-          onMasterUpdated={onMasterUpdated}
-          onTargetsUpdated={onTargetsUpdated}
-          onToast={onToast}
-        />
+      {canManageMaster && (
+        <SubTabKeepAlive tabKey="master" activeKey={subTab} openKeys={openTabs}>
+          <RadiologiMasterPanel
+            master={master}
+            targets={targets}
+            onMasterUpdated={onMasterUpdated}
+            onTargetsUpdated={onTargetsUpdated}
+            onToast={onToast}
+          />
+        </SubTabKeepAlive>
       )}
     </div>
   );

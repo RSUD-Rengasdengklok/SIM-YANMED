@@ -68,6 +68,9 @@ const RanapFatmawatiPanel = lazy(() =>
   import('./RanapFatmawatiPanel').then((m) => ({ default: m.RanapFatmawatiPanel }))
 );
 
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
+
 type RanapSubTab = 'board' | 'pasien' | 'fatmawati' | 'sensus' | 'analitik' | 'laporan' | 'master';
 type PatientSubTab = 'aktif' | 'mutu' | 'bayi' | 'riwayat';
 
@@ -78,6 +81,9 @@ interface RanapViewProps {
   onOpenTvDisplay: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
   refreshTrigger?: number;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }
 
 const CARD_CLS =
@@ -102,10 +108,26 @@ export function RanapView({
   onOpenTvDisplay,
   onToast,
   refreshTrigger = 0,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
 }: RanapViewProps) {
   const [ranap, setRanap] = useState<RanapBootstrapBundle | null>(null);
   const [loading, setLoading] = useState(true);
-  const [subTab, setSubTab] = useState<RanapSubTab>('board');
+  const [localSubTab, setLocalSubTab] = useState<RanapSubTab>('board');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const subTab = (
+    isSubTabControlled ? (externalActiveSubTab ?? null) : localSubTab
+  ) as RanapSubTab | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localSubTab];
+  const setSubTab = useCallback(
+    (next: RanapSubTab) => {
+      if (isSubTabControlled) onExternalSubTabChange(next);
+      else setLocalSubTab(next);
+    },
+    [isSubTabControlled, onExternalSubTabChange]
+  );
 
   const assignedZone = getRanapAssignedZone(user);
   const canWriteAny = canWriteRanapAny(user);
@@ -115,10 +137,13 @@ export function RanapView({
   const canWriteFatmawati = canWriteRanapZone(user, 'Z01');
   const [fatmawatiPrefill, setFatmawatiPrefill] = useState<FatmawatiAsuhanPrefill | null>(null);
 
-  const openFatmawatiWithPrefill = useCallback((pf: FatmawatiAsuhanPrefill) => {
-    setFatmawatiPrefill(pf);
-    setSubTab('fatmawati');
-  }, []);
+  const openFatmawatiWithPrefill = useCallback(
+    (pf: FatmawatiAsuhanPrefill) => {
+      setFatmawatiPrefill(pf);
+      setSubTab('fatmawati');
+    },
+    [setSubTab]
+  );
 
   // Board filters
   const [zoneFilter, setZoneFilter] = useState<RanapZoneCode | 'ALL'>(assignedZone || 'ALL');
@@ -616,40 +641,50 @@ export function RanapView({
         </button>
       </div>
 
-      {/* 7 Sub-Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {(
-          [
-            ['board', 'Bed Board', BedDouble],
-            ['pasien', `Data Pasien${patientCounts.mutu > 0 ? ` (${patientCounts.mutu})` : ''}`, Users],
-            ['fatmawati', 'Asuhan & Kinerja Fatmawati', HeartPulse],
-            ['sensus', 'Sensus Shift', ClipboardCheck],
-            ['analitik', 'Analitik & 16 Grafik', Activity],
-            ['laporan', 'Laporan PDF & PPTX', FileText],
-            ['master', 'Target & Master', Settings2],
-          ] as const
-        ).map(([key, label, Icon]) => {
-          const active = subTab === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setSubTab(key)}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
-                active
-                  ? 'bg-[#064E3B] dark:bg-[#15803D] text-white border-[#064E3B] dark:border-[#15803D]'
-                  : 'bg-white dark:bg-[#111D18] text-[#55695E] dark:text-[#9BB2A5] border-[#DCE5DF] dark:border-[#243B31] hover:text-[#0F1E17] dark:hover:text-white'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      {/* 7 Sub-Tabs (hidden when controlled by sidebar + OpenSubTabsBar) */}
+      {!isSubTabControlled && (
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {(
+            [
+              ['board', 'Bed Board', BedDouble],
+              ['pasien', `Data Pasien${patientCounts.mutu > 0 ? ` (${patientCounts.mutu})` : ''}`, Users],
+              ['fatmawati', 'Asuhan & Kinerja Fatmawati', HeartPulse],
+              ['sensus', 'Sensus Shift', ClipboardCheck],
+              ['analitik', 'Analitik & 16 Grafik', Activity],
+              ['laporan', 'Laporan PDF & PPTX', FileText],
+              ['master', 'Target & Master', Settings2],
+            ] as const
+          ).map(([key, label, Icon]) => {
+            const active = subTab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setSubTab(key)}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                  active
+                    ? 'bg-[#064E3B] dark:bg-[#15803D] text-white border-[#064E3B] dark:border-[#15803D]'
+                    : 'bg-white dark:bg-[#111D18] text-[#55695E] dark:text-[#9BB2A5] border-[#DCE5DF] dark:border-[#243B31] hover:text-[#0F1E17] dark:hover:text-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {isSubTabControlled && openTabs.length === 0 && (
+        <EmptySubTabsState
+          moduleName="Rawat Inap"
+          tabs={MODULE_SUB_TABS.ranap}
+          onOpen={(k) => setSubTab(k as RanapSubTab)}
+        />
+      )}
 
       {/* TAB 1: BED BOARD */}
-      {subTab === 'board' && (
+      <SubTabKeepAlive tabKey="board" activeKey={subTab} openKeys={openTabs}>
         <div className="space-y-4">
           {/* Zone BOR Overview Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -859,10 +894,10 @@ export function RanapView({
             ))
           )}
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 2: DATA PASIEN (4 SUB-TABS) */}
-      {subTab === 'pasien' && (
+      <SubTabKeepAlive tabKey="pasien" activeKey={subTab} openKeys={openTabs}>
         <div className="space-y-4">
           {/* 4 Patient Sub-Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1293,10 +1328,10 @@ export function RanapView({
             </div>
           )}
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB: ASUHAN & KINERJA ZONA FATMAWATI (Z01) */}
-      {subTab === 'fatmawati' && (
+      <SubTabKeepAlive tabKey="fatmawati" activeKey={subTab} openKeys={openTabs}>
         <Suspense
           fallback={
             <div className="rounded-3xl border border-[#DCE5DF] dark:border-[#243B31] bg-white dark:bg-[#111D18] p-10 text-center text-xs text-[#55695E] dark:text-[#9BB2A5]">
@@ -1316,10 +1351,10 @@ export function RanapView({
             onToast={onToast}
           />
         </Suspense>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 3: SENSUS SHIFT */}
-      {subTab === 'sensus' && (
+      <SubTabKeepAlive tabKey="sensus" activeKey={subTab} openKeys={openTabs}>
         <RanapCensusPanel
           ranap={ranap}
           canWrite={canWriteAny}
@@ -1328,29 +1363,29 @@ export function RanapView({
           onUpdated={handleUpdatedBundle}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 4: ANALITIK & 16 GRAFIK */}
-      {subTab === 'analitik' && (
+      <SubTabKeepAlive tabKey="analitik" activeKey={subTab} openKeys={openTabs}>
         <RanapAnalyticsPanel
           ranap={ranap}
           user={user}
           isDark={isDark}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 5: LAPORAN PDF & PPTX LIVE PREVIEWER */}
-      {subTab === 'laporan' && (
+      <SubTabKeepAlive tabKey="laporan" activeKey={subTab} openKeys={openTabs}>
         <RanapReportPanel
           ranap={ranap}
           user={user}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 6: TARGET & MASTER (CRUD BED + REFERENSI + ICD) */}
-      {subTab === 'master' && (
+      <SubTabKeepAlive tabKey="master" activeKey={subTab} openKeys={openTabs}>
         <RanapMasterSection
           ranap={ranap}
           master={master}
@@ -1359,7 +1394,7 @@ export function RanapView({
           onUpdated={handleUpdatedBundle}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
       {/* Bed / Occupied Episode Action Modal */}
       {selectedBed && (

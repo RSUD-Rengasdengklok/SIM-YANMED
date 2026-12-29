@@ -5,12 +5,18 @@ import { HOSPITAL_UNITS, UNIT_MAP } from '../shared/unitsData';
 import { apiFetch } from '../lib/api';
 import { IcdMasterBrowser } from './IcdMasterBrowser';
 
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
+
 interface MasterDataViewProps {
   master: MasterDataBundle;
   targets: QualityTargets;
   onMasterUpdated: (m: MasterDataBundle) => void;
   onTargetsUpdated: (t: QualityTargets) => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }
 
 type MasterTab = 'doctor' | 'staff' | 'exam' | 'modality' | 'icd' | 'targets';
@@ -21,8 +27,21 @@ export function MasterDataView({
   onMasterUpdated,
   onTargetsUpdated,
   onToast,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
 }: MasterDataViewProps) {
-  const [tab, setTab] = useState<MasterTab>('doctor');
+  const [localTab, setLocalTab] = useState<MasterTab>('doctor');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const tab = (
+    isSubTabControlled ? (externalActiveSubTab ?? null) : localTab
+  ) as MasterTab | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localTab];
+  const setTab = (next: MasterTab) => {
+    if (isSubTabControlled) onExternalSubTabChange(next);
+    else setLocalTab(next);
+  };
   const [unitFilter, setUnitFilter] = useState<UnitCode | 'ALL'>('RAD');
   const [search, setSearch] = useState('');
 
@@ -145,34 +164,44 @@ export function MasterDataView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 bg-[#F3F6F4] dark:bg-[#0B1410] p-1 rounded-2xl border border-[#DCE5DF] dark:border-[#243B31]">
-          {(
-            [
-              ['doctor', 'Dokter DPJP'],
-              ['staff', 'Petugas Unit'],
-              ['exam', 'Tindakan'],
-              ['modality', 'Modalitas'],
-              ['icd', 'Kamus ICD'],
-              ['targets', 'Target SLA'],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => setTab(key)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
-                tab === key
-                  ? 'bg-white dark:bg-[#182922] text-[#15803D] dark:text-[#34D399] shadow-xs'
-                  : 'text-[#55695E] dark:text-[#9BB2A5]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {!isSubTabControlled && (
+          <div className="flex flex-wrap items-center gap-1.5 bg-[#F3F6F4] dark:bg-[#0B1410] p-1 rounded-2xl border border-[#DCE5DF] dark:border-[#243B31]">
+            {(
+              [
+                ['doctor', 'Dokter DPJP'],
+                ['staff', 'Petugas Unit'],
+                ['exam', 'Tindakan'],
+                ['modality', 'Modalitas'],
+                ['icd', 'Kamus ICD'],
+                ['targets', 'Target SLA'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setTab(key)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
+                  tab === key
+                    ? 'bg-white dark:bg-[#182922] text-[#15803D] dark:text-[#34D399] shadow-xs'
+                    : 'text-[#55695E] dark:text-[#9BB2A5]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
-      {tab !== 'targets' && tab !== 'icd' && (
+      {isSubTabControlled && openTabs.length === 0 && (
+        <EmptySubTabsState
+          moduleName="Master Data"
+          tabs={MODULE_SUB_TABS.master}
+          onOpen={(k) => setTab(k as MasterTab)}
+        />
+      )}
+
+      {tab && tab !== 'targets' && tab !== 'icd' && (
         <div className="flex flex-wrap items-center gap-3">
           <input
             value={search}
@@ -196,7 +225,7 @@ export function MasterDataView({
       )}
 
       {/* DOCTOR TAB */}
-      {tab === 'doctor' && (
+      <SubTabKeepAlive tabKey="doctor" activeKey={tab} openKeys={openTabs}>
         <div className="space-y-4">
           <form
             onSubmit={(e) => {
@@ -245,10 +274,10 @@ export function MasterDataView({
             </table>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* STAFF TAB */}
-      {tab === 'staff' && (
+      <SubTabKeepAlive tabKey="staff" activeKey={tab} openKeys={openTabs}>
         <div className="space-y-4">
           <form
             onSubmit={(e) => {
@@ -296,10 +325,10 @@ export function MasterDataView({
             </table>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* EXAMS TAB */}
-      {tab === 'exam' && (
+      <SubTabKeepAlive tabKey="exam" activeKey={tab} openKeys={openTabs}>
         <div className="space-y-4">
           <form
             onSubmit={(e) => {
@@ -352,10 +381,10 @@ export function MasterDataView({
             </table>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* MODALITIES TAB */}
-      {tab === 'modality' && (
+      <SubTabKeepAlive tabKey="modality" activeKey={tab} openKeys={openTabs}>
         <div className="space-y-4">
           <form
             onSubmit={(e) => {
@@ -403,10 +432,10 @@ export function MasterDataView({
             </table>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TARGETS TAB */}
-      {tab === 'targets' && (
+      <SubTabKeepAlive tabKey="targets" activeKey={tab} openKeys={openTabs}>
         <form onSubmit={handleSaveTargets} className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl p-6 space-y-6">
           <div>
             <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">Parameter Standar Mutu Global (Radiologi)</h3>
@@ -463,12 +492,12 @@ export function MasterDataView({
             </button>
           </div>
         </form>
-      )}
-      {tab === 'icd' && (
+      </SubTabKeepAlive>
+      <SubTabKeepAlive tabKey="icd" activeKey={tab} openKeys={openTabs}>
         <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl p-5">
           <IcdMasterBrowser defaultKind="icd10" onToast={onToast} />
         </div>
-      )}
+      </SubTabKeepAlive>
     </div>
   );
 }

@@ -55,6 +55,9 @@ interface PmkpSummaryResponse {
   cultureAnalytics: AhrqAnalyticsSummary;
 }
 
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
+
 type PmkpSubTab = 'INM' | 'IMP_RS' | 'IMU' | 'IKP' | 'AHRQ';
 
 interface PmkpViewProps {
@@ -62,6 +65,9 @@ interface PmkpViewProps {
   isDark: boolean;
   refreshTrigger: number;
   onToast: (text: string, type?: 'success' | 'error' | 'info') => void;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }
 
 const TONE_TEXT: Record<'slate' | 'amber' | 'sky' | 'emerald' | 'rose', string> = {
@@ -80,9 +86,27 @@ const TONE_DOT: Record<'slate' | 'amber' | 'sky' | 'emerald' | 'rose', string> =
   rose: 'bg-[#DC2626]',
 };
 
-export const PmkpView: React.FC<PmkpViewProps> = ({ user, isDark, refreshTrigger, onToast }) => {
+export const PmkpView: React.FC<PmkpViewProps> = ({
+  user,
+  isDark,
+  refreshTrigger,
+  onToast,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
+}) => {
   const [month, setMonth] = useState<string>('2026-12');
-  const [subTab, setSubTab] = useState<PmkpSubTab>('INM');
+  const [localSubTab, setLocalSubTab] = useState<PmkpSubTab>('INM');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const subTab = (
+    isSubTabControlled ? (externalActiveSubTab ?? null) : localSubTab
+  ) as PmkpSubTab | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localSubTab];
+  const setSubTab = (next: PmkpSubTab) => {
+    if (isSubTabControlled) onExternalSubTabChange(next);
+    else setLocalSubTab(next);
+  };
   const [selectedUnit, setSelectedUnit] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [validationFilter, setValidationFilter] = useState<string>('ALL');
@@ -332,36 +356,46 @@ export const PmkpView: React.FC<PmkpViewProps> = ({ user, isDark, refreshTrigger
         </div>
       </section>
 
-      {/* Primary Sub-Tabs (clean underline navigation) */}
-      <nav className="flex items-center gap-6 overflow-x-auto border-b border-[#DCE5DF] dark:border-[#243B31]">
-        {subTabs.map((t) => {
-          const active = subTab === t.key;
-          return (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => {
-                setSubTab(t.key);
-                if (t.key !== 'IMU') setSelectedUnit('ALL');
-              }}
-              className={`pb-3 text-[13px] font-semibold whitespace-nowrap border-b-2 transition-colors inline-flex items-center gap-1.5 ${
-                active
-                  ? 'border-[#064E3B] dark:border-[#34D399] text-[#064E3B] dark:text-[#34D399]'
-                  : 'border-transparent text-[#52655A] dark:text-[#98B2A4] hover:text-[#0F1E17] dark:hover:text-white'
-              }`}
-            >
-              <span>{t.label}</span>
-              {t.count !== undefined && (
-                <span className="font-mono text-[11px] opacity-75">({t.count})</span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Primary Sub-Tabs (hidden when controlled by sidebar + OpenSubTabsBar) */}
+      {!isSubTabControlled && (
+        <nav className="flex items-center gap-6 overflow-x-auto border-b border-[#DCE5DF] dark:border-[#243B31]">
+          {subTabs.map((t) => {
+            const active = subTab === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => {
+                  setSubTab(t.key);
+                  if (t.key !== 'IMU') setSelectedUnit('ALL');
+                }}
+                className={`pb-3 text-[13px] font-semibold whitespace-nowrap border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+                  active
+                    ? 'border-[#064E3B] dark:border-[#34D399] text-[#064E3B] dark:text-[#34D399]'
+                    : 'border-transparent text-[#52655A] dark:text-[#98B2A4] hover:text-[#0F1E17] dark:hover:text-white'
+                }`}
+              >
+                <span>{t.label}</span>
+                {t.count !== undefined && (
+                  <span className="font-mono text-[11px] opacity-75">({t.count})</span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
-      {/* Sub-Tabs 1–3: Indicator Tables */}
-      {isIndicatorTab && (
-        <section className="space-y-4">
+      {isSubTabControlled && openTabs.length === 0 && (
+        <EmptySubTabsState
+          moduleName="Mutu PMKP"
+          tabs={MODULE_SUB_TABS.pmkp}
+          onOpen={(k) => setSubTab(k as PmkpSubTab)}
+        />
+      )}
+
+      {/* Sub-Tabs 1–3: Indicator Tables (Keep-Alive when any indicator tab open) */}
+      {openTabs.some((k) => k === 'INM' || k === 'IMP_RS' || k === 'IMU') && (
+        <section className={isIndicatorTab ? 'space-y-4' : 'hidden'} aria-hidden={!isIndicatorTab}>
           {/* Filters Toolbar */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
@@ -574,24 +608,28 @@ export const PmkpView: React.FC<PmkpViewProps> = ({ user, isDark, refreshTrigger
       )}
 
       {/* Sub-Tab 4: Laporan IKP & Risk Grading 5x5 */}
-      {subTab === 'IKP' && data && (
-        <PmkpIkpTab
-          user={user}
-          reports={data.ikpReports}
-          onRefresh={() => fetchSummary(month, true)}
-          onToast={handleToastBridge}
-        />
+      {data && (
+        <SubTabKeepAlive tabKey="IKP" activeKey={subTab} openKeys={openTabs}>
+          <PmkpIkpTab
+            user={user}
+            reports={data.ikpReports}
+            onRefresh={() => fetchSummary(month, true)}
+            onToast={handleToastBridge}
+          />
+        </SubTabKeepAlive>
       )}
 
       {/* Sub-Tab 5: Survei Budaya Keselamatan AHRQ */}
-      {subTab === 'AHRQ' && data && (
-        <PmkpCultureTab
-          user={user}
-          responses={data.cultureResponses}
-          analytics={data.cultureAnalytics}
-          onRefresh={() => fetchSummary(month, true)}
-          onToast={handleToastBridge}
-        />
+      {data && (
+        <SubTabKeepAlive tabKey="AHRQ" activeKey={subTab} openKeys={openTabs}>
+          <PmkpCultureTab
+            user={user}
+            responses={data.cultureResponses}
+            analytics={data.cultureAnalytics}
+            onRefresh={() => fetchSummary(month, true)}
+            onToast={handleToastBridge}
+          />
+        </SubTabKeepAlive>
       )}
 
       {/* Governance Footer Line */}

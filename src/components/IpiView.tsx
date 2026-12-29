@@ -58,6 +58,9 @@ import { IpiAnalyticsPanel } from './IpiAnalyticsPanel';
 import { IpiSensusSkpPanel } from './IpiSensusSkpPanel';
 import { IpiReportMasterPanel } from './IpiReportMasterPanel';
 
+import { MODULE_SUB_TABS } from '../shared/moduleNav';
+import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
+
 type IpiSubTab = 'board' | 'patients' | 'dashboard' | 'rekap' | 'sensus' | 'sdm' | 'laporan' | 'master';
 
 interface IpiViewProps {
@@ -66,13 +69,35 @@ interface IpiViewProps {
   refreshTrigger: number;
   onOpenTvDisplay: () => void;
   onToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+  externalActiveSubTab?: string | null;
+  externalOpenSubTabs?: string[];
+  onExternalSubTabChange?: (tab: string) => void;
 }
 
-export function IpiView({ user, master, refreshTrigger, onOpenTvDisplay, onToast }: IpiViewProps) {
+export function IpiView({
+  user,
+  master,
+  refreshTrigger,
+  onOpenTvDisplay,
+  onToast,
+  externalActiveSubTab,
+  externalOpenSubTabs,
+  onExternalSubTabChange,
+}: IpiViewProps) {
   const [bundle, setBundle] = useState<IpiBootstrapBundle | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [activeSubTab, setActiveSubTab] = useState<IpiSubTab>('board');
+  const [localSubTab, setLocalSubTab] = useState<IpiSubTab>('board');
+  const isSubTabControlled =
+    externalOpenSubTabs !== undefined && onExternalSubTabChange !== undefined;
+  const activeSubTab = (
+    isSubTabControlled ? (externalActiveSubTab ?? null) : localSubTab
+  ) as IpiSubTab | null;
+  const openTabs = isSubTabControlled ? externalOpenSubTabs : [localSubTab];
+  const setActiveSubTab = (next: IpiSubTab) => {
+    if (isSubTabControlled) onExternalSubTabChange(next);
+    else setLocalSubTab(next);
+  };
   const [guideOpen, setGuideOpen] = useState(false);
 
   // Board & Patients filters
@@ -293,7 +318,7 @@ export function IpiView({ user, master, refreshTrigger, onOpenTvDisplay, onToast
     { key: 'master', label: 'Master & HCU', icon: Database, show: canManageMaster },
   ];
 
-  const activeGuide = IPI_MENU_GUIDES[activeSubTab];
+  const activeGuide = activeSubTab ? IPI_MENU_GUIDES[activeSubTab] : null;
   const visibleUnits =
     boardUnitFilter === 'ALL' ? bundle.activeUnits : bundle.activeUnits.filter((u) => u === boardUnitFilter);
   const todayIso = new Date().toISOString().slice(0, 10);
@@ -365,30 +390,32 @@ export function IpiView({ user, master, refreshTrigger, onOpenTvDisplay, onToast
         </div>
       </div>
 
-      {/* Horizontal Sub-Tab Bar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-        {subTabs
-          .filter((t) => t.show)
-          .map((t) => {
-            const Icon = t.icon;
-            const active = activeSubTab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveSubTab(t.key)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  active
-                    ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-xs'
-                    : 'bg-white dark:bg-[#111D18] text-[#55695E] dark:text-[#9BB2A5] border-[#DCE7DF] dark:border-[#243B31] hover:border-[#15803D]'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {t.label}
-              </button>
-            );
-          })}
-      </div>
+      {/* Horizontal Sub-Tab Bar (hidden when controlled by sidebar + OpenSubTabsBar) */}
+      {!isSubTabControlled && (
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+          {subTabs
+            .filter((t) => t.show)
+            .map((t) => {
+              const Icon = t.icon;
+              const active = activeSubTab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setActiveSubTab(t.key)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-xs'
+                      : 'bg-white dark:bg-[#111D18] text-[#55695E] dark:text-[#9BB2A5] border-[#DCE7DF] dark:border-[#243B31] hover:border-[#15803D]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {t.label}
+                </button>
+              );
+            })}
+        </div>
+      )}
 
       {/* Collapsible Per-Menu Guide Banner */}
       {activeGuide && (
@@ -418,8 +445,16 @@ export function IpiView({ user, master, refreshTrigger, onOpenTvDisplay, onToast
         </div>
       )}
 
+      {isSubTabControlled && openTabs.length === 0 && (
+        <EmptySubTabsState
+          moduleName="Intensif & Perina (IPI)"
+          tabs={MODULE_SUB_TABS.ipi.filter((d) => d.key !== 'master' || canManageMaster)}
+          onOpen={(k) => setActiveSubTab(k as IpiSubTab)}
+        />
+      )}
+
       {/* TAB 1: BED & LIFE-SUPPORT BOARD */}
-      {activeSubTab === 'board' && (
+      <SubTabKeepAlive tabKey="board" activeKey={activeSubTab} openKeys={openTabs}>
         <div className="space-y-5">
           {/* Life-Support Counters Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -740,10 +775,10 @@ export function IpiView({ user, master, refreshTrigger, onOpenTvDisplay, onToast
             })}
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
       {/* TAB 2: PASIEN & MUTASI */}
-      {activeSubTab === 'patients' && (
+      <SubTabKeepAlive tabKey="patients" activeKey={activeSubTab} openKeys={openTabs}>
         <div className="space-y-4">
           <div className="bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] rounded-3xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -987,12 +1022,12 @@ export function IpiView({ user, master, refreshTrigger, onOpenTvDisplay, onToast
             </div>
           </div>
         </div>
-      )}
+      </SubTabKeepAlive>
 
-      {/* TAB 3 & 4: DASHBOARD & REKAP 12 BULAN */}
-      {(activeSubTab === 'dashboard' || activeSubTab === 'rekap') && (
+      {/* TAB 3: DASHBOARD & 10 IMU */}
+      <SubTabKeepAlive tabKey="dashboard" activeKey={activeSubTab} openKeys={openTabs}>
         <IpiAnalyticsPanel
-          mode={activeSubTab}
+          mode="dashboard"
           analytics={analytics}
           activeUnits={bundle.activeUnits}
           cakupan={cakupan}
@@ -1009,12 +1044,34 @@ export function IpiView({ user, master, refreshTrigger, onOpenTvDisplay, onToast
           }}
           onToast={onToast}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {/* TAB 5 & 6: SENSUS SHIFT, 6 SKP & SDM/KENDALA */}
-      {(activeSubTab === 'sensus' || activeSubTab === 'sdm') && (
+      {/* TAB 4: REKAP 12 BULAN */}
+      <SubTabKeepAlive tabKey="rekap" activeKey={activeSubTab} openKeys={openTabs}>
+        <IpiAnalyticsPanel
+          mode="rekap"
+          analytics={analytics}
+          activeUnits={bundle.activeUnits}
+          cakupan={cakupan}
+          tipePeriode={tipePeriode}
+          tahun={tahun}
+          bulan={bulan}
+          triwulan={triwulan}
+          onChangeFilter={(next) => {
+            if (next.cakupan !== undefined) setCakupan(next.cakupan);
+            if (next.tipePeriode !== undefined) setTipePeriode(next.tipePeriode);
+            if (next.tahun !== undefined) setTahun(next.tahun);
+            if (next.bulan !== undefined) setBulan(next.bulan);
+            if (next.triwulan !== undefined) setTriwulan(next.triwulan);
+          }}
+          onToast={onToast}
+        />
+      </SubTabKeepAlive>
+
+      {/* TAB 5: SENSUS SHIFT & 6 SKP */}
+      <SubTabKeepAlive tabKey="sensus" activeKey={activeSubTab} openKeys={openTabs}>
         <IpiSensusSkpPanel
-          mode={activeSubTab}
+          mode="sensus"
           activeUnits={bundle.activeUnits}
           episodes={bundle.episodes}
           census={bundle.census}
@@ -1023,12 +1080,26 @@ export function IpiView({ user, master, refreshTrigger, onOpenTvDisplay, onToast
           onUpdated={handleUpdated}
           onError={(msg) => onToast(msg, 'error')}
         />
-      )}
+      </SubTabKeepAlive>
 
-      {/* TAB 7 & 8: LAPORAN A4/PPTX & MASTER DATA */}
-      {(activeSubTab === 'laporan' || (activeSubTab === 'master' && canManageMaster)) && (
+      {/* TAB 6: SDM & KENDALA */}
+      <SubTabKeepAlive tabKey="sdm" activeKey={activeSubTab} openKeys={openTabs}>
+        <IpiSensusSkpPanel
+          mode="sdm"
+          activeUnits={bundle.activeUnits}
+          episodes={bundle.episodes}
+          census={bundle.census}
+          skpLogs={bundle.skpLogs}
+          logs={bundle.logs}
+          onUpdated={handleUpdated}
+          onError={(msg) => onToast(msg, 'error')}
+        />
+      </SubTabKeepAlive>
+
+      {/* TAB 7: LAPORAN A4/PPTX */}
+      <SubTabKeepAlive tabKey="laporan" activeKey={activeSubTab} openKeys={openTabs}>
         <IpiReportMasterPanel
-          mode={activeSubTab}
+          mode="laporan"
           user={user}
           bundle={bundle}
           doctors={master.dokterList}
@@ -1049,6 +1120,34 @@ export function IpiView({ user, master, refreshTrigger, onOpenTvDisplay, onToast
           onUpdated={handleUpdated}
           onToast={onToast}
         />
+      </SubTabKeepAlive>
+
+      {/* TAB 8: MASTER DATA */}
+      {canManageMaster && (
+        <SubTabKeepAlive tabKey="master" activeKey={activeSubTab} openKeys={openTabs}>
+          <IpiReportMasterPanel
+            mode="master"
+            user={user}
+            bundle={bundle}
+            doctors={master.dokterList}
+            lifeSupport={lifeSupport}
+            analytics={analytics}
+            cakupan={cakupan}
+            tipePeriode={tipePeriode}
+            tahun={tahun}
+            bulan={bulan}
+            triwulan={triwulan}
+            onChangeFilter={(next) => {
+              if (next.cakupan !== undefined) setCakupan(next.cakupan);
+              if (next.tipePeriode !== undefined) setTipePeriode(next.tipePeriode);
+              if (next.tahun !== undefined) setTahun(next.tahun);
+              if (next.bulan !== undefined) setBulan(next.bulan);
+              if (next.triwulan !== undefined) setTriwulan(next.triwulan);
+            }}
+            onUpdated={handleUpdated}
+            onToast={onToast}
+          />
+        </SubTabKeepAlive>
       )}
 
       {/* Modals */}
