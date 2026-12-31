@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RsudLoadingScreen } from './RsudLoadingScreen';
 import {
   Activity,
   BarChart3,
@@ -452,11 +453,10 @@ export function IbsView({
       )}
 
       {loading && !data ? (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="h-24 rounded-2xl bg-[#EDF3EE] dark:bg-[#14231C] animate-pulse" />
-          ))}
-        </div>
+        <RsudLoadingScreen
+          variant="panel"
+          message="Menarik data Instalasi Bedah Sentral..."
+        />
       ) : data ? (
         <>
           {isSubTabControlled && openTabs.length === 0 && (

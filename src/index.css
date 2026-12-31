@@ -64,3 +64,49 @@
     radial-gradient(circle at 12% 18%, rgba(21, 128, 61, 0.08) 0%, transparent 45%),
     radial-gradient(circle at 88% 82%, rgba(16, 185, 129, 0.09) 0%, transparent 42%);
 }
+
+.rsud-splash-bg {
+  background-color: #0d3b34;
+  background-image:
+    radial-gradient(circle at 50% 42%, rgba(26, 98, 86, 0.58) 0%, rgba(13, 59, 52, 0.25) 48%, rgba(9, 41, 36, 0.92) 100%),
+    radial-gradient(rgba(182, 232, 219, 0.09) 1.1px, transparent 1.1px);
+  background-size: 100% 100%, 26px 26px;
+}
+
+@keyframes rsud-ring-pulse-inner {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.42;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.72;
+  }
+}
+
+@keyframes rsud-ring-pulse-outer {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.22;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.48;
+  }
+}
+
+.rsud-pulse-ring-inner {
+  animation: rsud-ring-pulse-inner 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.rsud-pulse-ring-outer {
+  animation: rsud-ring-pulse-outer 2.6s cubic-bezier(0.4, 0, 0.2, 1) 0.45s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rsud-pulse-ring-inner,
+  .rsud-pulse-ring-outer {
+    animation: none;
+  }
+}
+

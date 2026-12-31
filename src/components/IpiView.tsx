@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RsudLoadingScreen } from './RsudLoadingScreen';
 import {
   Activity,
   AlertTriangle,
@@ -254,9 +255,10 @@ export function IpiView({
 
   if (loading && !bundle) {
     return (
-      <div className="bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#243B31] rounded-3xl p-12 text-center text-sm text-[#55695E] dark:text-[#9BB2A5]">
-        Memuat modul Intensif &amp; Perinatologi (ICU, PICU, NICU, Perinatologi)...
-      </div>
+      <RsudLoadingScreen
+        variant="panel"
+        message="Menarik data ICU, PICU, NICU & Perinatologi..."
+      />
     );
   }
 

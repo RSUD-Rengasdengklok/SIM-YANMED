@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { RsudLoadingScreen } from './RsudLoadingScreen';
 import {
   AlertTriangle,
   CalendarClock,
@@ -208,6 +209,15 @@ export const PmkpView: React.FC<PmkpViewProps> = ({
   ];
 
   const isIndicatorTab = subTab === 'INM' || subTab === 'IMP_RS' || subTab === 'IMU';
+
+  if (loading && !data) {
+    return (
+      <RsudLoadingScreen
+        variant="panel"
+        message="Menarik data indikator mutu PMKP..."
+      />
+    );
+  }
 
   return (
     <div className="space-y-5">

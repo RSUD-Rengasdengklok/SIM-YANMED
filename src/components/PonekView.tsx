@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { RsudLoadingScreen } from './RsudLoadingScreen';
 import {
   ArrowRight,
   Baby,
@@ -658,9 +659,10 @@ export function PonekView({
 
   if (loading && !state) {
     return (
-      <div className="rounded-2xl border border-slate-200 dark:border-[#1E3328] bg-white dark:bg-[#0F1A15] p-12 text-center text-sm text-slate-500 dark:text-slate-400">
-        Memuat modul mandiri PONEK &amp; Kamar Bersalin (VK)...
-      </div>
+      <RsudLoadingScreen
+        variant="panel"
+        message="Menarik data PONEK & Kamar Bersalin..."
+      />
     );
   }
 

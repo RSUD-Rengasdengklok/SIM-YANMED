@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { RsudLoadingScreen } from './RsudLoadingScreen';
 import { AlertTriangle, CheckCircle2, KeyRound, Pencil, Plus, RotateCcw, Save, Shield, Trash2, Users, X } from 'lucide-react';
 import { FeatureKey, RanapZoneCode, RoleCode, RolePermissionsMap, UnitCode, UserProfile } from '../shared/types';
 import { HOSPITAL_UNITS, ROLE_LABELS, UNIT_MAP } from '../shared/unitsData';
@@ -319,9 +320,10 @@ export function UsersRbacView({ currentUser, onRbacUpdated, onFreshHospitalReset
 
   if (loading) {
     return (
-      <div className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl p-10 text-center text-sm text-[#55695E] dark:text-[#9BB2A5]">
-        Memuat konfigurasi pengguna &amp; matriks RBAC...
-      </div>
+      <RsudLoadingScreen
+        variant="panel"
+        message="Menarik data pengguna & hak akses..."
+      />
     );
   }
 

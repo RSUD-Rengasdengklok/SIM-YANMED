@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { RsudLoadingScreen } from './RsudLoadingScreen';
 import {
   Activity,
   AlertTriangle,
@@ -587,9 +588,10 @@ export function RanapView({
 
   if (loading && !ranap) {
     return (
-      <div className={`${CARD_CLS} p-12 text-center text-sm text-[#55695E] dark:text-[#9BB2A5]`}>
-        Memuat data tempat tidur &amp; sensus Instalasi Rawat Inap...
-      </div>
+      <RsudLoadingScreen
+        variant="panel"
+        message="Menarik data tempat tidur & sensus Rawat Inap..."
+      />
     );
   }
 

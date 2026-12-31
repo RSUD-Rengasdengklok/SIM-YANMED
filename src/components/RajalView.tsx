@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RsudLoadingScreen } from './RsudLoadingScreen';
 import {
   Bell,
   ChevronDown,
@@ -353,9 +354,10 @@ export function RajalView({
 
   if (loading && !bundle) {
     return (
-      <div className="py-20 text-center text-sm text-[#55695E] dark:text-[#9BB2A5]">
-        Memuat modul Instalasi Rawat Jalan...
-      </div>
+      <RsudLoadingScreen
+        variant="panel"
+        message="Menarik data Instalasi Rawat Jalan..."
+      />
     );
   }
 

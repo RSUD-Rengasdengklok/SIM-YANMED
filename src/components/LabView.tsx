@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RsudLoadingScreen } from './RsudLoadingScreen';
 import {
   AlertTriangle,
   BarChart3,
@@ -251,9 +252,10 @@ export function LabView({
 
   if (loading && !data) {
     return (
-      <div className="rounded-2xl border border-emerald-900/10 bg-white p-12 text-center text-sm text-slate-500 dark:border-white/10 dark:bg-[#0D1A15]">
-        Memuat SIM-Laboratorium RSUD Rengasdengklok...
-      </div>
+      <RsudLoadingScreen
+        variant="panel"
+        message="Menarik data Instalasi Laboratorium..."
+      />
     );
   }
 

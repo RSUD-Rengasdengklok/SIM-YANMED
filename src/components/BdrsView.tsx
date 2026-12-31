@@ -1,4 +1,5 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { RsudLoadingScreen } from './RsudLoadingScreen';
 import {
   AlertTriangle,
   BarChart3,
@@ -376,10 +377,10 @@ export function BdrsView({
 
   if (loading && !bundle) {
     return (
-      <div className="space-y-4">
-        <div className="h-20 bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl animate-pulse" />
-        <div className="h-64 bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-xl animate-pulse" />
-      </div>
+      <RsudLoadingScreen
+        variant="panel"
+        message="Menarik data Bank Darah Rumah Sakit..."
+      />
     );
   }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RsudLoadingScreen } from './RsudLoadingScreen';
 import {
   Activity,
   AlertTriangle,
@@ -634,10 +635,11 @@ export function IgdView({
       {/* TAB 1: TRACK BOARD */}
       <SubTabKeepAlive tabKey="board" activeKey={tab} openKeys={openTabs}>
         <div className="space-y-3">
-          {loading ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-500 dark:border-emerald-900/60 dark:bg-[#0B1F16]">
-              Memuat papan pantau IGD &amp; PONEK...
-            </div>
+          {loading && patients.length === 0 ? (
+            <RsudLoadingScreen
+              variant="panel"
+              message="Menarik data papan pantau IGD Umum..."
+            />
           ) : filteredPatients.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-xs text-slate-500 dark:border-emerald-900 dark:bg-[#0B1F16] dark:text-emerald-200/70">
               Tidak ada pasien yang cocok dengan filter saat ini.

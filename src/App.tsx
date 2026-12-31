@@ -81,6 +81,7 @@ import { OverviewRightRail } from './components/OverviewRightRail';
 import { useOverviewUnitDashboards } from './hooks/useOverviewUnitDashboards';
 import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { EditProfileModal } from './components/EditProfileModal';
+import { RsudLoadingScreen } from './components/RsudLoadingScreen';
 import type { TvSlideTab } from './components/UnifiedTvDisplay';
 import type { PiiVaultMap } from './shared/patientPrivacy';
 import {
@@ -962,16 +963,10 @@ export default function App() {
 
   if (loadingBoot || !master || !analytics || !targets) {
     return (
-      <div className="min-h-screen bg-[#EAF0EC] dark:bg-[#0A130F] flex items-center justify-center">
-        <div className="text-center space-y-3">
-          <div className="w-12 h-12 rounded-2xl bg-[#15803D] text-white flex items-center justify-center mx-auto font-bold text-lg">
-            R
-          </div>
-          <p className="text-sm font-semibold text-[#0F1E17] dark:text-white">
-            Menyiapkan dashboard RSUD Rengasdengklok...
-          </p>
-        </div>
-      </div>
+      <RsudLoadingScreen
+        variant="fullscreen"
+        message="Menyiapkan dashboard SIM-YANMED..."
+      />
     );
   }
 
@@ -2202,18 +2197,10 @@ function getInitials(fullName: string): string {
 
 function ModuleLoadingSkeleton() {
   return (
-    <div className="space-y-4 animate-pulse" aria-label="Memuat modul">
-      <div className="h-24 rounded-3xl bg-white/80 dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31]" />
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div
-            key={i}
-            className="h-28 rounded-2xl bg-white/80 dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31]"
-          />
-        ))}
-      </div>
-      <div className="h-72 rounded-3xl bg-white/80 dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31]" />
-    </div>
+    <RsudLoadingScreen
+      variant="panel"
+      message="Membuka modul layanan..."
+    />
   );
 }
 
@@ -2225,9 +2212,10 @@ function ChartLoadingSkeleton() {
 
 function TvLoadingOverlay() {
   return (
-    <div className="fixed inset-0 z-50 bg-[#0A130F] flex items-center justify-center">
-      <p className="text-sm font-semibold text-[#9BB2A5]">Memuat Layar TV Informasi...</p>
-    </div>
+    <RsudLoadingScreen
+      variant="fullscreen"
+      message="Memuat Layar TV Informasi..."
+    />
   );
 }
 
