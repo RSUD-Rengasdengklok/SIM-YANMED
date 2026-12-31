@@ -1755,3 +1755,174 @@ export async function handleIpiSupabaseRequest<T>(
     throw new Error(extractSupabaseErrorMessage(err, 'Gagal memproses permintaan Intensif & Perinatologi.'));
   }
 }
+
+// ============================================================================
+// CROSS-MODULE HELPERS FOR RAWAT INAP <-> IPI INTEGRATION
+// ============================================================================
+
+export async function listReadyIntensiveBedsSupabase(
+  user: UserProfile | null = null
+): Promise<{
+  intensiveBeds: Array<{
+    idBed: string;
+    kodeUnit: IpiUnitCode;
+    namaUnit: string;
+    lantai: string;
+    tipeBed: string;
+    noBed: string;
+    statusBed: string;
+    isActive: boolean;
+    catatanBed: string;
+  }>;
+  hcuActive: boolean;
+}> {
+  const formatPayload = (beds: IpiBed[]) => ({
+    intensiveBeds: beds
+      .filter((b) => b.isActive && b.statusBed === 'READY')
+      .map((b) => ({
+        idBed: b.idBed,
+        kodeUnit: b.kodeUnit,
+        namaUnit: b.namaUnit,
+        lantai: b.lantai,
+        tipeBed: b.tipeBed,
+        noBed: b.noBed,
+        statusBed: b.statusBed,
+        isActive: b.isActive,
+        catatanBed: b.catatanBed || '',
+      })),
+    hcuActive: beds.some((b) => b.kodeUnit === 'HCU' && b.isActive),
+  });
+
+  if (fallbackActive) {
+    return formatPayload(loadFallbackState().beds);
+  }
+
+  try {
+    const sb = requireClient();
+    const { data, error } = await sb
+      .from('ipi_beds')
+      .select('*')
+      .order('kode_unit', { ascending: true })
+      .order('no_bed', { ascending: true });
+    if (error) throw error;
+    let beds = ((data || []) as Record<string, unknown>[]).map(mapBed);
+    if (beds.length === 0) {
+      const seeded = await seedSupabaseIpiTables(false, user);
+      beds = seeded.beds;
+    }
+    return formatPayload(beds);
+  } catch (err) {
+    if (isMissingRelationOrRpc(err as { code?: string; message?: string })) {
+      fallbackActive = true;
+      return formatPayload(loadFallbackState().beds);
+    }
+    throw new Error(extractSupabaseErrorMessage(err, 'Gagal memuat daftar bed ruang intensif.'));
+  }
+}
+
+export async function admitIntensiveEpisodeFromRanapSupabase(
+  user: UserProfile,
+  targetIpiBedId: string,
+  payload: Record<string, unknown>
+): Promise<{
+  episode: IpiEpisode;
+  ipiBed: IpiBed;
+  isReadmission: boolean;
+}> {
+  const normalizedBody: Record<string, unknown> = {
+    ...payload,
+    idBed: targetIpiBedId,
+    noRm: String(payload.noRm || '').trim(),
+    namaPasien: String(payload.namaPasien || '').trim(),
+    jenisKelamin: payload.jenisKelamin === 'Perempuan' || payload.jenisKelamin === 'P' ? 'P' : 'L',
+    dpjpUtama: String(payload.dpjpUtama || payload.dpjp || '').trim(),
+    statusInfeksius: String(payload.statusInfeksius || payload.statusPasien || 'Non Infeksius'),
+    risikoJatuh: String(payload.risikoJatuh || payload.skorRisikoJatuh || ''),
+    alatBantuNapas: String(payload.alatBantuNapas || 'Tanpa Alat'),
+    asalMasuk: String(payload.asalMasuk || 'Rawat Inap'),
+  };
+
+  if (!normalizedBody.noRm || !normalizedBody.namaPasien) {
+    throw new Error('No. RM dan Nama Pasien wajib diisi.');
+  }
+
+  const runFallback = () => {
+    const state = loadFallbackState();
+    const bed = state.beds.find((b) => b.idBed === targetIpiBedId);
+    if (!bed || !bed.isActive) {
+      throw new Error('Bed ruang intensif tujuan tidak ditemukan atau sedang non-aktif.');
+    }
+    if (bed.statusBed !== 'READY') {
+      throw new Error(`Bed ${bed.noBed} berstatus ${bed.statusBed}, bukan READY.`);
+    }
+    const newEp = buildNewEpisodeFromBody(normalizedBody, bed, state.episodes, user);
+    state.episodes.unshift(newEp);
+    bed.statusBed = 'OCCUPIED';
+    bed.activeEpisodeId = newEp.idEpisode;
+    saveFallbackState(state);
+    return {
+      episode: newEp,
+      ipiBed: { ...bed },
+      isReadmission: Boolean(newEp.isReadmissionIcu72j || newEp.isReadmissionPicu48j),
+    };
+  };
+
+  if (fallbackActive) {
+    return runFallback();
+  }
+
+  try {
+    const sb = requireClient();
+    const { data: bedRow, error: bedErr } = await sb
+      .from('ipi_beds')
+      .select('*')
+      .eq('id_bed', targetIpiBedId)
+      .maybeSingle();
+    if (bedErr) throw bedErr;
+    if (!bedRow || bedRow.is_active === false) {
+      throw new Error('Bed ruang intensif tujuan tidak ditemukan atau sedang non-aktif.');
+    }
+    const bed = mapBed(bedRow as Record<string, unknown>);
+    if (bed.statusBed !== 'READY') {
+      throw new Error(`Bed ${bed.noBed} berstatus ${bed.statusBed}, bukan READY.`);
+    }
+
+    const { data: prevRows, error: prevErr } = await sb
+      .from('ipi_episodes')
+      .select('*')
+      .eq('no_rm', String(normalizedBody.noRm));
+    if (prevErr) throw prevErr;
+    const prevEps = ((prevRows || []) as Record<string, unknown>[]).map(mapEpisode);
+
+    const newEp = buildNewEpisodeFromBody(normalizedBody, bed, prevEps, user);
+    const { error: insErr } = await sb.from('ipi_episodes').insert(episodeToDb(newEp));
+    if (insErr) throw insErr;
+
+    const { error: updErr } = await sb
+      .from('ipi_beds')
+      .update({
+        status_bed: 'OCCUPIED',
+        active_episode_id: newEp.idEpisode,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id_bed', bed.idBed);
+    if (updErr) {
+      // Best-effort rollback of inserted episode if bed update failed
+      await sb.from('ipi_episodes').delete().eq('id_episode', newEp.idEpisode);
+      throw updErr;
+    }
+
+    return {
+      episode: newEp,
+      ipiBed: { ...bed, statusBed: 'OCCUPIED', activeEpisodeId: newEp.idEpisode },
+      isReadmission: Boolean(newEp.isReadmissionIcu72j || newEp.isReadmissionPicu48j),
+    };
+  } catch (err) {
+    if (isMissingRelationOrRpc(err as { code?: string; message?: string })) {
+      fallbackActive = true;
+      return runFallback();
+    }
+    throw new Error(extractSupabaseErrorMessage(err, 'Gagal mendaftarkan pasien ke ruang intensif.'));
+  }
+}
+

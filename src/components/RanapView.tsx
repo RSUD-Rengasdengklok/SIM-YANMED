@@ -280,6 +280,13 @@ export function RanapView({
     if (refreshTrigger > 0) loadRanap(true);
   }, [refreshTrigger, loadRanap]);
 
+  useEffect(() => {
+    if (!admissionOpen && !transferEpisode) return;
+    apiFetch<{ intensiveBeds: ReadyIntensiveBedOption[] }>('/api/ranap/intensive-beds')
+      .then((r) => setIntensiveBeds(Array.isArray(r.intensiveBeds) ? r.intensiveBeds : []))
+      .catch(() => {});
+  }, [admissionOpen, transferEpisode]);
+
   const handleUpdatedBundle = useCallback(
     (next: unknown, message: string) => {
       const bundle = next as RanapBootstrapBundle;
@@ -1681,6 +1688,7 @@ export function RanapView({
                     </button>
                     <button
                       type="button"
+                      title="Mutasi kamar, pindah zona, atau Ruang Intensif (ICU/PICU/NICU/PERINA/HCU)"
                       onClick={() => {
                         setTransferEpisode(activeEpisodeOnSelectedBed);
                         setSelectedBed(null);

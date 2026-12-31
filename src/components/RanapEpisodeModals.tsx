@@ -12,7 +12,7 @@ import type {
   RanapZoneCode,
   ShiftCode,
 } from '../shared/types';
-import { IPI_ALAT_BANTU_OPTIONS, IPI_UNIT_LABELS, IPI_UNIT_ORDER } from '../shared/ipi';
+import { IPI_ALAT_BANTU_OPTIONS } from '../shared/ipi';
 import {
   calculateLosDays,
   diffMinutesWrap,
@@ -24,13 +24,13 @@ import {
   RANAP_BAYI_STATUS_LIST,
   RANAP_CARA_LAHIR_LIST,
   RANAP_ZONE_MAP,
-  RANAP_ZONES,
 } from '../shared/ranap';
 import { detectActiveShift, formatDmy, normalizeIsoDate } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
 import { IcdAutocomplete } from './IcdAutocomplete';
 import { IndoDateInput } from './IndoDateInput';
 import { Time24Input } from './Time24Input';
+import { IPI_BED_PREFIX, RanapBedTargetPicker } from './RanapBedTargetPicker';
 
 export interface ReadyIntensiveBedOption {
   idBed: string;
@@ -44,7 +44,7 @@ export interface ReadyIntensiveBedOption {
   catatanBed?: string;
 }
 
-const IPI_VALUE_PREFIX = 'IPI:';
+const IPI_VALUE_PREFIX = IPI_BED_PREFIX;
 
 const INPUT_CLS =
   'w-full px-3 py-2 rounded-xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#DCE5DF] dark:border-[#243B31] text-xs text-[#0F1E17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#15803D]/25 focus:border-[#15803D]';
@@ -292,53 +292,19 @@ export function RanapAdmissionModal({
         <div className="p-6 space-y-4">
           {!editEpisode && (
             <div className="space-y-2.5">
-              <div>
-                <label className={LABEL_CLS}>Tempat Tidur Tujuan (Status READY)</label>
-                <select
-                  required
-                  value={bedId}
-                  onChange={(e) => setBedId(e.target.value)}
-                  className={INPUT_CLS}
-                >
-                  <option value="">-- Pilih Tempat Tidur --</option>
-                  {RANAP_ZONES.map((z) => {
-                    const zReady = readyBeds.filter((b) => b.kodeZona === z.kode);
-                    if (zReady.length === 0) return null;
-                    return (
-                      <optgroup key={z.kode} label={`${z.nama} · ${z.lantai} (${zReady.length} READY)`}>
-                        {zReady.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.noKamar} · {b.noBed} ({b.kelas})
-                          </option>
-                        ))}
-                      </optgroup>
-                    );
-                  })}
-                  {IPI_UNIT_ORDER.map((unitCode) => {
-                    const uReady = intensiveBeds.filter((b) => b.kodeUnit === unitCode && b.statusBed === 'READY');
-                    if (uReady.length === 0) return null;
-                    return (
-                      <optgroup key={`IPI-${unitCode}`} label={`Ruang Intensif · ${IPI_UNIT_LABELS[unitCode]} (${uReady.length} READY)`}>
-                        {uReady.map((b) => (
-                          <option key={b.idBed} value={`${IPI_VALUE_PREFIX}${b.idBed}`}>
-                            {b.noBed} · {b.lantai} ({b.tipeBed})
-                          </option>
-                        ))}
-                      </optgroup>
-                    );
-                  })}
-                </select>
-                {assignedZone && !isIntensiveTarget && (
-                  <p className="mt-1 text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-                    Zona aktif: <strong className="text-[#0F1E17] dark:text-white">{RANAP_ZONE_MAP[assignedZone].nama}</strong> — atau pilih unit Ruang Intensif (ICU/PICU/NICU/PERINA/HCU) bila diperlukan.
-                  </p>
-                )}
-                {readyBeds.length === 0 && intensiveBeds.length === 0 && (
-                  <p className="mt-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                    Tidak ada tempat tidur berstatus READY pada {assignedZone ? RANAP_ZONE_MAP[assignedZone].nama : 'unit ini'} maupun Ruang Intensif.
-                  </p>
-                )}
-              </div>
+              <RanapBedTargetPicker
+                label="Tempat Tidur Tujuan (Hanya READY)"
+                value={bedId}
+                onChange={setBedId}
+                readyBeds={readyBeds}
+                intensiveBeds={intensiveBeds}
+                showFloorInGroup
+              />
+              {assignedZone && !isIntensiveTarget && (
+                <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+                  Zona aktif: <strong className="text-[#0F1E17] dark:text-white">{RANAP_ZONE_MAP[assignedZone].nama}</strong> — atau pilih tab <strong>Intensif (IPI)</strong> untuk ICU/PICU/NICU/PERINA/HCU.
+                </p>
+              )}
 
               {isIntensiveTarget && selectedIpiBed && (
                 <div className="rounded-2xl border border-sky-200 bg-sky-50/80 p-3 text-xs dark:border-sky-800/50 dark:bg-sky-950/30 space-y-2">
@@ -862,7 +828,10 @@ export function RanapTransferModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!targetBedId) return;
+    if (!targetBedId) {
+      onToast('Pilih bed tujuan (Rawat Inap atau Ruang Intensif) terlebih dahulu.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       const payload = isIntensiveTarget && selectedIpiBed
@@ -894,8 +863,8 @@ export function RanapTransferModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <form onSubmit={handleSubmit} className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl w-full max-w-lg shadow-2xl">
-        <div className="px-6 py-4 border-b border-[#E6EEE9] dark:border-[#1E3129] flex items-center justify-between">
+      <form onSubmit={handleSubmit} className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-3xl w-full max-w-xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#E6EEE9] dark:border-[#1E3129] flex items-center justify-between shrink-0">
           <div>
             <h3 className="text-base font-bold text-[#0F1E17] dark:text-white">Mutasi Kamar / Pindah Zona &amp; Intensif</h3>
             <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">
@@ -907,7 +876,7 @@ export function RanapTransferModal({
           </button>
         </div>
 
-        <div className="p-6 space-y-4">
+        <div className="p-6 space-y-4 overflow-y-auto flex-1">
           {activeBabiesCount > 0 && (
             <div className="p-3 rounded-2xl bg-[#FDF2F8] dark:bg-[#3B1225] border border-[#FBCFE8] dark:border-[#6B2142] flex items-start gap-2.5">
               <Baby className="w-4 h-4 text-[#BE185D] dark:text-[#F472B6] shrink-0 mt-0.5" />
@@ -920,36 +889,14 @@ export function RanapTransferModal({
           )}
 
           <div>
-            <label className={LABEL_CLS}>Bed Tujuan (Hanya READY)</label>
-            <select required value={targetBedId} onChange={(e) => setTargetBedId(e.target.value)} className={INPUT_CLS}>
-              <option value="">-- Pilih Bed Tujuan --</option>
-              {RANAP_ZONES.map((z) => {
-                const zReady = readyBeds.filter((b) => b.kodeZona === z.kode);
-                if (zReady.length === 0) return null;
-                return (
-                  <optgroup key={z.kode} label={`${z.nama} (${zReady.length} READY)`}>
-                    {zReady.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.noKamar} · {b.noBed} ({b.kelas})
-                      </option>
-                    ))}
-                  </optgroup>
-                );
-              })}
-              {IPI_UNIT_ORDER.map((unitCode) => {
-                const uReady = intensiveBeds.filter((b) => b.kodeUnit === unitCode && b.statusBed === 'READY');
-                if (uReady.length === 0) return null;
-                return (
-                  <optgroup key={`IPI-${unitCode}`} label={`Ruang Intensif · ${IPI_UNIT_LABELS[unitCode]} (${uReady.length} READY)`}>
-                    {uReady.map((b) => (
-                      <option key={b.idBed} value={`${IPI_VALUE_PREFIX}${b.idBed}`}>
-                        {b.noBed} · {b.lantai} ({b.tipeBed})
-                      </option>
-                    ))}
-                  </optgroup>
-                );
-              })}
-            </select>
+            <RanapBedTargetPicker
+              label="Bed Tujuan (Hanya READY)"
+              value={targetBedId}
+              onChange={setTargetBedId}
+              readyBeds={readyBeds}
+              intensiveBeds={intensiveBeds}
+              showFloorInGroup
+            />
             {isCrossZone && targetBed && (
               <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1.5">
                 Pindah lintas zona akan menutup segmen lama (PINDAH_ZONA + hitung LOS) dan membuka episode lanjutan di {targetBed.namaZona}.
@@ -992,7 +939,7 @@ export function RanapTransferModal({
           </div>
         </div>
 
-        <div className="px-6 py-4 border-t border-[#E6EEE9] dark:border-[#1E3129] flex justify-end gap-2">
+        <div className="px-6 py-4 border-t border-[#E6EEE9] dark:border-[#1E3129] flex justify-end gap-2 shrink-0 bg-white dark:bg-[#111D18]">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl border border-[#DCE5DF] dark:border-[#243B31] text-xs font-semibold cursor-pointer">
             Batal
           </button>

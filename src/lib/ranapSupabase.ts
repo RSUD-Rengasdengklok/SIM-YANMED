@@ -1,4 +1,8 @@
 import { supabase } from './supabase';
+import {
+  admitIntensiveEpisodeFromRanapSupabase,
+  listReadyIntensiveBedsSupabase,
+} from './ipiSupabase';
 import type {
   FatmawatiAsuhanJenis,
   FatmawatiAsuhanKondisi,
@@ -444,6 +448,51 @@ export async function handleRanapSupabaseRequest<T>(
     return { ranap } as unknown as T;
   }
 
+  if (rawPath === '/api/ranap/intensive-beds' && method === 'GET') {
+    const payload = await listReadyIntensiveBedsSupabase(user);
+    return payload as unknown as T;
+  }
+
+  if (rawPath === '/api/ranap/episodes/admit-intensive' && method === 'POST') {
+    if (!(user.unitCode === 'ALL' || ['RI', 'IGD', 'VK', 'ICU', 'IBS'].includes(user.unitCode))) {
+      throw new Error('Tidak memiliki izin melakukan admisi ke ruang intensif.');
+    }
+    const targetIpiBedId = String(body.targetIpiBedId || '').trim();
+    if (!targetIpiBedId) {
+      throw new Error('Bed ruang intensif tujuan wajib dipilih.');
+    }
+    const { episode, ipiBed, isReadmission } = await admitIntensiveEpisodeFromRanapSupabase(user, targetIpiBedId, {
+      noRm: body.noRm,
+      namaPasien: body.namaPasien,
+      nik: body.nik,
+      jenisKelamin: body.jenisKelamin,
+      tanggalLahir: body.tanggalLahir,
+      jenisJaminan: body.jenisJaminan,
+      asalMasuk: body.asalMasuk || 'IGD',
+      tglMasuk: body.tglMasuk || getTodayWibIso(),
+      jamMasuk: body.jamMasuk || getCurrentWibTime(),
+      sifMasuk: body.sifMasuk || 'SIF 1',
+      dpjpUtama: body.dpjp || body.dpjpUtama || '',
+      kodeIcd10: body.kodeIcd10 || '',
+      diagnosisMasuk: body.diagnosisMasuk || '',
+      alatBantuNapas: body.alatBantuNapas || 'Tanpa Alat',
+      statusInfeksius: body.statusPasien || 'Non Infeksius',
+      risikoJatuh: body.skorRisikoJatuh || '',
+      identifikasiPasien: body.identifikasiPasien || 'Ya',
+      catatanKlinis: body.catatanKlinis || '',
+    });
+    const [ranap, readyPayload] = await Promise.all([
+      loadRanapBundle(),
+      listReadyIntensiveBedsSupabase(user),
+    ]);
+    return {
+      ranap,
+      ipiEpisode: episode,
+      ...readyPayload,
+      message: `Pasien ${episode.namaPasien} berhasil didaftarkan langsung ke ${ipiBed.namaUnit} · ${ipiBed.noBed}${isReadmission ? ' (Terdeteksi Readmission)' : ''}.`,
+    } as unknown as T;
+  }
+
   // Update bed status (CLEANING -> READY or MAINTENANCE)
   const bedMatch = rawPath.match(/^\/api\/ranap\/beds\/([^/]+)$/);
   if (bedMatch && method === 'PATCH') {
@@ -619,19 +668,97 @@ export async function handleRanapSupabaseRequest<T>(
     return { ranap: await loadRanapBundle(), message: 'Data mutu & visite harian tersimpan.' } as unknown as T;
   }
 
-  // Transfer / Mutasi (uses atomic SECURITY DEFINER RPC so zone coordinators can move patients out to READY beds in other zones)
+  // Transfer / Mutasi (supports same-zone, cross-zone RPC, and integrated transfer to Intensive Care / IPI)
   const epTransferMatch = rawPath.match(/^\/api\/ranap\/episodes\/([^/]+)\/transfer$/);
   if (epTransferMatch && method === 'POST') {
     const id = decodeURIComponent(epTransferMatch[1]);
+    const targetIpiBedId = String(body.targetIpiBedId || '').trim();
     const targetBedId = String(body.targetBedId || '').trim();
-    const { data: epRow } = await sb.from('ranap_episodes').select('id, kode_zona, nama_zona, status_rawat').eq('id', id).single();
+    const { data: epRow } = await sb.from('ranap_episodes').select('*').eq('id', id).single();
     if (!epRow) throw new Error('Episode pasien tidak ditemukan.');
     if (!canWriteRanapZone(user, String(epRow.kode_zona) as RanapZoneCode)) {
       throw new Error(`Akses ditolak: Anda hanya dapat memutasi pasien dari zona milik Anda (${String(epRow.nama_zona)}).`);
     }
+    if (String(epRow.status_rawat) !== 'DIRAWAT') {
+      throw new Error('Hanya pasien berstatus DIRAWAT yang dapat dimutasi.');
+    }
 
     const tglMutasi = String(body.tglMutasi || getTodayWibIso()).slice(0, 10);
     const jamMutasi = String(body.jamMutasi || getCurrentWibTime()).slice(0, 5);
+
+    if (targetIpiBedId) {
+      const catatan = String(body.catatanKlinis || '').trim();
+      const { episode: ipiEp, ipiBed, isReadmission } = await admitIntensiveEpisodeFromRanapSupabase(
+        user,
+        targetIpiBedId,
+        {
+          noRm: epRow.no_rm,
+          namaPasien: epRow.nama_pasien,
+          nik: epRow.nik || '',
+          jenisKelamin: epRow.jenis_kelamin === 'Perempuan' ? 'P' : 'L',
+          tanggalLahir: epRow.tanggal_lahir || '',
+          jenisJaminan: epRow.jenis_jaminan || 'BPJS Kesehatan',
+          asalMasuk: epRow.nama_zona || 'Rawat Inap',
+          tglMasuk: tglMutasi,
+          jamMasuk: jamMutasi,
+          sifMasuk: String(body.sifMasuk || 'SIF 1'),
+          dpjpUtama: epRow.dpjp || '',
+          kodeIcd10: epRow.kode_icd10 || '',
+          diagnosisMasuk: epRow.diagnosis_masuk || '',
+          alatBantuNapas: String(body.alatBantuNapas || 'Tanpa Alat'),
+          statusInfeksius: epRow.status_pasien || 'Non Infeksius',
+          risikoJatuh: epRow.skor_risiko_jatuh || '',
+          identifikasiPasien: epRow.identifikasi_pasien || 'Ya',
+          catatanKlinis: catatan,
+        }
+      );
+
+      const nowIso = new Date().toISOString();
+      const prevCatatan = String(epRow.catatan_klinis || '').trim();
+      const nextCatatan = catatan
+        ? `${prevCatatan ? `${prevCatatan} | ` : ''}Mutasi ${ipiBed.kodeUnit}: ${catatan}`
+        : prevCatatan;
+
+      const { error: epErr } = await sb
+        .from('ranap_episodes')
+        .update({
+          status_rawat: 'PINDAH_ZONA',
+          tgl_keluar: tglMutasi,
+          jam_keluar: jamMutasi,
+          cara_keluar: `Pindah Ruang Intensif (${ipiBed.kodeUnit})`,
+          lama_dirawat_los: calculateLosDays(String(epRow.tgl_masuk), tglMutasi),
+          rencana_pulang: false,
+          catatan_klinis: nextCatatan,
+          updated_at: nowIso,
+        })
+        .eq('id', id);
+      if (epErr) throw new Error(epErr.message);
+
+      if (epRow.bed_id) {
+        const { error: bedErr } = await sb
+          .from('ranap_beds')
+          .update({
+            status_bed: 'CLEANING',
+            active_episode_id: null,
+            catatan_bed: `Pembersihan pasca mutasi ke ${ipiBed.kodeUnit} (${ipiBed.noBed})`,
+            updated_at: nowIso,
+          })
+          .eq('id', String(epRow.bed_id));
+        if (bedErr) throw new Error(bedErr.message);
+      }
+
+      const [ranap, readyPayload] = await Promise.all([
+        loadRanapBundle(),
+        listReadyIntensiveBedsSupabase(user),
+      ]);
+      return {
+        ranap,
+        ipiEpisode: ipiEp,
+        ...readyPayload,
+        message: `Mutasi ke ${ipiBed.namaUnit} · ${ipiBed.noBed} berhasil${isReadmission ? ' (Terdeteksi Readmission)' : ''}. Bed lama otomatis berstatus CLEANING.`,
+      } as unknown as T;
+    }
+
     const { data: rpcRes, error: rpcErr } = await sb.rpc('transfer_ranap_episode', {
       p_episode_id: id,
       p_target_bed_id: targetBedId,
