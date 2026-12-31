@@ -2164,7 +2164,25 @@ export interface RajalDailyComplianceCell {
   hasVisit: boolean;
   sensusClosed: boolean;
   visitCount: number;
-  status: 'LENGKAP' | 'PARSIAL' | 'BELUM' | 'LIBUR';
+  status: 'LENGKAP' | 'PARSIAL' | 'BELUM' | 'LIBUR' | 'MENDATANG';
+}
+
+export interface RajalAutoSensusPreview {
+  tanggal: string;
+  kodePoli: string;
+  totalKunjungan: number;
+  pasienBaru: number;
+  pasienLama: number;
+  batal: number;
+  wtrjNum: number;
+  wtrjDen: number;
+  wtrjPercent: number | null;
+  avgWtrjMenit: number | null;
+  rmeLengkap: number;
+  penunjangOrder: number;
+  jamBukaStatus: RajalJamBukaStatus | 'Belum Input';
+  jamAktual: string | null;
+  sensusClosed: boolean;
 }
 
 export interface RajalDailyComplianceRow {

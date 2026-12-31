@@ -24,6 +24,8 @@ import {
   type LabReportLog,
   type LabRujukanKeluar,
   type LabSdmKendalaLog,
+  type LabSensusShiftLog,
+  type LabShift,
   type LabSignatories,
   type LabStateBundle,
   type LabTestMaster,
@@ -408,6 +410,53 @@ export async function handleLabSupabaseRequest<T>(
     const next = [entry, ...state.pmiQcLogs];
     await writeLabState({ ...state, pmiQcLogs: next });
     return { log: entry, pmiQcLogs: next } as T;
+  }
+
+  // Konfirmasi Tutup Shift Lab (upsert by tanggal + sif)
+  if (rawPath === '/api/lab/sensus-shift' && method === 'POST') {
+    if (!canWriteLabOperations(profile)) throw new Error('Akses konfirmasi tutup shift ditolak.');
+    const state = await readLabState();
+    const incoming = body as unknown as Partial<LabSensusShiftLog>;
+    const tgl = String(incoming.tanggal || getLabWibToday()).slice(0, 10);
+    const [yStr, mStr] = tgl.split('-');
+    const tahun = Number(yStr) || new Date().getFullYear();
+    const bulan = Math.min(12, Math.max(1, Number(mStr) || 1));
+    const sif = (incoming.sif || 'SIF 1 Pagi') as LabShift;
+    const totalPasien = Number(incoming.totalPasienShift) || 0;
+    const entry: LabSensusShiftLog = {
+      idSensus: `SNS-${tgl.replace(/-/g, '')}-${sif.replace(/\s+/g, '')}`,
+      tanggal: tgl,
+      periodeBulan: bulan,
+      periodeTriwulan: getLabQuarter(bulan),
+      tahun,
+      sif,
+      petugasPj: String(incoming.petugasPj || profile?.namaLengkap || 'Petugas LAB').trim(),
+      totalPasienShift: totalPasien,
+      totalCito: Number(incoming.totalCito) || 0,
+      totalTestItem: Number(incoming.totalTestItem) || 0,
+      jmlNilaiKritis: Number(incoming.jmlNilaiKritis) || 0,
+      jmlSampelReject: Number(incoming.jmlSampelReject) || 0,
+      jmlRujukanLuar: Number(incoming.jmlRujukanLuar) || 0,
+      statusKonfirmasi:
+        incoming.statusKonfirmasi === 'Nihil Pemeriksaan' || incoming.statusKonfirmasi === 'Ada Pemeriksaan'
+          ? incoming.statusKonfirmasi
+          : totalPasien > 0
+            ? 'Ada Pemeriksaan'
+            : 'Nihil Pemeriksaan',
+      catatanOperanAlatReagen: String(incoming.catatanOperanAlatReagen || '').trim(),
+      timestampKonfirmasi: new Date().toISOString(),
+    };
+    const curr = Array.isArray(state.sensusShift) ? [...state.sensusShift] : [];
+    const idx = curr.findIndex((s) => s.tanggal === tgl && s.sif === sif);
+    let updated = false;
+    if (idx >= 0) {
+      curr[idx] = entry;
+      updated = true;
+    } else {
+      curr.unshift(entry);
+    }
+    await writeLabState({ ...state, sensusShift: curr });
+    return { log: entry, updated, sensusShift: curr } as T;
   }
 
   // SDM & Kendala / RTL

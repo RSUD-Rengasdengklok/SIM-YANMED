@@ -124,6 +124,8 @@ import {
   type LabReportLog,
   type LabRujukanKeluar,
   type LabSdmKendalaLog,
+  type LabSensusShiftLog,
+  type LabShift,
   type LabSignatories,
   type LabStateBundle,
   type LabTestMaster,
@@ -132,6 +134,7 @@ import {
   type NuhaMasterRow,
   type NuhaRikjangRow,
 } from './src/shared/lab.ts';
+import { mergeDoctorSipByName } from './src/shared/labDokterPengirim.ts';
 import {
   buildPublicTvSummary,
   calculateLosDays,
@@ -366,6 +369,15 @@ function saveState(next: PersistedState): void {
 }
 
 let state: PersistedState = loadState();
+
+// Deduplicating upsert: enrich missing SIP numbers on existing doctors & append only truly new doctors
+if (state.master && Array.isArray(state.master.dokterList)) {
+  const dokSync = mergeDoctorSipByName(state.master.dokterList);
+  if (dokSync.enrichedSipCount > 0 || dokSync.addedCount > 0) {
+    state.master.dokterList = dokSync.merged;
+    saveState(state);
+  }
+}
 
 // Ensure the 5 Rawat Inap zone coordinator accounts exist in demo mode even when loading an older state file
 if (!SUPABASE_CONFIGURED) {
@@ -7957,6 +7969,58 @@ app.post('/api/lab/pmi-qc', requireAuth, requireLabAccess, (req: AuthedRequest, 
   broadcastEvent('lab:updated', { action: 'pmi_saved' }, 'ALL');
   broadcastEvent('pmkp:updated', { action: 'lab_synced' }, 'ALL');
   res.json({ log: entry, pmiQcLogs: lab.pmiQcLogs });
+});
+
+app.post('/api/lab/sensus-shift', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteLabOperations(user)) {
+    res.status(403).json({ error: 'Akses konfirmasi tutup shift ditolak.' });
+    return;
+  }
+  const lab = ensureLabState();
+  const incoming = req.body as Partial<LabSensusShiftLog>;
+  const tgl = String(incoming.tanggal || getLabWibToday()).slice(0, 10);
+  const [yStr, mStr] = tgl.split('-');
+  const tahun = Number(yStr) || new Date().getFullYear();
+  const bulan = Math.min(12, Math.max(1, Number(mStr) || 1));
+  const sif = (incoming.sif || 'SIF 1 Pagi') as LabShift;
+  const totalPasien = Number(incoming.totalPasienShift) || 0;
+  const entry: LabSensusShiftLog = {
+    idSensus: `SNS-${tgl.replace(/-/g, '')}-${sif.replace(/\s+/g, '')}`,
+    tanggal: tgl,
+    periodeBulan: bulan,
+    periodeTriwulan: getLabQuarter(bulan),
+    tahun,
+    sif,
+    petugasPj: String(incoming.petugasPj || user.namaLengkap).trim() || user.namaLengkap,
+    totalPasienShift: totalPasien,
+    totalCito: Number(incoming.totalCito) || 0,
+    totalTestItem: Number(incoming.totalTestItem) || 0,
+    jmlNilaiKritis: Number(incoming.jmlNilaiKritis) || 0,
+    jmlSampelReject: Number(incoming.jmlSampelReject) || 0,
+    jmlRujukanLuar: Number(incoming.jmlRujukanLuar) || 0,
+    statusKonfirmasi:
+      incoming.statusKonfirmasi === 'Nihil Pemeriksaan' || incoming.statusKonfirmasi === 'Ada Pemeriksaan'
+        ? incoming.statusKonfirmasi
+        : totalPasien > 0
+          ? 'Ada Pemeriksaan'
+          : 'Nihil Pemeriksaan',
+    catatanOperanAlatReagen: String(incoming.catatanOperanAlatReagen || '').trim(),
+    timestampKonfirmasi: new Date().toISOString(),
+  };
+  if (!Array.isArray(lab.sensusShift)) lab.sensusShift = [];
+  const existIdx = lab.sensusShift.findIndex((s) => s.tanggal === tgl && s.sif === sif);
+  let updated = false;
+  if (existIdx >= 0) {
+    lab.sensusShift[existIdx] = entry;
+    updated = true;
+  } else {
+    lab.sensusShift.unshift(entry);
+  }
+  lab.updatedAt = new Date().toISOString();
+  saveState(state);
+  broadcastEvent('lab:updated', { action: 'sensus_shift_saved' }, 'ALL');
+  res.json({ log: entry, updated, sensusShift: lab.sensusShift });
 });
 
 app.post('/api/lab/sdm-kendala', requireAuth, requireLabAccess, (req: AuthedRequest, res) => {

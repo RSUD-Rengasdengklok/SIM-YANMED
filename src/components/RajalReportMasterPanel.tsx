@@ -249,20 +249,20 @@ export function RajalReportPanel({
             <tbody className="divide-y divide-slate-200 font-mono tabular-nums">
               {(
                 [
-                  ['INM-05 · WTRJ ≤60 mnt', analytics.kpi.wtrjNum, analytics.kpi.wtrjDen, analytics.kpi.wtrjPercent, 80],
-                  ['IMU-RJ-02 · Jam Buka Poli', analytics.kpi.jamBukaNum, analytics.kpi.jamBukaDen, analytics.kpi.jamBukaPercent, 100],
-                  ['INM-03 · Identifikasi Pasien', analytics.kpi.idNum, analytics.kpi.idDen, analytics.kpi.idPercent, 100],
-                  ['Kelengkapan RME 24 Jam', analytics.clinicalStrip.rmeNum, analytics.clinicalStrip.rmeDen, analytics.clinicalStrip.rmeLengkapPercent, 100],
-                  ['Asesmen Risiko Jatuh', analytics.clinicalStrip.jatuhNum, analytics.clinicalStrip.jatuhDen, analytics.clinicalStrip.risikoJatuhPercent, 100],
+                  ['INM-05 · WTRJ ≤60 mnt', analytics.kpi.wtrjNum, analytics.kpi.wtrjDen, analytics.kpi.wtrjPercent, 80, '≥80%'],
+                  ['IMU-RJ-02 · Jam Buka Poli', analytics.kpi.jamBukaNum, analytics.kpi.jamBukaDen, analytics.kpi.jamBukaPercent, 100, '100%'],
+                  ['INM-03 · Identifikasi Pasien', analytics.kpi.idNum, analytics.kpi.idDen, analytics.kpi.idPercent, 100, '100%'],
+                  ['Kelengkapan RME 24 Jam', analytics.clinicalStrip.rmeNum, analytics.clinicalStrip.rmeDen, analytics.clinicalStrip.rmeLengkapPercent, 100, '100%'],
+                  ['Asesmen Risiko Jatuh', analytics.clinicalStrip.jatuhNum, analytics.clinicalStrip.jatuhDen, analytics.clinicalStrip.risikoJatuhPercent, 100, '100%'],
                 ] as const
-              ).map(([name, n, d, pct, tgt]) => {
+              ).map(([name, n, d, pct, tgt, tgtLabel]) => {
                 const ok = pct !== null && pct >= tgt;
                 return (
                   <tr key={name}>
                     <td className="px-2.5 py-1.5 font-sans font-medium text-slate-900">{name}</td>
                     <td className="px-2.5 py-1.5 text-right">{n} / {d}</td>
                     <td className="px-2.5 py-1.5 text-right font-bold">{fmtPct(pct)}</td>
-                    <td className="px-2.5 py-1.5 text-right">{tgt === 80 ? '≥80%' : '100%'}</td>
+                    <td className="px-2.5 py-1.5 text-right">{tgtLabel}</td>
                     <td
                       className={`px-2.5 py-1.5 text-center font-sans font-bold ${
                         pct === null
@@ -277,6 +277,25 @@ export function RajalReportPanel({
                   </tr>
                 );
               })}
+              <tr>
+                <td className="px-2.5 py-1.5 font-sans font-medium text-slate-900">Kepuasan Pasien (Indeks IKM)</td>
+                <td className="px-2.5 py-1.5 text-right">-</td>
+                <td className="px-2.5 py-1.5 text-right font-bold">
+                  {analytics.ikmAvg === null ? '-' : analytics.ikmAvg.toFixed(2)}
+                </td>
+                <td className="px-2.5 py-1.5 text-right">≥76,61</td>
+                <td
+                  className={`px-2.5 py-1.5 text-center font-sans font-bold ${
+                    analytics.ikmAvg === null
+                      ? 'text-slate-500'
+                      : analytics.ikmAvg >= 76.61
+                        ? 'text-emerald-700'
+                        : 'text-rose-600'
+                  }`}
+                >
+                  {analytics.ikmAvg === null ? 'TDD' : analytics.ikmAvg >= 76.61 ? 'TERCAPAI' : 'EVALUASI'}
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>

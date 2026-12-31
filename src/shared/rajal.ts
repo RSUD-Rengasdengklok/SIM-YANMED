@@ -2,9 +2,11 @@ import {
   RajalAnalyticsResult,
   RajalAnnualCategoryKey,
   RajalAnnualSeriesMatrix,
+  RajalAutoSensusPreview,
   RajalDailyComplianceCell,
   RajalDailyComplianceRow,
   RajalDpjpStat,
+  RajalJamBuka,
   RajalJamBukaStatus,
   RajalJenisInsiden,
   RajalMonthlyMatrixRow,
@@ -16,8 +18,11 @@ import {
   RajalPublicTvPoliCard,
   RajalRefItem,
   RajalReminderItem,
+  RajalSensus,
+  RajalSesiPelayanan,
   RajalStateBundle,
   RajalTriwulan,
+  RajalVisit,
   RajalYesNo,
   UserProfile,
 } from './types';
@@ -416,6 +421,49 @@ export function timeToMinutes(hhmm: string | null | undefined): number | null {
   const mm = Number(match[2]);
   if (!Number.isFinite(hh) || !Number.isFinite(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
   return hh * 60 + mm;
+}
+
+export function detectRajalSesiFromTime(hhmm: string | null | undefined): RajalSesiPelayanan {
+  const m = timeToMinutes(hhmm);
+  if (m === null) return 'Pagi';
+  return m < 11 * 60 + 30 ? 'Pagi' : 'Siang';
+}
+
+export function computeRajalAutoSensusPreview(
+  visits: RajalVisit[],
+  jamBuka: RajalJamBuka[],
+  sensus: RajalSensus[],
+  tanggal: string,
+  kodePoli: string
+): RajalAutoSensusPreview {
+  const allRows = visits.filter((v) => v.tanggal === tanggal && v.kodePoli === kodePoli);
+  const activeRows = allRows.filter((v) => v.statusKunjungan !== 'Batal');
+  const wRows = activeRows.filter((v) => !v.eksklusiWtrj && v.wtrjMenit !== null);
+  const wNum = wRows.filter((v) => (v.wtrjMenit ?? 999) <= 60).length;
+  const wAvg =
+    wRows.length > 0
+      ? Number((wRows.reduce((s, v) => s + (v.wtrjMenit ?? 0), 0) / wRows.length).toFixed(1))
+      : null;
+  const jb = jamBuka.find((j) => j.tanggal === tanggal && j.kodePoli === kodePoli);
+  const sn = sensus.find((s) => s.tanggal === tanggal && s.kodePoli === kodePoli);
+
+  return {
+    tanggal,
+    kodePoli,
+    totalKunjungan: activeRows.length,
+    pasienBaru: activeRows.filter((v) => v.jenisPasien === 'Baru').length,
+    pasienLama: activeRows.filter((v) => v.jenisPasien === 'Lama').length,
+    batal: allRows.length - activeRows.length,
+    wtrjNum: wNum,
+    wtrjDen: wRows.length,
+    wtrjPercent: wRows.length > 0 ? Number(((wNum / wRows.length) * 100).toFixed(1)) : null,
+    avgWtrjMenit: wAvg,
+    rmeLengkap: activeRows.filter((v) => v.rmeLengkap24j).length,
+    penunjangOrder: activeRows.filter((v) => v.penunjangLab || v.penunjangRad || v.penunjangFarmasi).length,
+    jamBukaStatus: jb ? jb.status : 'Belum Input',
+    jamAktual: jb ? jb.jamAktual : null,
+    sensusClosed: Boolean(sn),
+  };
 }
 
 export function diffMinutes(startHhmm: string, endHhmm: string): number | null {
@@ -923,6 +971,7 @@ export function computeRajalAnalytics(
         : month > 0
           ? month
           : new Date().getMonth() + 1;
+  const todayWib = getWibToday();
   const daysInMonth = new Date(year, targetMonth, 0).getDate();
   const dailyCompliance: RajalDailyComplianceRow[] = activePolis
     .filter((p) => p.isKlinis && poliFilter(p.kodePoli))
@@ -940,6 +989,8 @@ export function computeRajalAnalytics(
         const sensusClosed = state.sensus.some((s) => s.tanggal === dateStr && s.kodePoli === p.kodePoli);
         if (isWeekend) {
           days.push({ day: d, dateStr, jamBukaOk: jb, hasVisit: visitCount > 0, sensusClosed, visitCount, status: 'LIBUR' });
+        } else if (dateStr > todayWib) {
+          days.push({ day: d, dateStr, jamBukaOk: jb, hasVisit: visitCount > 0, sensusClosed, visitCount, status: 'MENDATANG' });
         } else {
           totalWorkDays += 1;
           if (sensusClosed) closedDays += 1;
@@ -953,7 +1004,7 @@ export function computeRajalAnalytics(
         days,
         closedDays,
         totalWorkDays,
-        compliancePercent: pct(closedDays, totalWorkDays) ?? 0,
+        compliancePercent: totalWorkDays > 0 ? pct(closedDays, totalWorkDays) ?? 0 : 0,
       };
     });
 

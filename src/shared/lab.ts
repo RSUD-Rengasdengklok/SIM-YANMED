@@ -313,11 +313,55 @@ export interface LabReportLog {
   catatan: string;
 }
 
+export interface LabSensusShiftLog {
+  idSensus: string;
+  tanggal: string; // YYYY-MM-DD
+  periodeBulan: number;
+  periodeTriwulan: number;
+  tahun: number;
+  sif: LabShift;
+  petugasPj: string;
+  totalPasienShift: number;
+  totalCito: number;
+  totalTestItem: number;
+  jmlNilaiKritis: number;
+  jmlSampelReject: number;
+  jmlRujukanLuar: number;
+  statusKonfirmasi: 'Ada Pemeriksaan' | 'Nihil Pemeriksaan';
+  catatanOperanAlatReagen: string;
+  timestampKonfirmasi: string;
+}
+
+export interface LabAutoSensusPreview {
+  tanggal: string;
+  sif: LabShift;
+  totalPasienShift: number;
+  totalCito: number;
+  totalTestItem: number;
+  jmlNilaiKritis: number;
+  jmlSampelReject: number;
+  jmlRujukanLuar: number;
+  statusKonfirmasi: 'Ada Pemeriksaan' | 'Nihil Pemeriksaan';
+}
+
+export interface LabComplianceDayRow {
+  tanggal: string; // YYYY-MM-DD
+  sif1: 'TERKONFIRMASI' | 'BELUM';
+  sif2: 'TERKONFIRMASI' | 'BELUM';
+  sif3: 'TERKONFIRMASI' | 'BELUM';
+  pmi: 'PATUH' | 'EVALUASI' | 'BELUM';
+  sif1Pasien: number;
+  sif2Pasien: number;
+  sif3Pasien: number;
+  suhuKulkas?: number;
+}
+
 export interface LabStateBundle {
   transactions: LabTransaction[];
   kritisLogs: LabCriticalTbakLog[];
   rujukanKeluar?: LabRujukanKeluar[];
   auditSkp?: LabAuditSkpPetugas[];
+  sensusShift?: LabSensusShiftLog[];
   pmiQcLogs: LabPmiQcLog[];
   sdmKendala: LabSdmKendalaLog[];
   masterTests: LabTestMaster[];
@@ -1919,6 +1963,76 @@ export function computeLabPmkpSyncMetrics(state: LabStateBundle, year: number, m
     zeroNsiNum: mPmi.filter((p) => (Number(p.insidenTertusukJarumNsi) || 0) === 0).length,
     zeroNsiDen: mPmi.length,
   };
+}
+
+// ================= AUTO SENSUS SHIFT & 14-DAY COMPLIANCE ===================
+
+export function computeAutoSensusLabPreview(
+  transactions: LabTransaction[],
+  tanggal: string,
+  sif: LabShift
+): LabAutoSensusPreview {
+  const tgl = (tanggal || getLabWibToday()).slice(0, 10);
+  const rows = transactions.filter((r) => r.tanggalDaftar === tgl && r.sif === sif);
+  let totalCito = 0;
+  let totalTestItem = 0;
+  let jmlNilaiKritis = 0;
+  let jmlSampelReject = 0;
+  let jmlRujukanLuar = 0;
+  for (const r of rows) {
+    totalTestItem += Number(r.jumlahParameterTest) || (Array.isArray(r.daftarPemeriksaan) ? r.daftarPemeriksaan.length : 0);
+    if (r.jenisRequest === 'CITO') totalCito += 1;
+    if (r.adaNilaiKritis) jmlNilaiKritis += 1;
+    if (String(r.statusSampel || '').toLowerCase().includes('reject')) jmlSampelReject += 1;
+    if (r.statusRujukanLuar) jmlRujukanLuar += 1;
+  }
+  return {
+    tanggal: tgl,
+    sif,
+    totalPasienShift: rows.length,
+    totalCito,
+    totalTestItem,
+    jmlNilaiKritis,
+    jmlSampelReject,
+    jmlRujukanLuar,
+    statusKonfirmasi: rows.length > 0 ? 'Ada Pemeriksaan' : 'Nihil Pemeriksaan',
+  };
+}
+
+export function computeLabComplianceMatrix14Days(
+  sensusShift: LabSensusShiftLog[] = [],
+  pmiQcLogs: LabPmiQcLog[] = [],
+  todayYmd: string = getLabWibToday()
+): LabComplianceDayRow[] {
+  const baseDate = new Date(`${todayYmd.slice(0, 10)}T00:00:00Z`);
+  const rows: LabComplianceDayRow[] = [];
+  for (let offset = 0; offset < 14; offset += 1) {
+    const d = new Date(baseDate.getTime() - offset * 86400000);
+    const tgl = d.toISOString().slice(0, 10);
+    const daySensus = sensusShift.filter((s) => s.tanggal === tgl);
+    const s1 = daySensus.find((s) => s.sif === 'SIF 1 Pagi');
+    const s2 = daySensus.find((s) => s.sif === 'SIF 2 Sore');
+    const s3 = daySensus.find((s) => s.sif === 'SIF 3 Malam');
+    const dayPmi = pmiQcLogs.filter((p) => p.tanggal === tgl);
+    let pmiStatus: LabComplianceDayRow['pmi'] = 'BELUM';
+    let suhuKulkas: number | undefined;
+    if (dayPmi.length > 0) {
+      suhuKulkas = dayPmi[0].suhuKulkasReagenC;
+      pmiStatus = dayPmi.every((p) => p.statusPmiHarian === 'Patuh') ? 'PATUH' : 'EVALUASI';
+    }
+    rows.push({
+      tanggal: tgl,
+      sif1: s1 ? 'TERKONFIRMASI' : 'BELUM',
+      sif2: s2 ? 'TERKONFIRMASI' : 'BELUM',
+      sif3: s3 ? 'TERKONFIRMASI' : 'BELUM',
+      pmi: pmiStatus,
+      sif1Pasien: s1?.totalPasienShift ?? 0,
+      sif2Pasien: s2?.totalPasienShift ?? 0,
+      sif3Pasien: s3?.totalPasienShift ?? 0,
+      suhuKulkas,
+    });
+  }
+  return rows;
 }
 
 // =============================== CSV HELPER ================================

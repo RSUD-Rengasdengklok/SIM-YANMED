@@ -23,6 +23,7 @@ import {
   type LabRujukanKeluar,
   type LabStateBundle,
 } from '../shared/lab';
+import { buildLabDokterOptions } from '../shared/labDokterPengirim';
 
 interface LabRujukanKeluarPanelProps {
   state: LabStateBundle;
@@ -98,6 +99,14 @@ export function LabRujukanKeluarPanel({
     });
     return Array.from(s).sort();
   }, [allRows]);
+
+  const dokterOptions = useMemo(() => {
+    const extra: string[] = [
+      ...allRows.map((r) => r.dokterPengirim),
+      ...state.transactions.map((t) => t.dokterPengirim),
+    ];
+    return buildLabDokterOptions(extra);
+  }, [allRows, state.transactions]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -620,10 +629,19 @@ export function LabRujukanKeluarPanel({
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Dokter Pengirim</label>
                   <input
+                    list="lab-ruj-dokter-list"
                     value={form.dokterPengirim}
                     onChange={(e) => setForm({ ...form, dokterPengirim: e.target.value })}
+                    placeholder="Pilih atau ketik dr. ..."
                     className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F] dark:text-slate-100"
                   />
+                  <datalist id="lab-ruj-dokter-list">
+                    {dokterOptions.map((d) => (
+                      <option key={`${d.kode}-${d.nama}`} value={d.nama}>
+                        {d.smf}
+                      </option>
+                    ))}
+                  </datalist>
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Asal Ruangan</label>

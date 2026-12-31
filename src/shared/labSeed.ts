@@ -218,6 +218,11 @@ export function ensureLabStateUpgraded(bundle: LabStateBundle): { state: LabStat
     changed = true;
   }
 
+  if (!Array.isArray(next.sensusShift)) {
+    next = { ...next, sensusShift: [] };
+    changed = true;
+  }
+
   if (next.signatories && next.signatories.pejabatMengetahuiLabel === undefined) {
     next = {
       ...next,

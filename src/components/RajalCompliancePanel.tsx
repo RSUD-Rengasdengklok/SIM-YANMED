@@ -2,11 +2,14 @@ import { FormEvent, useMemo, useState } from 'react';
 import { CheckCircle2, ClipboardCheck, Pencil, Plus, Trash2 } from 'lucide-react';
 import type {
   RajalAnalyticsResult,
+  RajalJamBuka,
   RajalPoli,
+  RajalSensus,
   RajalSkpKendalaLog,
   RajalSkpLogCategory,
+  RajalVisit,
 } from '../shared/types';
-import { getWibToday, RAJAL_SKP_ITEMS } from '../shared/rajal';
+import { computeRajalAutoSensusPreview, getWibToday, RAJAL_SKP_ITEMS } from '../shared/rajal';
 import { formatDmy } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
 
@@ -21,6 +24,9 @@ export function RajalCompliancePanel({
   analytics,
   polis,
   logs,
+  visits = [],
+  jamBuka = [],
+  sensus = [],
   canEdit,
   canDelete,
   onAddLog,
@@ -32,6 +38,9 @@ export function RajalCompliancePanel({
   analytics: RajalAnalyticsResult;
   polis: RajalPoli[];
   logs: RajalSkpKendalaLog[];
+  visits?: RajalVisit[];
+  jamBuka?: RajalJamBuka[];
+  sensus?: RajalSensus[];
   canEdit: boolean;
   canDelete: boolean;
   onAddLog: () => void;
@@ -47,6 +56,11 @@ export function RajalCompliancePanel({
   const [closing, setClosing] = useState(false);
 
   const [catFilter, setCatFilter] = useState<'ALL' | RajalSkpLogCategory>('ALL');
+
+  const autoSensus = useMemo(
+    () => computeRajalAutoSensusPreview(visits, jamBuka, sensus, sensusDate, sensusPoli),
+    [visits, jamBuka, sensus, sensusDate, sensusPoli]
+  );
 
   const filteredLogs = useMemo(() => {
     return logs.filter((l) => {
@@ -99,6 +113,12 @@ export function RajalCompliancePanel({
   };
 
   const dayList = analytics.dailyCompliance[0]?.days ?? [];
+  const ikmStatus =
+    analytics.ikmAvg === null
+      ? { label: 'TDD', cls: 'text-[#55695E] dark:text-[#9BB2A5]' }
+      : analytics.ikmAvg >= 76.61
+        ? { label: 'TERCAPAI', cls: 'text-[#15803D] dark:text-emerald-400' }
+        : { label: 'EVALUASI', cls: 'text-rose-600 dark:text-rose-400' };
 
   return (
     <div className="space-y-5">
@@ -106,9 +126,9 @@ export function RajalCompliancePanel({
       {canEdit && (
         <form
           onSubmit={handleCloseSensus}
-          className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4"
+          className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] p-4 space-y-3"
         >
-          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white flex items-center gap-2">
                 <ClipboardCheck className="w-4 h-4 text-[#15803D] dark:text-emerald-400" />
@@ -118,6 +138,9 @@ export function RajalCompliancePanel({
                 Ideal ditutup maksimal pukul 14:00 WIB untuk memenuhi kepatuhan harian dan menonaktifkan pengingat.
               </p>
             </div>
+            <span className="text-[11px] font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5]">
+              Tgl Indonesia: {formatDmy(sensusDate)}
+            </span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
             <input
@@ -153,8 +176,58 @@ export function RajalCompliancePanel({
               disabled={closing}
               className="md:col-span-2 px-4 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] disabled:opacity-60 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
             >
-              {closing ? 'Menyimpan...' : 'Tutup Poli'}
+              {closing ? 'Menyimpan...' : autoSensus.sensusClosed ? 'Perbarui Sensus' : 'Tutup Poli'}
             </button>
+          </div>
+
+          {/* Pratinjau Angka Otomatis (Tarik Angka Otomatis) */}
+          <div className="pt-2.5 border-t border-[#E6EEE9] dark:border-[#1E3129] flex flex-wrap items-center justify-between gap-x-5 gap-y-1.5 text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono tabular-nums">
+              <span className="font-sans font-semibold text-[#0F1E17] dark:text-white">
+                Pratinjau Otomatis:
+              </span>
+              <span>
+                Kunj. <strong className="text-[#0F1E17] dark:text-white">{autoSensus.totalKunjungan}</strong>{' '}
+                (B {autoSensus.pasienBaru} / L {autoSensus.pasienLama})
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                WTRJ ≤60m{' '}
+                <strong className={autoSensus.wtrjPercent === null ? '' : autoSensus.wtrjPercent >= 80 ? 'text-[#15803D] dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
+                  {fmtPct(autoSensus.wtrjPercent)}
+                </strong>
+                {autoSensus.avgWtrjMenit !== null ? ` (rata ${autoSensus.avgWtrjMenit}m)` : ''}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                RME 24J <strong className="text-[#0F1E17] dark:text-white">{autoSensus.rmeLengkap}</strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Penunjang <strong className="text-[#0F1E17] dark:text-white">{autoSensus.penunjangOrder}</strong>
+              </span>
+              {autoSensus.batal > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Batal <strong className="text-rose-600 dark:text-rose-400">{autoSensus.batal}</strong>
+                  </span>
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-2 font-sans">
+              <span>
+                Jam Buka:{' '}
+                <strong className={autoSensus.jamBukaStatus === 'Belum Input' ? 'text-amber-600 dark:text-amber-400' : 'text-[#0F1E17] dark:text-white'}>
+                  {autoSensus.jamBukaStatus}
+                  {autoSensus.jamAktual ? ` (${autoSensus.jamAktual})` : ''}
+                </strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className={autoSensus.sensusClosed ? 'font-bold text-[#15803D] dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400 font-semibold'}>
+                {autoSensus.sensusClosed ? 'Sudah Ditutup' : 'Belum Ditutup'}
+              </span>
+            </div>
           </div>
         </form>
       )}
@@ -167,7 +240,7 @@ export function RajalCompliancePanel({
               Matriks Kepatuhan Input Harian (31 Hari)
             </h3>
             <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-              Hijau = Lengkap (Jam Buka + Tutup Sensus) · Kuning = Parsial · Abu = Belum Input · Kosong = Akhir Pekan
+              Hijau = Lengkap (Jam Buka + Tutup Sensus) · Kuning = Parsial · Abu = Belum Input · Tanggal mendatang &amp; akhir pekan tidak dihitung penalti
             </p>
           </div>
           <div className="flex items-center gap-3 text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
@@ -179,6 +252,9 @@ export function RajalCompliancePanel({
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="w-2.5 h-2.5 rounded-xs bg-[#E2E8F0] dark:bg-[#243B31]" /> Belum
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-xs border border-dashed border-[#CBD5E1] dark:border-[#334E42]" /> Mendatang
             </span>
           </div>
         </div>
@@ -211,11 +287,13 @@ export function RajalCompliancePanel({
                           ? 'bg-amber-400 text-[#0F1E17]'
                           : cell.status === 'LIBUR'
                             ? 'bg-transparent text-[#94A3B8]'
-                            : 'bg-[#E2E8F0] dark:bg-[#243B31] text-transparent';
+                            : cell.status === 'MENDATANG'
+                              ? 'border border-dashed border-[#CBD5E1] dark:border-[#334E42] text-transparent'
+                              : 'bg-[#E2E8F0] dark:bg-[#243B31] text-transparent';
                     return (
                       <td key={cell.day} className="px-0.5 py-1.5 text-center">
                         <span
-                          title={`${row.namaPoli} · ${cell.dateStr} · ${cell.status} (${cell.visitCount} kunj.)`}
+                          title={`${row.namaPoli} · ${formatDmy(cell.dateStr)} · ${cell.status} (${cell.visitCount} kunj.)`}
                           className={`inline-flex items-center justify-center w-4 h-4 rounded-xs text-[9px] font-mono ${cls}`}
                         >
                           {cell.status === 'LIBUR' ? '·' : cell.status === 'LENGKAP' ? '✓' : ''}
@@ -224,7 +302,7 @@ export function RajalCompliancePanel({
                     );
                   })}
                   <td className="px-3 py-2 text-right font-mono tabular-nums font-bold text-[#0F1E17] dark:text-white whitespace-nowrap">
-                    {row.compliancePercent.toFixed(0)}%
+                    {row.totalWorkDays > 0 ? `${row.compliancePercent.toFixed(0)}%` : '-'}
                     <span className="text-[10px] font-normal text-[#55695E] dark:text-[#9BB2A5] ml-1">
                       ({row.closedDays}/{row.totalWorkDays})
                     </span>
@@ -268,7 +346,10 @@ export function RajalCompliancePanel({
           );
         })}
         <div className="rounded-2xl bg-[#ECFDF5] dark:bg-[#0E2B20] border border-[#BBF7D0] dark:border-[#1E4D3A] p-3">
-          <div className="text-[11px] font-bold text-[#065F46] dark:text-emerald-300">Indeks IKM</div>
+          <div className="flex items-center justify-between gap-1 text-[11px] font-bold text-[#065F46] dark:text-emerald-300">
+            <span>Indeks IKM</span>
+            <span className={`font-sans text-[10px] font-bold ${ikmStatus.cls}`}>{ikmStatus.label}</span>
+          </div>
           <div className="text-xl font-extrabold font-mono tabular-nums mt-1 text-[#064E3B] dark:text-white">
             {analytics.ikmAvg === null ? '-' : analytics.ikmAvg.toFixed(2)}
           </div>

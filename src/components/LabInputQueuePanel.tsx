@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Clock, Plus, Search, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ChevronDown, CheckCircle2, Clock, Plus, Search, Trash2, X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import {
   formatRupiah,
@@ -13,6 +13,7 @@ import {
   type LabStateBundle,
   type LabTransaction,
 } from '../shared/lab';
+import { buildLabDokterOptions } from '../shared/labDokterPengirim';
 
 interface LabInputQueuePanelProps {
   state: LabStateBundle;
@@ -61,6 +62,48 @@ export function LabInputQueuePanel({
   const [testSearch, setTestSearch] = useState('');
   const [catFilter, setCatFilter] = useState('ALL');
   const [submitting, setSubmitting] = useState(false);
+
+  // Searchable Dokter Pengirim combobox
+  const [dokterOpen, setDokterOpen] = useState(false);
+  const [customDokterList, setCustomDokterList] = useState<string[]>([]);
+  const dokterBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const onDocClick = (ev: MouseEvent) => {
+      if (dokterBoxRef.current && !dokterBoxRef.current.contains(ev.target as Node)) {
+        setDokterOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const allDokterOptions = useMemo(() => {
+    const extra: string[] = [
+      ...customDokterList,
+      ...state.referensi.filter((r) => r.kategori === 'DPJP_LAB').map((r) => r.nilai),
+      ...state.transactions.map((t) => t.dokterPengirim),
+    ];
+    return buildLabDokterOptions(extra);
+  }, [customDokterList, state.referensi, state.transactions]);
+
+  const filteredDokterOptions = useMemo(() => {
+    const q = dokterPengirim.trim().toLowerCase();
+    if (!q) return allDokterOptions;
+    return allDokterOptions.filter(
+      (d) =>
+        d.nama.toLowerCase().includes(q) ||
+        d.smf.toLowerCase().includes(q) ||
+        d.kode.toLowerCase().includes(q) ||
+        d.sip.toLowerCase().includes(q)
+    );
+  }, [allDokterOptions, dokterPengirim]);
+
+  const exactDokterMatch = useMemo(() => {
+    const q = dokterPengirim.trim().toLowerCase();
+    if (!q) return true;
+    return allDokterOptions.some((d) => d.nama.toLowerCase() === q);
+  }, [allDokterOptions, dokterPengirim]);
 
   // Modal quick validate / TBAK trigger
   const [tbakModalTx, setTbakModalTx] = useState<LabTransaction | null>(null);
@@ -146,6 +189,10 @@ export function LabInputQueuePanel({
           statusPenyerahanHasil: 'Belum Diserahkan',
         }),
       });
+      const usedDokter = dokterPengirim.trim();
+      if (usedDokter && usedDokter !== '-' && !allDokterOptions.some((d) => d.nama.toLowerCase() === usedDokter.toLowerCase())) {
+        setCustomDokterList((prev) => [...prev, usedDokter]);
+      }
       setNoRm('');
       setNamaPasien('');
       setNik('');
@@ -347,9 +394,76 @@ export function LabInputQueuePanel({
                 {analisList.map((a) => <option key={a.id} value={a.nilai}>{a.nilai}</option>)}
               </select>
             </div>
-            <div>
+            <div ref={dokterBoxRef} className="relative">
               <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Dokter Pengirim</label>
-              <input value={dokterPengirim} onChange={(e) => setDokterPengirim(e.target.value)} placeholder="dr. ..." className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs dark:border-white/10 dark:bg-[#09130F] dark:text-white" />
+              <div className="relative">
+                <input
+                  value={dokterPengirim}
+                  autoComplete="off"
+                  onFocus={() => setDokterOpen(true)}
+                  onChange={(e) => {
+                    setDokterPengirim(e.target.value);
+                    setDokterOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setDokterOpen(false);
+                  }}
+                  placeholder="Pilih 20 dokter atau ketik dr. ..."
+                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-2.5 pr-7 text-xs dark:border-white/10 dark:bg-[#09130F] dark:text-white"
+                />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => setDokterOpen((v) => !v)}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  aria-label="Tampilkan daftar dokter pengirim"
+                >
+                  <ChevronDown className={`h-3.5 w-3.5 transition ${dokterOpen ? 'rotate-180' : ''}`} />
+                </button>
+              </div>
+              {dokterOpen && (
+                <div className="absolute left-0 right-0 z-30 mt-1 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg dark:border-white/15 dark:bg-[#0F1E18]">
+                  {filteredDokterOptions.length > 0 ? (
+                    filteredDokterOptions.map((d) => (
+                      <button
+                        key={`${d.kode}-${d.nama}`}
+                        type="button"
+                        onClick={() => {
+                          setDokterPengirim(d.nama);
+                          setDokterOpen(false);
+                        }}
+                        className="flex w-full items-start justify-between gap-2 border-b border-slate-100 px-3 py-2 text-left text-[11px] last:border-b-0 hover:bg-emerald-50 dark:border-white/5 dark:hover:bg-emerald-950/40"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-slate-800 dark:text-slate-100">{d.nama}</p>
+                          <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                            {d.smf}{d.sip ? ` · SIP: ${d.sip}` : ''}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-mono text-[9px] font-semibold text-[#0F766E] dark:text-teal-300">
+                          {d.kode}
+                        </span>
+                      </button>
+                    ))
+                  ) : (
+                    <div className="px-3 py-2 text-[11px] text-slate-400">Tidak ada dokter cocok di daftar resmi.</div>
+                  )}
+                  {!exactDokterMatch && dokterPengirim.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const val = dokterPengirim.trim();
+                        setCustomDokterList((prev) => [...prev, val]);
+                        setDokterPengirim(val);
+                        setDokterOpen(false);
+                      }}
+                      className="w-full border-t border-slate-200 bg-emerald-50/70 px-3 py-2 text-left text-[11px] font-semibold text-[#064E3B] hover:bg-emerald-100 dark:border-white/10 dark:bg-emerald-950/40 dark:text-emerald-200"
+                    >
+                      + Gunakan nama baru: &ldquo;{dokterPengirim.trim()}&rdquo;
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Diagnosa</label>

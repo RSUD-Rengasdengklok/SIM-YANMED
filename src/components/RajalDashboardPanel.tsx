@@ -5,10 +5,13 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   ComposedChart,
   LabelList,
   Legend,
   Line,
+  Pie,
+  PieChart,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -142,7 +145,15 @@ export function RajalDashboardPanel({
     jaminanBreakdown,
     penyebabLamaBreakdown,
     topDiagnosa,
+    dailyCompliance,
+    ikmAvg,
   } = analytics;
+
+  const totalClosedDays = dailyCompliance.reduce((s, r) => s + r.closedDays, 0);
+  const totalWorkDays = dailyCompliance.reduce((s, r) => s + r.totalWorkDays, 0);
+  const tutupPoliPercent = totalWorkDays > 0 ? (totalClosedDays / totalWorkDays) * 100 : null;
+  const pasienBaruPercent = kpi.totalKunjungan > 0 ? (kpi.pasienBaru / kpi.totalKunjungan) * 100 : null;
+  const dpjpTotalAll = perDpjp.reduce((s, d) => s + d.total, 0);
 
   const kpiCards = [
     {
@@ -234,13 +245,19 @@ export function RajalDashboardPanel({
 
   const visibleImus = imuTab === 'ALL' ? imuConfigs : imuConfigs.filter((c) => c.id === imuTab);
 
-  // Combo chart data (Volume + WTRJ %)
+  // Combo chart data (Volume + WTRJ %) with collision-avoidant label metadata
+  const maxComboVol = Math.max(1, ...monthlyMatrix.map((m) => m.kunjungan));
   const comboMonthly = monthlyMatrix.map((m) => ({
     label: m.label,
     kunjungan: m.kunjungan,
     pasienBaru: m.pasienBaru,
     pasienLama: m.pasienLama,
     wtrjPercent: m.wtrjPercent,
+    volNorm: (m.kunjungan / maxComboVol) * 100,
+    collide:
+      m.wtrjPercent !== null &&
+      m.kunjungan > 0 &&
+      Math.abs((m.kunjungan / maxComboVol) * 100 - m.wtrjPercent) < 12,
   }));
 
   // Poli visit chart data
@@ -253,8 +270,15 @@ export function RajalDashboardPanel({
     total: p.kunjungan,
   }));
 
-  // DPJP 12-month chart & table
-  const dpjpChart = useMemo(() => buildAnnualChartRows(annualSeries.dpjp, 8), [annualSeries.dpjp]);
+  // DPJP 12-month chart & table with row total
+  const dpjpChart = useMemo(() => {
+    const base = buildAnnualChartRows(annualSeries.dpjp, 8);
+    const rows = base.rows.map((r) => {
+      const total = base.activeKeys.reduce((s, k) => s + Number(r[k] || 0), 0);
+      return { ...r, _total: total };
+    });
+    return { activeKeys: base.activeKeys, rows };
+  }, [annualSeries.dpjp]);
 
   // 9-category active annual matrix
   const activeAnnualMatrix = annualSeries[annualTab];
@@ -284,11 +308,18 @@ export function RajalDashboardPanel({
 
   const topDxData = topDiagnosa.slice(0, 10).map((item) => ({
     code: item.icd10,
+    shortLabel: `${item.icd10} · ${item.diagnosa.length > 20 ? `${item.diagnosa.slice(0, 20)}…` : item.diagnosa}`,
     diagnosa: item.diagnosa,
     count: item.count,
   }));
 
   const jaminanTotal = jaminanBreakdown.reduce((s, j) => s + j.count, 0);
+  const jaminanPieData = jaminanBreakdown.map((j, i) => ({
+    name: j.label,
+    value: j.count,
+    pct: jaminanTotal > 0 ? (j.count / jaminanTotal) * 100 : 0,
+    color: SERIES_PALETTE[i % SERIES_PALETTE.length],
+  }));
 
   return (
     <div className="space-y-5">
@@ -324,56 +355,84 @@ export function RajalDashboardPanel({
         })}
       </div>
 
-      {/* 2. 4 Clinical Quality Strip Items */}
-      <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E6EEE9] dark:divide-[#1E3129]">
-        <div className="p-4">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
-            <FileCheck2 className="w-3.5 h-3.5 text-[#15803D] dark:text-emerald-400" />
-            Kelengkapan RME 24 Jam
+      {/* 2. 4 Secondary Clinical & Operational Strip Items (with Compact Detail Row) */}
+      <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] overflow-hidden">
+        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#E6EEE9] dark:divide-[#1E3129]">
+          <div className="p-4">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
+              <FileCheck2 className="w-3.5 h-3.5 text-[#15803D] dark:text-emerald-400" />
+              Kelengkapan RME 1×24 Jam
+            </div>
+            <div className={`text-xl font-extrabold font-mono tabular-nums mt-1 ${metricTone(clinicalStrip.rmeLengkapPercent, 100)}`}>
+              {fmtPct(clinicalStrip.rmeLengkapPercent)}
+            </div>
+            <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums">
+              {clinicalStrip.rmeNum}/{clinicalStrip.rmeDen} kunjungan selesai · Target 100%
+            </div>
           </div>
-          <div className={`text-xl font-extrabold font-mono tabular-nums mt-1 ${metricTone(clinicalStrip.rmeLengkapPercent, 100)}`}>
-            {fmtPct(clinicalStrip.rmeLengkapPercent)}
+          <div className="p-4">
+            <div className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
+              Kepuasan Pasien (Indeks IKM)
+            </div>
+            <div className={`text-xl font-extrabold font-mono tabular-nums mt-1 ${metricTone(ikmAvg, 76.61)}`}>
+              {ikmAvg === null ? '-' : ikmAvg.toFixed(2)}
+            </div>
+            <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums">
+              Target SPM ≥76,61 · {ikmAvg === null ? 'TDD (belum ada log)' : ikmAvg >= 76.61 ? 'TERCAPAI' : 'EVALUASI'}
+            </div>
           </div>
-          <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums">
-            {clinicalStrip.rmeNum}/{clinicalStrip.rmeDen} kunjungan selesai
+          <div className="p-4">
+            <div className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
+              Kepatuhan Tutup Poli Harian
+            </div>
+            <div className={`text-xl font-extrabold font-mono tabular-nums mt-1 ${metricTone(tutupPoliPercent, 100)}`}>
+              {fmtPct(tutupPoliPercent)}
+            </div>
+            <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums">
+              {totalClosedDays}/{totalWorkDays} hari kerja · Ideal ≤14:00 WIB
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
+              Proporsi Pasien Baru
+            </div>
+            <div className="text-xl font-extrabold font-mono tabular-nums mt-1 text-[#0F1E17] dark:text-white">
+              {fmtPct(pasienBaruPercent)}
+            </div>
+            <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums">
+              {kpi.pasienBaru} baru · {kpi.pasienLama} lama
+            </div>
           </div>
         </div>
-        <div className="p-4">
-          <div className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
-            Asesmen Risiko Jatuh
-          </div>
-          <div className={`text-xl font-extrabold font-mono tabular-nums mt-1 ${metricTone(clinicalStrip.risikoJatuhPercent, 100)}`}>
-            {fmtPct(clinicalStrip.risikoJatuhPercent)}
-          </div>
-          <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums">
-            {clinicalStrip.jatuhNum}/{clinicalStrip.jatuhDen} terskrining
-          </div>
-        </div>
-        <div className="p-4">
-          <div className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
-            Order Penunjang (Lab/Rad/Farm)
-          </div>
-          <div className="text-xl font-extrabold font-mono tabular-nums mt-1 text-[#0F1E17] dark:text-white">
-            {clinicalStrip.penunjangOrderCount}
-          </div>
-          <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums">
-            {fmtPct(clinicalStrip.penunjangPercent)} dari kunjungan aktif
-          </div>
-        </div>
-        <div className="p-4">
-          <div className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">
-            Rujuk Inap · Rujuk Balik · Batal
-          </div>
-          <div className="text-xl font-extrabold font-mono tabular-nums mt-1 text-[#0F1E17] dark:text-white">
-            {clinicalStrip.rujukInapCount}
-            <span className="text-[#55695E] dark:text-[#9BB2A5] font-medium mx-1.5">/</span>
-            {clinicalStrip.rujukBalikCount}
-            <span className="text-[#55695E] dark:text-[#9BB2A5] font-medium mx-1.5">/</span>
-            <span className="text-rose-600 dark:text-rose-400">{clinicalStrip.batalCount}</span>
-          </div>
-          <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
-            SPRI · PRB FKTP · Batal layanan
-          </div>
+        <div className="px-4 py-2.5 bg-[#F8FBF9] dark:bg-[#0D1813] border-t border-[#E6EEE9] dark:border-[#1E3129] flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+          <span>
+            Risiko Jatuh:{' '}
+            <strong className={`font-mono tabular-nums ${metricTone(clinicalStrip.risikoJatuhPercent, 100)}`}>
+              {fmtPct(clinicalStrip.risikoJatuhPercent)}
+            </strong>{' '}
+            <span className="font-mono tabular-nums">({clinicalStrip.jatuhNum}/{clinicalStrip.jatuhDen})</span>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            Order Penunjang:{' '}
+            <strong className="font-mono tabular-nums text-[#0F1E17] dark:text-white">{clinicalStrip.penunjangOrderCount}</strong>{' '}
+            <span className="font-mono tabular-nums">({fmtPct(clinicalStrip.penunjangPercent)})</span>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            Rujuk Inap (SPRI):{' '}
+            <strong className="font-mono tabular-nums text-[#0F1E17] dark:text-white">{clinicalStrip.rujukInapCount}</strong>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            Rujuk Balik (PRB):{' '}
+            <strong className="font-mono tabular-nums text-[#0F1E17] dark:text-white">{clinicalStrip.rujukBalikCount}</strong>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            Batal:{' '}
+            <strong className="font-mono tabular-nums text-rose-600 dark:text-rose-400">{clinicalStrip.batalCount}</strong>
+          </span>
         </div>
       </div>
 
@@ -464,10 +523,26 @@ export function RajalDashboardPanel({
                     >
                       <LabelList
                         dataKey="pct"
-                        position="top"
-                        offset={8}
-                        formatter={(v: unknown) => (v === null || v === undefined ? '' : `${Number(v).toFixed(0)}%`)}
-                        style={{ fontSize: 10, fontWeight: 700, fill: '#334155' }}
+                        content={(props) => {
+                          const x = Number(props.x ?? 0);
+                          const y = Number(props.y ?? 0);
+                          const v = props.value;
+                          if (v === null || v === undefined || Number.isNaN(Number(v))) return null;
+                          const num = Number(v);
+                          const fill = num >= imu.target ? '#0284C7' : '#E11D48';
+                          return (
+                            <text
+                              x={x}
+                              y={y - 9}
+                              textAnchor="middle"
+                              fontSize={10}
+                              fontWeight={700}
+                              fill={fill}
+                            >
+                              {`${num.toFixed(0)}%`}
+                            </text>
+                          );
+                        }}
                       />
                     </Area>
                   </AreaChart>
@@ -576,7 +651,8 @@ export function RajalDashboardPanel({
                     dataKey="total"
                     position="top"
                     formatter={(v: unknown) => (Number(v) > 0 ? String(v) : '')}
-                    style={{ fontSize: 10, fontWeight: 700, fill: '#0F1E17' }}
+                    className="fill-slate-700 dark:fill-slate-200"
+                    style={{ fontSize: 10, fontWeight: 700 }}
                   />
                 </Bar>
               </BarChart>
@@ -681,7 +757,17 @@ export function RajalDashboardPanel({
                     name={k}
                     stackId="dpjp"
                     fill={SERIES_PALETTE[i % SERIES_PALETTE.length]}
-                  />
+                  >
+                    {i === dpjpChart.activeKeys.length - 1 && (
+                      <LabelList
+                        dataKey="_total"
+                        position="top"
+                        formatter={(v: unknown) => (Number(v) > 0 ? String(v) : '')}
+                        className="fill-slate-700 dark:fill-slate-200"
+                        style={{ fontSize: 9.5, fontWeight: 700 }}
+                      />
+                    )}
+                  </Bar>
                 ))}
               </BarChart>
             </ResponsiveContainer>
@@ -698,6 +784,7 @@ export function RajalDashboardPanel({
                   <th className="px-3 py-2.5 font-semibold text-right">Baru</th>
                   <th className="px-3 py-2.5 font-semibold text-right">Lama</th>
                   <th className="px-3 py-2.5 font-semibold text-right">Total</th>
+                  <th className="px-3 py-2.5 font-semibold text-right">Proporsi</th>
                   <th className="px-3 py-2.5 font-semibold text-right">Rata WTRJ</th>
                   <th className="px-3 py-2.5 font-semibold text-right">WTRJ ≤60m</th>
                   <th className="px-3 py-2.5 font-semibold text-right">Insiden IKP</th>
@@ -706,31 +793,35 @@ export function RajalDashboardPanel({
               <tbody className="divide-y divide-[#EBF2EE] dark:divide-[#1D2F27] font-mono tabular-nums">
                 {perDpjp.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-6 text-center font-sans text-[#55695E] dark:text-[#9BB2A5]">
+                    <td colSpan={9} className="px-4 py-6 text-center font-sans text-[#55695E] dark:text-[#9BB2A5]">
                       Belum ada kunjungan DPJP pada periode ini.
                     </td>
                   </tr>
                 ) : (
-                  perDpjp.map((d) => (
-                    <tr key={d.dpjp} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
-                      <td className="px-3 py-2 font-sans font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">
-                        {d.dpjp}
-                      </td>
-                      <td className="px-3 py-2 font-sans text-[#55695E] dark:text-[#9BB2A5] whitespace-nowrap">
-                        {d.poli}
-                      </td>
-                      <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">{d.baru}</td>
-                      <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">{d.lama}</td>
-                      <td className="px-3 py-2 text-right font-bold text-[#0F1E17] dark:text-white">{d.total}</td>
-                      <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">{fmtMin(d.avgWtrj)}</td>
-                      <td className={`px-3 py-2 text-right font-semibold ${metricTone(d.wtrjPersen, 80)}`}>
-                        {fmtPct(d.wtrjPersen)}
-                      </td>
-                      <td className={`px-3 py-2 text-right font-semibold ${d.insidenCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[#15803D] dark:text-emerald-400'}`}>
-                        {d.insidenCount}
-                      </td>
-                    </tr>
-                  ))
+                  perDpjp.map((d) => {
+                    const share = dpjpTotalAll > 0 ? ((d.total / dpjpTotalAll) * 100).toFixed(1) : '0.0';
+                    return (
+                      <tr key={d.dpjp} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
+                        <td className="px-3 py-2 font-sans font-semibold text-[#0F1E17] dark:text-white whitespace-nowrap">
+                          {d.dpjp}
+                        </td>
+                        <td className="px-3 py-2 font-sans text-[#55695E] dark:text-[#9BB2A5] whitespace-nowrap">
+                          {d.poli}
+                        </td>
+                        <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">{d.baru}</td>
+                        <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">{d.lama}</td>
+                        <td className="px-3 py-2 text-right font-bold text-[#0F1E17] dark:text-white">{d.total}</td>
+                        <td className="px-3 py-2 text-right text-[#15803D] dark:text-emerald-400">{share}%</td>
+                        <td className="px-3 py-2 text-right text-[#55695E] dark:text-[#9BB2A5]">{fmtMin(d.avgWtrj)}</td>
+                        <td className={`px-3 py-2 text-right font-semibold ${metricTone(d.wtrjPersen, 80)}`}>
+                          {fmtPct(d.wtrjPersen)}
+                        </td>
+                        <td className={`px-3 py-2 text-right font-semibold ${d.insidenCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-[#15803D] dark:text-emerald-400'}`}>
+                          {d.insidenCount}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -797,7 +888,33 @@ export function RajalDashboardPanel({
                 <Tooltip contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }} />
                 <Legend wrapperStyle={{ fontSize: '11px' }} />
                 <Bar yAxisId="left" dataKey="pasienBaru" name="Pasien Baru" stackId="v" fill="#15803D" />
-                <Bar yAxisId="left" dataKey="pasienLama" name="Pasien Lama" stackId="v" fill="#86EFAC" radius={[4, 4, 0, 0]} />
+                <Bar yAxisId="left" dataKey="pasienLama" name="Pasien Lama" stackId="v" fill="#86EFAC" radius={[4, 4, 0, 0]}>
+                  <LabelList
+                    dataKey="kunjungan"
+                    content={(props) => {
+                      const idx = Number(props.index ?? 0);
+                      const row = comboMonthly[idx];
+                      if (!row || row.kunjungan <= 0) return null;
+                      const x = Number(props.x ?? 0) + Number(props.width ?? 0) / 2;
+                      const y = Number(props.y ?? 0);
+                      const h = Number(props.height ?? 0);
+                      // Collision-avoidant placement: push volume label inside bar in white when clashing with WTRJ line label
+                      const inside = row.collide && h >= 18;
+                      return (
+                        <text
+                          x={x}
+                          y={inside ? y + 12 : y - 5}
+                          textAnchor="middle"
+                          fontSize={9.5}
+                          fontWeight={700}
+                          className={inside ? 'fill-white' : 'fill-emerald-800 dark:fill-emerald-300'}
+                        >
+                          {row.kunjungan}
+                        </text>
+                      );
+                    }}
+                  />
+                </Bar>
                 <ReferenceLine yAxisId="right" y={80} stroke="#D97706" strokeDasharray="4 4" />
                 <Line
                   yAxisId="right"
@@ -808,7 +925,29 @@ export function RajalDashboardPanel({
                   strokeWidth={2.5}
                   dot={{ r: 3.5, fill: '#0284C7' }}
                   connectNulls
-                />
+                >
+                  <LabelList
+                    dataKey="wtrjPercent"
+                    content={(props) => {
+                      const v = props.value;
+                      if (v === null || v === undefined || Number.isNaN(Number(v))) return null;
+                      const x = Number(props.x ?? 0);
+                      const y = Number(props.y ?? 0);
+                      return (
+                        <text
+                          x={x}
+                          y={y - 8}
+                          textAnchor="middle"
+                          fontSize={9.5}
+                          fontWeight={700}
+                          fill="#0284C7"
+                        >
+                          {`${Number(v).toFixed(0)}%`}
+                        </text>
+                      );
+                    }}
+                  />
+                </Line>
               </ComposedChart>
             </ResponsiveContainer>
           </div>
@@ -819,41 +958,78 @@ export function RajalDashboardPanel({
             <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">
               Distribusi Penjaminan
             </h3>
-            <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] mb-3">
+            <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] mb-2">
               Proporsi jaminan pasien · {periodLabel}
             </p>
-            <div className="space-y-2.5">
-              {jaminanBreakdown.length === 0 ? (
-                <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] py-6 text-center">
-                  Belum ada data jaminan.
-                </p>
-              ) : (
-                jaminanBreakdown.map((j, i) => {
-                  const pctVal = jaminanTotal > 0 ? (j.count / jaminanTotal) * 100 : 0;
-                  return (
-                    <div key={j.label} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-[#0F1E17] dark:text-white truncate pr-2">
-                          {j.label}
-                        </span>
-                        <span className="font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5] whitespace-nowrap">
-                          {j.count} ({pctVal.toFixed(1)}%)
-                        </span>
-                      </div>
-                      <div className="h-2 rounded-full bg-[#EBF2EE] dark:bg-[#1D2F27] overflow-hidden">
-                        <div
-                          className="h-full rounded-full"
-                          style={{
-                            width: `${Math.max(2, pctVal)}%`,
-                            backgroundColor: SERIES_PALETTE[i % SERIES_PALETTE.length],
-                          }}
-                        />
-                      </div>
+            {jaminanPieData.length === 0 ? (
+              <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] py-16 text-center">
+                Belum ada data jaminan.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                <div className="h-48 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={jaminanPieData}
+                        dataKey="value"
+                        nameKey="name"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={44}
+                        outerRadius={78}
+                        paddingAngle={1.5}
+                        labelLine={false}
+                        label={(entry: {
+                          cx?: number;
+                          cy?: number;
+                          midAngle?: number;
+                          innerRadius?: number;
+                          outerRadius?: number;
+                          percent?: number;
+                        }) => {
+                          const p = (entry.percent ?? 0) * 100;
+                          if (p < 5) return null;
+                          const RAD = Math.PI / 180;
+                          const r = (entry.innerRadius ?? 44) + ((entry.outerRadius ?? 78) - (entry.innerRadius ?? 44)) * 0.55;
+                          const x = (entry.cx ?? 0) + r * Math.cos(-(entry.midAngle ?? 0) * RAD);
+                          const y = (entry.cy ?? 0) + r * Math.sin(-(entry.midAngle ?? 0) * RAD);
+                          return (
+                            <text x={x} y={y} fill="#FFFFFF" textAnchor="middle" dominantBaseline="central" fontSize={10} fontWeight={700}>
+                              {`${p.toFixed(0)}%`}
+                            </text>
+                          );
+                        }}
+                      >
+                        {jaminanPieData.map((entry) => (
+                          <Cell key={entry.name} fill={entry.color} stroke="#FFFFFF" strokeWidth={1.5} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(val: unknown, name: unknown) => [
+                          `${val ?? 0} pasien (${jaminanTotal > 0 ? ((Number(val ?? 0) / jaminanTotal) * 100).toFixed(1) : '0.0'}%)`,
+                          String(name ?? ''),
+                        ]}
+                        contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="space-y-1 max-h-24 overflow-y-auto pr-1">
+                  {jaminanPieData.map((j) => (
+                    <div key={j.name} className="flex items-center justify-between text-[11px] gap-2">
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <span className="w-2.5 h-2.5 rounded-xs shrink-0" style={{ backgroundColor: j.color }} />
+                        <span className="text-[#0F1E17] dark:text-white truncate">{j.name}</span>
+                      </span>
+                      <span className="font-mono tabular-nums text-[#55695E] dark:text-[#9BB2A5] whitespace-nowrap">
+                        {j.value} ({j.pct.toFixed(1)}%)
+                      </span>
                     </div>
-                  );
-                })
-              )}
-            </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
           <div className="pt-3 mt-3 border-t border-[#EBF2EE] dark:border-[#1D2F27] flex items-center justify-between text-[11px] text-[#55695E] dark:text-[#9BB2A5] font-mono tabular-nums">
             <span>Total Aktif</span>
@@ -889,7 +1065,7 @@ export function RajalDashboardPanel({
                     contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }}
                   />
                   <Bar dataKey="count" fill="#D97706" radius={[0, 6, 6, 0]}>
-                    <LabelList dataKey="count" position="right" style={{ fontSize: 10.5, fontWeight: 700, fill: '#475569' }} />
+                    <LabelList dataKey="count" position="right" className="fill-slate-700 dark:fill-slate-200" style={{ fontSize: 10.5, fontWeight: 700 }} />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -911,21 +1087,21 @@ export function RajalDashboardPanel({
               Belum ada diagnosa ICD-10 tercatat pada periode ini.
             </div>
           ) : (
-            <div className="h-56 w-full">
+            <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={topDxData} margin={{ top: 18, right: 8, left: -16, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.45} />
-                  <XAxis dataKey="code" tick={{ fontSize: 10.5, fill: '#64748B' }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
+                <BarChart data={topDxData.slice(0, 7)} layout="vertical" margin={{ top: 4, right: 28, left: 8, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.45} horizontal={false} />
+                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
+                  <YAxis type="category" dataKey="shortLabel" width={165} tick={{ fontSize: 10, fill: '#64748B' }} />
                   <Tooltip
-                    formatter={(value: unknown, _name: unknown, item: { payload?: { diagnosa?: string } }) => [
+                    formatter={(value: unknown, _name: unknown, item: { payload?: { diagnosa?: string; code?: string } }) => [
                       `${value ?? 0} kasus`,
-                      item?.payload?.diagnosa || 'Diagnosa',
+                      item?.payload ? `${item.payload.code} — ${item.payload.diagnosa}` : 'Diagnosa',
                     ]}
                     contentStyle={{ borderRadius: '12px', borderColor: '#DCE5DF', fontSize: '12px' }}
                   />
-                  <Bar dataKey="count" fill="#064E3B" radius={[6, 6, 0, 0]}>
-                    <LabelList dataKey="count" position="top" style={{ fontSize: 10, fontWeight: 700, fill: '#064E3B' }} />
+                  <Bar dataKey="count" fill="#064E3B" radius={[0, 6, 6, 0]}>
+                    <LabelList dataKey="count" position="right" className="fill-slate-700 dark:fill-slate-200" style={{ fontSize: 10.5, fontWeight: 700 }} />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -1045,26 +1221,28 @@ export function RajalDashboardPanel({
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
-            <div className="px-3 py-1.5 rounded-xl bg-[#ECFDF5] dark:bg-[#0E2B20] border border-[#BBF7D0] dark:border-[#1E4D3A]">
-              <span className="font-sans text-[#065F46] dark:text-emerald-200 mr-1.5">Tidak Cedera</span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums">
+            <span>
+              <span className="font-sans text-[#55695E] dark:text-[#9BB2A5] mr-1.5">Tidak Cedera</span>
               <strong className="text-[#15803D] dark:text-emerald-400">{ikpSummary.yearTotalAman}</strong>
-            </div>
-            <div className="px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
-              <span className="font-sans text-amber-800 dark:text-amber-200 mr-1.5">Insiden IKP</span>
+            </span>
+            <span aria-hidden="true" className="text-[#DCE5DF] dark:text-[#243B31]">·</span>
+            <span>
+              <span className="font-sans text-[#55695E] dark:text-[#9BB2A5] mr-1.5">Insiden IKP</span>
               <strong className="text-amber-700 dark:text-amber-400">{ikpSummary.yearTotalInsiden}</strong>
-            </div>
-            <div className="px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800">
-              <span className="font-sans text-rose-800 dark:text-rose-200 mr-1.5">Sentinel</span>
+            </span>
+            <span aria-hidden="true" className="text-[#DCE5DF] dark:text-[#243B31]">·</span>
+            <span>
+              <span className="font-sans text-[#55695E] dark:text-[#9BB2A5] mr-1.5">Sentinel</span>
               <strong className="text-rose-700 dark:text-rose-400">{ikpSummary.yearSentinel}</strong>
-            </div>
+            </span>
           </div>
         </div>
 
         <div className="p-4 border-b border-[#E6EEE9] dark:border-[#1E3129]">
           <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={ikpChartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <BarChart data={ikpChartData} margin={{ top: 18, right: 12, left: -16, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#DCE5DF" strokeOpacity={0.5} />
                 <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748B' }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
@@ -1079,7 +1257,15 @@ export function RajalDashboardPanel({
                       name={k}
                       fill={IKP_COLOR_MAP[k] || '#D97706'}
                       radius={[4, 4, 0, 0]}
-                    />
+                    >
+                      <LabelList
+                        dataKey={k}
+                        position="top"
+                        formatter={(v: unknown) => (Number(v) > 0 ? String(v) : '')}
+                        className="fill-slate-700 dark:fill-slate-200"
+                        style={{ fontSize: 9.5, fontWeight: 700 }}
+                      />
+                    </Bar>
                   ))}
               </BarChart>
             </ResponsiveContainer>
@@ -1089,7 +1275,7 @@ export function RajalDashboardPanel({
         <div className="overflow-x-auto">
           <table className="w-full text-[11px]">
             <thead>
-              <tr className="bg-[#F3F6F4] dark:bg-[#0D1813] text-[#55695E] dark:text-[#9BB2A5]">
+              <tr className="bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-b border-amber-200/70 dark:border-amber-800/60">
                 <th className="px-3 py-2 text-left font-bold min-w-[220px]">
                   Σ PASIEN BERDASARKAN JENIS INSIDEN
                 </th>
@@ -1104,6 +1290,7 @@ export function RajalDashboardPanel({
                 const arr = annualSeries.ikp.counts[key] || Array(12).fill(0);
                 const total = arr.reduce((a, b) => a + b, 0);
                 const isSentinel = key === 'Sentinel';
+                const isKtd = key === 'Kejadian Tidak Diharapkan';
                 const isSafe = key === 'Tidak Cedera';
                 return (
                   <tr key={key} className="hover:bg-[#F8FBF9] dark:hover:bg-[#15241E]">
@@ -1115,18 +1302,18 @@ export function RajalDashboardPanel({
                         key={idx}
                         className={`px-2 py-1.5 text-right ${
                           val > 0
-                            ? isSentinel || key === 'Kejadian Tidak Diharapkan'
-                              ? 'text-rose-600 dark:text-rose-400 font-bold'
+                            ? isSentinel || isKtd
+                              ? 'bg-rose-50/80 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 font-bold'
                               : isSafe
                                 ? 'text-[#0F1E17] dark:text-white font-semibold'
-                                : 'text-amber-600 dark:text-amber-400 font-bold'
+                                : 'bg-amber-50/70 dark:bg-amber-950/25 text-amber-700 dark:text-amber-300 font-bold'
                             : 'text-[#94A3B8]'
                         }`}
                       >
                         {val}
                       </td>
                     ))}
-                    <td className={`px-3 py-1.5 text-right font-bold ${total > 0 && !isSafe ? (isSentinel ? 'text-rose-700 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400') : 'text-[#0F1E17] dark:text-white'}`}>
+                    <td className={`px-3 py-1.5 text-right font-bold ${total > 0 && !isSafe ? (isSentinel || isKtd ? 'text-rose-700 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400') : 'text-[#0F1E17] dark:text-white'}`}>
                       {total}
                     </td>
                   </tr>

@@ -130,6 +130,17 @@ export async function exportRajalPdfA4(
             ? 'TERCAPAI'
             : 'EVALUASI',
       ],
+      [
+        'Kepuasan Pasien (Indeks IKM)',
+        analytics.ikmAvg === null ? '-' : analytics.ikmAvg.toFixed(2),
+        analytics.ikmAvg === null ? 'Belum ada log IKM' : 'Rata-rata periode aktif',
+        '≥76,61',
+        analytics.ikmAvg === null
+          ? 'TDD'
+          : analytics.ikmAvg >= 76.61
+            ? 'TERCAPAI'
+            : 'EVALUASI',
+      ],
     ],
     headStyles: { fillColor: [21, 128, 61] },
     styles: { fontSize: 7.8, cellPadding: 2.2 },
@@ -568,7 +579,12 @@ export async function exportRajalPptx11Slides(
 
   // Slide 10: Kepatuhan Sensus & 6 SKP
   const s10 = pptx.addSlide();
-  addHeader(s10, 10, 'Kepatuhan Sensus Harian & 6 Sasaran SKP', `Rata-rata Indeks IKM: ${analytics.ikmAvg === null ? '-' : analytics.ikmAvg.toFixed(2)}`);
+  addHeader(
+    s10,
+    10,
+    'Kepatuhan Sensus Harian & 6 Sasaran SKP',
+    `Rata-rata Indeks IKM: ${analytics.ikmAvg === null ? '-' : analytics.ikmAvg.toFixed(2)} (Target SPM ≥76,61)`
+  );
   s10.addTable(
     [
       ['Kode', 'Sasaran Keselamatan Pasien', 'Capaian', 'Log'].map((h) => ({ text: h, options: { bold: true, color: 'FFFFFF', fill: { color: EMERALD }, fontSize: 9.5 } })),

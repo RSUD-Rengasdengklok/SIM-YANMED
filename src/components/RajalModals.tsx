@@ -19,11 +19,13 @@ import {
   computeJamBukaMeta,
   computeStatusWtrj,
   computeWtrjMinutes,
+  detectRajalSesiFromTime,
   getWibNowHhmm,
   getWibToday,
   RAJAL_IKP_CATEGORIES,
   RAJAL_SKP_ITEMS,
 } from '../shared/rajal';
+import { formatDmy } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
 
 const INPUT_CLS =
@@ -254,6 +256,10 @@ export function RajalVisitModal({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!eksklusiWtrj && wtrjMin !== null && wtrjMin > 60 && !penyebabTungguLama.trim()) {
+      onToast('WTRJ melebihi 60 menit — mohon pilih Penyebab Tunggu Lama terlebih dahulu.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -321,7 +327,9 @@ export function RajalVisitModal({
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
           <div className="sm:col-span-3">
-            <label className={LABEL_CLS}>Tanggal</label>
+            <label className={LABEL_CLS}>
+              Tanggal <span className="font-mono font-normal">({formatDmy(tanggal)})</span>
+            </label>
             <input type="date" required value={tanggal} onChange={(e) => setTanggal(e.target.value)} className={INPUT_CLS} />
           </div>
           <div className="sm:col-span-3">
@@ -331,8 +339,8 @@ export function RajalVisitModal({
               onChange={(e) => setSesiPelayanan(e.target.value as RajalSesiPelayanan)}
               className={INPUT_CLS}
             >
-              <option value="Pagi">Sesi Pagi</option>
-              <option value="Siang">Sesi Siang</option>
+              <option value="Pagi">Pagi (07:00–11:30)</option>
+              <option value="Siang">Siang (11:30–14:30)</option>
             </select>
           </div>
           <div className="sm:col-span-6">
@@ -456,20 +464,30 @@ export function RajalVisitModal({
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
-              <label className={LABEL_CLS}>Jam Daftar</label>
-              <input type="time" required value={jamDaftar} onChange={(e) => setJamDaftar(e.target.value)} className={`${INPUT_CLS} font-mono`} />
+              <label className={LABEL_CLS}>Jam Daftar (24J)</label>
+              <input
+                type="time"
+                required
+                value={jamDaftar}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setJamDaftar(v);
+                  if (!editItem && v) setSesiPelayanan(detectRajalSesiFromTime(v));
+                }}
+                className={`${INPUT_CLS} font-mono tabular-nums`}
+              />
             </div>
             <div>
-              <label className={LABEL_CLS}>Jam Skrining</label>
-              <input type="time" value={jamSkrining} onChange={(e) => setJamSkrining(e.target.value)} className={`${INPUT_CLS} font-mono`} />
+              <label className={LABEL_CLS}>Jam Skrining (24J)</label>
+              <input type="time" value={jamSkrining} onChange={(e) => setJamSkrining(e.target.value)} className={`${INPUT_CLS} font-mono tabular-nums`} />
             </div>
             <div>
-              <label className={LABEL_CLS}>Jam Dokter</label>
-              <input type="time" value={jamDokter} onChange={(e) => setJamDokter(e.target.value)} className={`${INPUT_CLS} font-mono`} />
+              <label className={LABEL_CLS}>Jam Dokter (24J)</label>
+              <input type="time" value={jamDokter} onChange={(e) => setJamDokter(e.target.value)} className={`${INPUT_CLS} font-mono tabular-nums`} />
             </div>
             <div>
-              <label className={LABEL_CLS}>Jam Selesai</label>
-              <input type="time" value={jamSelesai} onChange={(e) => setJamSelesai(e.target.value)} className={`${INPUT_CLS} font-mono`} />
+              <label className={LABEL_CLS}>Jam Selesai (24J)</label>
+              <input type="time" value={jamSelesai} onChange={(e) => setJamSelesai(e.target.value)} className={`${INPUT_CLS} font-mono tabular-nums`} />
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
@@ -477,8 +495,17 @@ export function RajalVisitModal({
               <input type="checkbox" checked={eksklusiWtrj} onChange={(e) => setEksklusiWtrj(e.target.checked)} className="w-4 h-4 accent-[#15803D]" />
               <span>Eksklusi WTRJ (daring terlambat &gt;60m / tindakan khusus)</span>
             </label>
-            <select value={penyebabTungguLama} onChange={(e) => setPenyebabTungguLama(e.target.value)} className={INPUT_CLS}>
-              <option value="">Penyebab tunggu lama (bila &gt;60 mnt)</option>
+            <select
+              value={penyebabTungguLama}
+              onChange={(e) => setPenyebabTungguLama(e.target.value)}
+              required={!eksklusiWtrj && wtrjMin !== null && wtrjMin > 60}
+              className={`${INPUT_CLS} ${!eksklusiWtrj && wtrjMin !== null && wtrjMin > 60 && !penyebabTungguLama ? 'border-rose-500 dark:border-rose-500' : ''}`}
+            >
+              <option value="">
+                {!eksklusiWtrj && wtrjMin !== null && wtrjMin > 60
+                  ? 'Wajib pilih Penyebab Tunggu Lama (>60 mnt)*'
+                  : 'Penyebab tunggu lama (bila >60 mnt)'}
+              </option>
               {penyebabOpts.map((o) => <option key={o.id} value={o.label}>{o.label}</option>)}
             </select>
           </div>
@@ -1038,7 +1065,9 @@ export function RajalLogModal({
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className={LABEL_CLS}>Tanggal</label>
+            <label className={LABEL_CLS}>
+              Tanggal <span className="font-mono font-normal">({formatDmy(tanggal)})</span>
+            </label>
             <input type="date" required value={tanggal} onChange={(e) => setTanggal(e.target.value)} className={INPUT_CLS} />
           </div>
           <div>
@@ -1095,13 +1124,15 @@ export function RajalLogModal({
         {(kategori === 'SKP' || kategori === 'IKM' || kategori === 'SDM') && (
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className={LABEL_CLS}>{kategori === 'IKM' ? 'Skor IKM (0–100)' : 'Numerator / Nilai'}</label>
-              <input type="number" step="0.01" value={nilaiNumerik} onChange={(e) => setNilaiNumerik(e.target.value)} className={`${INPUT_CLS} font-mono`} />
+              <label className={LABEL_CLS}>
+                {kategori === 'IKM' ? 'Indeks Kepuasan / IKM (0–100 · Target ≥ 76,61)' : 'Numerator / Nilai'}
+              </label>
+              <input type="number" step="0.01" value={nilaiNumerik} onChange={(e) => setNilaiNumerik(e.target.value)} className={`${INPUT_CLS} font-mono tabular-nums`} />
             </div>
             {kategori !== 'IKM' && (
               <div>
                 <label className={LABEL_CLS}>Denominator / Total</label>
-                <input type="number" step="1" value={denominator} onChange={(e) => setDenominator(e.target.value)} className={`${INPUT_CLS} font-mono`} />
+                <input type="number" step="1" value={denominator} onChange={(e) => setDenominator(e.target.value)} className={`${INPUT_CLS} font-mono tabular-nums`} />
               </div>
             )}
           </div>

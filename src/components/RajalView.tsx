@@ -1533,6 +1533,9 @@ export function RajalView({
           analytics={analytics}
           polis={allowedPolis}
           logs={periodLogs}
+          visits={bundle.visits}
+          jamBuka={bundle.jamBuka}
+          sensus={bundle.sensus}
           canEdit={canEdit}
           canDelete={canDel}
           onAddLog={() => {

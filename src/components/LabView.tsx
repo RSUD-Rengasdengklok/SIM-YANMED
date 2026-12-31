@@ -136,17 +136,18 @@ const PANDUAN_PER_TAB: Record<LabTabId, { title: string; steps: string[]; tip: s
     title: 'Panduan History & 5 Rekap Operasional',
     steps: [
       'Gunakan filter periode dan kata kunci pencarian untuk menelusuri riwayat transaksi laboratorium.',
-      'Pilih sub-rekap sesuai kebutuhan pelaporan bulanan atau rapat koordinasi unit.',
+      'Pilih sub-rekap: Log Transaksi, Rekap 9 Kategori, Format NUHA Per Item Test, Analis & Dokter, atau Rujukan & BDRS.',
       'Periksa kolom TAT, kategori usia, status rujukan, dan nilai omzet estimasi tarif Perda.',
       'Gunakan tombol ekspor CSV / PDF lanskap untuk arsip atau lampiran laporan.',
     ],
-    tip: 'Data pada tab ini berasal dari pencatatan harian analis (Utilitas), terpisah dari arsip impor NUHA.',
+    tip: 'Tab "Format NUHA Per Item Test" otomatis memisahkan jumlah pemeriksaan per Rawat Jalan, IGD, dan Rawat Inap.',
   },
   shift: {
-    title: 'Panduan PMI/QC Alat, Suhu Kulkas & SDM/RTL',
+    title: 'Panduan Tutup Shift, Matriks 14 Hari, PMI/QC & SDM/RTL',
     steps: [
+      'Gunakan Pratinjau Otomatis untuk menarik rekap pasien, CITO, item test, nilai kritis, reject, dan rujukan dari transaksi shift terpilih.',
+      'Pantau Matriks Kepatuhan 3 Shift & PMI/QC (14 hari terakhir) untuk memastikan tidak ada shift atau log suhu yang terlewat.',
       'Catat hasil PMI/QC 4 alat utama, suhu ruang, suhu kulkas reagen (standar 2–8°C), dan kejadian tertusuk jarum (NSI).',
-      'Gunakan tab SDM & Kendala untuk mencatat kekosongan reagen, kendala alat, dan Rencana Tindak Lanjut (RTL).',
       'Untuk input kepatuhan SKP 1, 3, 5, dan 6, gunakan tab Audit SKP Petugas melalui tombol pintasan di form PMI/QC.',
     ],
     tip: 'Peringatan dini otomatis muncul bila suhu kulkas reagen berada di luar rentang 2–8°C.',

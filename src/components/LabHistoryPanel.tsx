@@ -151,8 +151,8 @@ export function LabHistoryPanel({
     } else if (rekapTab === 'NUHA83') {
       const headers = ['Kode', 'Nama Pemeriksaan', 'Kategori', 'Rujukan', 'Rajal', 'IGD', 'Ranap', 'Total', 'Omzet (Rp)'];
       const rows = rekapNuha83.map((r) => [r.kodeTest, r.namaPemeriksaan, r.kategori, r.isRujukan ? 'Ya' : 'Internal', r.rajal, r.igd, r.ranap, r.total, r.omzetRp]);
-      if (format === 'CSV') downloadLabCsv(`Format_NUHA_85Test_${filterYear}.csv`, headers, rows);
-      else exportLabRekapPdf('Format NUHA 85 Test', periodeLabel, headers, rows);
+      if (format === 'CSV') downloadLabCsv(`Format_NUHA_Per_Item_Test_${filterYear}.csv`, headers, rows);
+      else exportLabRekapPdf('Format NUHA Per Item Test', periodeLabel, headers, rows);
     } else if (rekapTab === 'ANALIS_DOKTER') {
       const headers = ['Analis/ATLM', 'Pasien', 'Item Test', 'CITO', 'TAT Patuh'];
       const rows = rekapAnalisDokter.analis.map((a) => [a.nama, a.totalPasien, a.totalTest, a.cito, formatPctTdd(safeRateTdd(a.patuhTat, a.denTat))]);
@@ -271,7 +271,7 @@ export function LabHistoryPanel({
           {([
             ['LOG', 'Log Transaksi'],
             ['KATEGORI', 'Rekap 9 Kategori'],
-            ['NUHA83', 'Format NUHA 85 Test'],
+            ['NUHA83', 'Format NUHA Per Item Test'],
             ['ANALIS_DOKTER', 'Analis & Dokter'],
             ['RUJUKAN_BDRS', 'Rujukan & BDRS'],
           ] as Array<[RekapTab, string]>).map(([id, label]) => (
