@@ -5,6 +5,10 @@ import {
   ArrowLeftRight,
   Baby,
   BedDouble,
+  BookOpen,
+  CalendarCheck2,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   FileText,
   HeartPulse,
@@ -61,6 +65,7 @@ import {
 import { RanapAnalyticsPanel } from './RanapAnalyticsPanel';
 import { RanapReportPanel } from './RanapReportPanel';
 import { RanapMasterSection } from './RanapMasterSection';
+import { RanapSensusPanel } from './RanapSensusPanel';
 import { suggestFatmawatiFromBayi, suggestFatmawatiFromEpisode } from '../shared/fatmawati';
 
 const RanapFatmawatiPanel = lazy(() =>
@@ -70,8 +75,63 @@ const RanapFatmawatiPanel = lazy(() =>
 import { MODULE_SUB_TABS } from '../shared/moduleNav';
 import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
 
-type RanapSubTab = 'board' | 'pasien' | 'fatmawati' | 'analitik' | 'laporan' | 'master';
+type RanapSubTab = 'board' | 'pasien' | 'sensus' | 'fatmawati' | 'analitik' | 'laporan' | 'master';
 type PatientSubTab = 'aktif' | 'mutu' | 'bayi' | 'riwayat';
+
+const RANAP_TAB_GUIDES: Record<RanapSubTab, { title: string; steps: string[] }> = {
+  board: {
+    title: 'Panduan Bed Board (5 Zona · 100 Bed)',
+    steps: [
+      'Klik bed berwarna hijau (Ready) untuk langsung melakukan Admisi Pasien Baru.',
+      'Klik bed terisi (Occupied) untuk melihat detail pasien, menandai Rencana Pulang, mencatat Visite/Mutu, Mutasi Bed, Pulang, atau menambah Bayi Rawat Gabung (Non-BOR).',
+      'Bed status Cleaning atau Maintenance dapat dikembalikan ke Ready setelah pembersihan selesai.',
+    ],
+  },
+  pasien: {
+    title: 'Panduan Data Pasien & Kelengkapan Mutu',
+    steps: [
+      'Gunakan sub-tab "Perlu Dilengkapi Mutu" untuk memantau pasien aktif yang belum tuntas Asesmen Awal 24 Jam, Kode ICD-10, atau belum tercatat Visite DPJP hari ini.',
+      'Klik ikon centang (Mutu & Log Visite) untuk melengkapi asesmen, risiko jatuh, serta jam visite DPJP harian.',
+      'Bayi Rawat Gabung dikelola pada sub-tab terpisah agar tidak mendistorsi perhitungan BOR Kemenkes.',
+    ],
+  },
+  sensus: {
+    title: 'Panduan Sensus Harian (SHRI) & Kepatuhan 3 Shift',
+    steps: [
+      'Setiap zona wajib mengonfirmasi 3 shift per hari: Shift 1 Pagi (07:00–14:00), Shift 2 Sore (14:00–21:00), dan Shift 3 Malam (21:00–07:00 WIB).',
+      'Klik sel merah "Belum Lapor" atau tombol "Input / Konfirmasi Sensus", lalu gunakan tombol "Tarik Angka Otomatis dari Transaksi" untuk mengisi mutasi pasien secara cepat.',
+      'Angka Pasien Sisa Akhir (SIF 3 / shift terakhir) menjadi dasar utama perhitungan Hari Perawatan (HP) dan BOR bulanan.',
+    ],
+  },
+  fatmawati: {
+    title: 'Panduan Asuhan & Kinerja Zona Fatmawati (Z01)',
+    steps: [
+      'Catat asuhan kebidanan dan 5 indikator kinerja khusus Zona Fatmawati (Ibu, Nifas, & Bayi Baru Lahir).',
+      'Anda dapat langsung menarik identitas ibu atau bayi dari kartu bed atau tabel Data Pasien melalui tombol "+ Asuhan".',
+    ],
+  },
+  analitik: {
+    title: 'Panduan Analitik Efisiensi & 16 Grafik Tren',
+    steps: [
+      'Pantau 6 indikator utama (BOR, ALOS, TOI, BTO, NDR, GDR), Kepatuhan Sensus Shift, Diagram Barber-Johnson, dan 10 Indikator Mutu.',
+      'Gunakan filter Zona, Periode (Bulanan/Triwulan/Tahunan), dan Tahun untuk membandingkan kinerja antar ruangan.',
+    ],
+  },
+  laporan: {
+    title: 'Panduan Laporan Ringkas & Institusional 8 Bab',
+    steps: [
+      'Pilih mode "Laporan Ringkas (PDF A4 & PPTX 10 Slide)" untuk pratinjau langsung A4/10 Slide, ubah penandatangan (Jabatan, Nama, NIP), dan edit Analisis RTL PDSA sebelum mengunduh.',
+      'Pilih mode "Laporan Institusional (8 Bab)" bila membutuhkan dokumen akreditasi lengkap lintas bab.',
+    ],
+  },
+  master: {
+    title: 'Panduan Target Mutu & Master Data',
+    steps: [
+      'Atur ambang ideal BOR, ALOS, TOI, BTO, NDR, GDR, serta kelola daftar tempat tidur, referensi unit, dan kamus ICD-10.',
+      'Perubahan target langsung berlaku pada evaluasi Analitik, Barber-Johnson, dan Laporan.',
+    ],
+  },
+};
 
 interface RanapViewProps {
   user: UserProfile;
@@ -176,6 +236,8 @@ export function RanapView({
   const [selectedBed, setSelectedBed] = useState<RanapBed | null>(null);
   const [bedNoteDraft, setBedNoteDraft] = useState('');
   const [bedSaving, setBedSaving] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const todayIso = getTodayWibIso();
 
   useEffect(() => {
     setZoneFilter(assignedZone || 'ALL');
@@ -338,11 +400,33 @@ export function RanapView({
       .filter((g) => g.total > 0);
   }, [filteredBeds, zoneFilter]);
 
+  const visiteTodayByEpisodeId = useMemo(() => {
+    const map = new Map<string, { jamVisite: string; tepatWaktu: boolean; dokterVisite: string }>();
+    for (const log of ranap?.qualityLogs || []) {
+      if (log.tanggal !== todayIso) continue;
+      if (!log.jamVisite && !log.visiteOleh) continue;
+      map.set(log.episodeId, {
+        jamVisite: log.jamVisite || '',
+        tepatWaktu: log.statusVisite === 'Patuh',
+        dokterVisite: log.visiteOleh || log.dpjp || '',
+      });
+    }
+    return map;
+  }, [ranap?.qualityLogs, todayIso]);
+
+  const needsQualityOrVisite = useCallback(
+    (ep: RanapEpisode): boolean => {
+      if (ep.statusRawat !== 'DIRAWAT') return false;
+      return needsRanapQualityCompletion(ep) || !visiteTodayByEpisodeId.has(ep.id);
+    },
+    [visiteTodayByEpisodeId]
+  );
+
   // 4 Patient sub-tab datasets
   const patientCounts = useMemo(() => {
     const eps = (ranap?.episodes || []).filter((e) => patientZone === 'ALL' || e.kodeZona === patientZone);
     const aktif = eps.filter((e) => e.statusRawat === 'DIRAWAT');
-    const mutu = aktif.filter((e) => needsRanapQualityCompletion(e));
+    const mutu = aktif.filter((e) => needsQualityOrVisite(e));
     const riwayat = eps.filter((e) => e.statusRawat !== 'DIRAWAT');
     const bayi = (ranap?.bayiRawatGabung || []).filter((b) => patientZone === 'ALL' || b.kodeZona === patientZone);
     return {
@@ -351,7 +435,7 @@ export function RanapView({
       bayi: bayi.length,
       riwayat: riwayat.length,
     };
-  }, [ranap?.episodes, ranap?.bayiRawatGabung, patientZone]);
+  }, [ranap?.episodes, ranap?.bayiRawatGabung, patientZone, needsQualityOrVisite]);
 
   const filteredEpisodes = useMemo(() => {
     if (!ranap) return [];
@@ -359,7 +443,7 @@ export function RanapView({
     return ranap.episodes.filter((ep) => {
       if (patientZone !== 'ALL' && ep.kodeZona !== patientZone) return false;
       if (patientSubTab === 'aktif' && ep.statusRawat !== 'DIRAWAT') return false;
-      if (patientSubTab === 'mutu' && (ep.statusRawat !== 'DIRAWAT' || !needsRanapQualityCompletion(ep))) return false;
+      if (patientSubTab === 'mutu' && !needsQualityOrVisite(ep)) return false;
       if (patientSubTab === 'riwayat') {
         if (ep.statusRawat === 'DIRAWAT') return false;
         if (historyCaraKeluar !== 'ALL' && ep.caraKeluar !== historyCaraKeluar) return false;
@@ -377,7 +461,7 @@ export function RanapView({
       }
       return true;
     });
-  }, [ranap, patientSearch, patientZone, patientSubTab, historyCaraKeluar]);
+  }, [ranap, patientSearch, patientZone, patientSubTab, historyCaraKeluar, needsQualityOrVisite]);
 
   const filteredBayi = useMemo(() => {
     const list = ranap?.bayiRawatGabung || [];
@@ -513,7 +597,6 @@ export function RanapView({
     );
   }
 
-  const todayIso = getTodayWibIso();
   const activeEpisodeOnSelectedBed = selectedBed
     ? (selectedBed.activeEpisodeId ? episodeById.get(selectedBed.activeEpisodeId) : undefined) ||
       activeEpisodeByBedId.get(selectedBed.id)
@@ -531,8 +614,13 @@ export function RanapView({
       items.push('Status 24J');
     }
     if (!ep.kodeIcd10) items.push('Kode ICD-10');
+    if (ep.statusRawat === 'DIRAWAT' && !visiteTodayByEpisodeId.has(ep.id)) {
+      items.push('Belum Visite DPJP Hari Ini');
+    }
     return items;
   };
+
+  const activeGuide = subTab ? RANAP_TAB_GUIDES[subTab] : RANAP_TAB_GUIDES.board;
 
   return (
     <div className="space-y-5">
@@ -551,6 +639,19 @@ export function RanapView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setGuideOpen((v) => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl border text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+              guideOpen
+                ? 'bg-[#E8F5EC] dark:bg-[#163125] border-[#15803D] text-[#064E3B] dark:text-[#34D399]'
+                : 'border-[#DCE5DF] dark:border-[#243B31] text-[#0F1E17] dark:text-white hover:border-[#15803D]'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            Panduan
+            {guideOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
           <button
             type="button"
             onClick={() => loadRanap(false)}
@@ -584,6 +685,30 @@ export function RanapView({
         </div>
       </div>
 
+      {/* Collapsible Contextual Guidance Banner */}
+      {guideOpen && activeGuide && (
+        <div className="bg-[#F2F8F4] dark:bg-[#10241B] border border-[#C6E4D0] dark:border-[#244A39] rounded-3xl p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold text-[#064E3B] dark:text-[#34D399] flex items-center gap-1.5">
+              <BookOpen className="w-4 h-4" />
+              {activeGuide.title}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setGuideOpen(false)}
+              className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5] hover:text-[#0F1E17] dark:hover:text-white cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
+          <ul className="space-y-1 text-xs text-[#284236] dark:text-[#C5D8CE] list-disc pl-5">
+            {activeGuide.steps.map((step, idx) => (
+              <li key={idx}>{step}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Summary KPI Strip (5 Cards incl. Non-BOR Bayi Rawat Gabung) */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
         <div className={`${CARD_CLS} p-4`}>
@@ -591,7 +716,7 @@ export function RanapView({
           <p className="text-2xl font-bold font-mono tabular-nums text-[#0F1E17] dark:text-white mt-1">
             {boardStats.total} <span className="text-xs font-sans font-medium text-[#55695E] dark:text-[#9BB2A5]">bed</span>
           </p>
-          <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] mt-1">5 Zona · Lantai 2 &amp; 3</p>
+          <p className="text-[11px] text-[#55695E] dark:text-[#9BB2A5] mt-1">5 Zona · Lantai 3–6</p>
         </div>
         <div className={`${CARD_CLS} p-4`}>
           <p className="text-[11px] font-semibold text-[#55695E] dark:text-[#9BB2A5]">Terisi &amp; BOR Aktif</p>
@@ -640,13 +765,14 @@ export function RanapView({
         </button>
       </div>
 
-      {/* 7 Sub-Tabs (hidden when controlled by sidebar + OpenSubTabsBar) */}
+      {/* Sub-Tabs (hidden when controlled by sidebar + OpenSubTabsBar) */}
       {!isSubTabControlled && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
           {(
             [
               ['board', 'Bed Board', BedDouble],
               ['pasien', `Data Pasien${patientCounts.mutu > 0 ? ` (${patientCounts.mutu})` : ''}`, Users],
+              ['sensus', 'Sensus & Shift', CalendarCheck2],
               ['fatmawati', 'Asuhan & Kinerja Fatmawati', HeartPulse],
               ['analitik', 'Analitik & 16 Grafik', Activity],
               ['laporan', 'Laporan PDF & PPTX', FileText],
@@ -1132,7 +1258,7 @@ export function RanapView({
                 <div className="px-5 py-3 bg-amber-50 dark:bg-amber-950/25 border-b border-amber-200 dark:border-amber-900/50 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-200">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>
-                    Menampilkan pasien aktif dengan kelengkapan mutu belum tuntas (Asesmen Keperawatan, Asesmen Medis ≤ 24 Jam, atau Kode ICD-10).
+                    Menampilkan pasien aktif dengan kelengkapan mutu belum tuntas (Asesmen Keperawatan, Asesmen Medis ≤ 24 Jam, Kode ICD-10, atau Belum Visite DPJP Hari Ini).
                   </span>
                 </div>
               )}
@@ -1155,6 +1281,7 @@ export function RanapView({
                         calculateLosDays(ep.tglMasuk, ep.tglKeluar || todayIso);
                       const attachedBabies = activeBabiesByEpisodeId.get(ep.id) || [];
                       const missing = missingQualityItems(ep);
+                      const visiteToday = visiteTodayByEpisodeId.get(ep.id);
                       const canEditZone = canWriteRanapZone(user, ep.kodeZona);
                       return (
                         <tr key={ep.id} className="hover:bg-[#F7FAF8] dark:hover:bg-[#15241D]">
@@ -1207,6 +1334,21 @@ export function RanapView({
                             <div className="text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
                               Asesmen 24J: {ep.statusAsesmen24J} · Jatuh: {ep.skorRisikoJatuh}
                             </div>
+                            {ep.statusRawat === 'DIRAWAT' && (
+                              <div
+                                className={`text-[10px] font-semibold mt-0.5 ${
+                                  visiteToday
+                                    ? visiteToday.tepatWaktu
+                                      ? 'text-[#15803D] dark:text-[#34D399]'
+                                      : 'text-amber-600 dark:text-amber-400'
+                                    : 'text-red-600 dark:text-red-400'
+                                }`}
+                              >
+                                {visiteToday
+                                  ? `Visite Hari Ini: ${visiteToday.jamVisite || 'Tercatat'}${visiteToday.tepatWaktu ? ' (Tepat)' : ' (>14:00)'}`
+                                  : 'Belum Visite DPJP Hari Ini'}
+                              </div>
+                            )}
                             {patientSubTab === 'mutu' && missing.length > 0 && (
                               <div className="text-[10px] font-bold text-amber-700 dark:text-amber-300 mt-0.5">
                                 Belum lengkap: {missing.join(', ')}
@@ -1315,7 +1457,7 @@ export function RanapView({
                       <tr>
                         <td colSpan={6} className="py-10 text-center text-[#55695E] dark:text-[#9BB2A5]">
                           {patientSubTab === 'mutu'
-                            ? 'Semua pasien aktif sudah memiliki asesmen awal & kode ICD-10 lengkap.'
+                            ? 'Semua pasien aktif sudah memiliki asesmen awal, kode ICD-10, dan visite DPJP hari ini.'
                             : 'Tidak ada data episode pasien sesuai filter.'}
                         </td>
                       </tr>
@@ -1326,6 +1468,17 @@ export function RanapView({
             </div>
           )}
         </div>
+      </SubTabKeepAlive>
+
+      {/* TAB: SENSUS HARIAN (SHRI) & KEPATUHAN 3 SHIFT */}
+      <SubTabKeepAlive tabKey="sensus" activeKey={subTab} openKeys={openTabs}>
+        <RanapSensusPanel
+          ranap={ranap}
+          user={user}
+          zoneFilter={zoneFilter}
+          onUpdated={handleUpdatedBundle}
+          onToast={onToast}
+        />
       </SubTabKeepAlive>
 
       {/* TAB: ASUHAN & KINERJA ZONA FATMAWATI (Z01) */}

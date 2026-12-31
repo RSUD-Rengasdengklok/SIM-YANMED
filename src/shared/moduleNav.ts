@@ -32,6 +32,7 @@ export const MODULE_SUB_TABS: Record<TabbedModuleKey, SubTabDefinition[]> = {
     { key: 'beds', label: 'Peta Bed' },
     { key: 'boarding', label: 'Boarding & Penunjang', shortLabel: 'Boarding' },
     { key: 'analytics', label: 'Analitik Mutu', shortLabel: 'Analitik' },
+    { key: 'laporan', label: 'Laporan PDF / PPTX', shortLabel: 'Laporan' },
     { key: 'masters', label: 'Master Bed & Nakes', shortLabel: 'Master' },
   ],
   ponek: [
@@ -45,6 +46,7 @@ export const MODULE_SUB_TABS: Record<TabbedModuleKey, SubTabDefinition[]> = {
   ranap: [
     { key: 'board', label: 'Bed Board' },
     { key: 'pasien', label: 'Data Pasien' },
+    { key: 'sensus', label: 'Sensus & Shift', shortLabel: 'Sensus Shift' },
     { key: 'fatmawati', label: 'Asuhan & Kinerja Fatmawati', shortLabel: 'Fatmawati' },
     { key: 'analitik', label: 'Analitik & 16 Grafik', shortLabel: 'Analitik' },
     { key: 'laporan', label: 'Laporan PDF & PPTX', shortLabel: 'Laporan' },
@@ -65,6 +67,7 @@ export const MODULE_SUB_TABS: Record<TabbedModuleKey, SubTabDefinition[]> = {
     { key: 'stok', label: 'Stok Kantong (FEFO)', shortLabel: 'Stok Darah' },
     { key: 'restok', label: 'Restok UTD PMI', shortLabel: 'Restok PMI' },
     { key: 'rekap', label: 'Rekap & Keuangan', shortLabel: 'Rekap' },
+    { key: 'laporan', label: 'Laporan PDF / PPTX', shortLabel: 'Laporan' },
     { key: 'pengaturan', label: 'Pengaturan & Master', shortLabel: 'Master' },
   ],
   radiologi: [

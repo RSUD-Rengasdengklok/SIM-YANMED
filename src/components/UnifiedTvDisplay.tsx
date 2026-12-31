@@ -631,18 +631,20 @@ export function UnifiedTvDisplay({
               </div>
             ) : ranapData ? (
               <>
-                <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
+                <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3.5">
                   {[
                     ['Total Kapasitas', ranapData.totals.total, 'text-white', 'bg-[#0E241C] border-emerald-900/80'],
                     ['Tersedia (Ready)', ranapData.totals.ready, 'text-emerald-300', 'bg-[#0B2E20] border-emerald-600/60'],
                     ['Terisi', ranapData.totals.occupied, 'text-sky-300', 'bg-[#0D2130] border-sky-800/60'],
+                    ['Rencana Pulang', ranapData.totals.rencanaPulang ?? 0, 'text-cyan-200', 'bg-[#0B2630] border-cyan-700/60'],
                     ['Cleaning', ranapData.totals.cleaning, 'text-amber-300', 'bg-[#29200C] border-amber-700/60'],
                     ['Perbaikan', ranapData.totals.maintenance, 'text-rose-300', 'bg-[#2A1116] border-rose-800/60'],
                     ['BOR Saat Ini', `${ranapData.totals.borPercent}%`, 'text-emerald-200', 'bg-[#0E241C] border-emerald-900/80'],
+                    ['Bayi RG (Non-BOR)', ranapData.totals.bayiRawatGabung ?? 0, 'text-pink-200', 'bg-[#311223] border-pink-700/60'],
                   ].map(([label, val, valCls, cardCls]) => (
-                    <div key={label as string} className={`rounded-2xl border p-5 ${cardCls}`}>
-                      <div className="text-xs font-semibold text-emerald-100/75">{label as string}</div>
-                      <div className={`text-4xl font-bold font-mono tabular-nums mt-2 ${valCls}`}>
+                    <div key={label as string} className={`rounded-2xl border p-4 ${cardCls}`}>
+                      <div className="text-[11px] font-semibold text-emerald-100/75 truncate">{label as string}</div>
+                      <div className={`text-3xl font-bold font-mono tabular-nums mt-1.5 ${valCls}`}>
                         {val as number | string}
                       </div>
                     </div>
@@ -701,8 +703,16 @@ export function UnifiedTvDisplay({
                             </span>
                             <span>BOR {z.borPercent}%</span>
                           </div>
-                          <div className="text-[11px] text-emerald-100/60">
+                          <div className="text-[11px] text-emerald-100/60 font-mono tabular-nums">
                             Cleaning: {z.cleaning} · Perbaikan: {z.maintenance}
+                          </div>
+                          <div className="flex items-center justify-between pt-1.5 border-t border-emerald-900/70 text-[11px] font-mono tabular-nums">
+                            <span className="text-cyan-200/90">
+                              Renc. Pulang: {z.rencanaPulang ?? 0}
+                            </span>
+                            <span className="text-pink-200/90">
+                              Bayi RG: {z.bayiRawatGabung ?? 0}
+                            </span>
                           </div>
                         </div>
                       </div>

@@ -196,8 +196,9 @@ export async function handleRadiologiSupabaseRequest<T>(
   if (!rawPath.startsWith('/api/radiologi')) return null;
   if (!supabase) throw new Error('Supabase belum dikonfigurasi.');
 
-  // 1. Safe idempotent upsert of 260 Perda Kab. Karawang No. 6 Tahun 2025 actions
+  // 1. Safe idempotent upsert OR clean 260 replace of Perda Kab. Karawang No. 6 Tahun 2025 actions
   if (rawPath === '/api/radiologi/sync-perda-2025' && method === 'POST') {
+    const replaceLegacy = Boolean(body?.replaceLegacy);
     const { data: existingRows, error: fetchErr } = await supabase.from('master_data').select('*');
     if (fetchErr) throw new Error(fetchErr.message);
 
@@ -215,10 +216,17 @@ export async function handleRadiologiSupabaseRequest<T>(
       return candidate;
     };
 
-    const { nextList, added, updated } = mergePerda2025ExamsIntoList<ExamMasterItem>(
-      master.pemeriksaan,
-      makeCode
-    );
+    const { nextList, mode, added, updated, aliasBackfilled, removed } =
+      mergePerda2025ExamsIntoList<ExamMasterItem>(master.pemeriksaan, makeCode, replaceLegacy);
+
+    if (replaceLegacy) {
+      const { error: delErr } = await supabase
+        .from('master_data')
+        .delete()
+        .eq('kategori', 'PEMERIKSAAN')
+        .eq('unit_code', 'RAD');
+      if (delErr) throw new Error(delErr.message);
+    }
 
     const radItems = nextList.filter((e) => e.unitCode === 'RAD');
     const upsertRows = radItems.map((e) => ({
@@ -247,8 +255,11 @@ export async function handleRadiologiSupabaseRequest<T>(
     const refreshed = rowsToMasterBundle((refreshedRows || []) as Record<string, unknown>[]);
     return {
       master: refreshed.master,
+      mode,
       added,
       updated,
+      aliasBackfilled,
+      removed,
       totalRadExams: refreshed.master.pemeriksaan.filter((e) => e.unitCode === 'RAD').length,
     } as unknown as T;
   }

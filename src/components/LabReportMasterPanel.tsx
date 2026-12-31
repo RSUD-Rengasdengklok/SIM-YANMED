@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Download, FileBarChart2, Plus, Presentation, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Download, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 
 import {
@@ -13,6 +13,14 @@ import {
   type LabTestMaster,
 } from '../shared/lab';
 import { LAB_SUB_KELOMPOK_PERDA } from '../shared/labMasterPerda253';
+import { formatDmy, formatIndoDateTime } from '../shared/dateUtils';
+import {
+  OfficialA4KopSurat,
+  OfficialA4SignatureBlock,
+  OfficialPptxSlideFrame,
+  UnitReportWorkspaceShell,
+  type UnitReportHistoryRow,
+} from './OfficialReportLetterhead';
 
 interface LabReportMasterPanelProps {
   mode: 'report' | 'master';
@@ -32,6 +40,21 @@ const REF_CATS: Array<{ id: LabRefCategory; label: string }> = [
   { id: 'TARGET_MUTU', label: 'Target Mutu & Suhu' },
 ];
 
+const LAB_PPTX_SLIDES = [
+  '1. Sampul Laporan Mutu & Utilitas Laboratorium',
+  '2. Ringkasan Kinerja & Utilisasi',
+  '3. Capaian 6 Indikator Mutu Resmi (TDD)',
+  '4. Matriks Tren 12 Bulan Indikator Mutu',
+  '5. Distribusi per Kategori Pemeriksaan',
+  '6. Sebaran Instalasi Asal & Penjamin',
+  '7. Top 15 Pemeriksaan Terbanyak',
+  '8. Evaluasi Nilai Kritis TBAK (INM 1)',
+  '9. PMI/QC Harian Alat & Suhu Kulkas Reagen',
+  '10. Kepatuhan 6 Sasaran Keselamatan Pasien',
+  '11. Siklus Peningkatan Mutu (PDSA)',
+  '12. Pengesahan Laporan Mutu Laboratorium',
+];
+
 export function LabReportMasterPanel({
   mode,
   state,
@@ -43,6 +66,13 @@ export function LabReportMasterPanel({
   // Report state
   const [sig, setSig] = useState<LabSignatories>(state.signatories);
   const [savingSig, setSavingSig] = useState(false);
+  const [previewMode, setPreviewMode] = useState<'pdf' | 'pptx'>('pdf');
+  const [slideIdx, setSlideIdx] = useState<number>(1);
+  const [downloading, setDownloading] = useState<'PDF' | 'PPTX' | 'XLSX' | null>(null);
+
+  useEffect(() => {
+    setSig(state.signatories);
+  }, [state.signatories]);
 
   // Master state
   const [masterTab, setMasterTab] = useState<'TESTS' | 'REF'>('TESTS');
@@ -67,6 +97,24 @@ export function LabReportMasterPanel({
   const [refNilai, setRefNilai] = useState('');
   const [refSub, setRefSub] = useState('');
 
+  const historyRows = useMemo<UnitReportHistoryRow[]>(
+    () =>
+      (state.reportLogs || []).slice(0, 12).map((l) => ({
+        id: l.id,
+        timestamp: l.timestamp.slice(0, 16).replace('T', ' '),
+        format:
+          l.jenis === 'PDF_A4'
+            ? 'PDF A4'
+            : l.jenis === 'PPTX_12'
+              ? 'PPTX 12 Slide'
+              : l.jenis,
+        periodeLabel: l.periodeLabel,
+        ringkasan: l.catatan || '-',
+        pembuat: l.pembuat || '-',
+      })),
+    [state.reportLogs]
+  );
+
   if (mode === 'report') {
     const saveSignatories = async () => {
       setSavingSig(true);
@@ -82,142 +130,344 @@ export function LabReportMasterPanel({
     };
 
     const handleDownloadPdf = async () => {
-      await apiFetch('/api/lab/signatories', { method: 'PUT', body: JSON.stringify(sig) }).catch(() => {});
-      const { exportLabExecutivePdfA4 } = await import('../lib/labExports');
-      exportLabExecutivePdfA4(stats, { ...state, signatories: sig }, state.transactions);
-      await apiFetch('/api/lab/reports/log', {
-        method: 'POST',
-        body: JSON.stringify({ jenis: 'PDF_A4', periodeLabel: stats.periodeLabel, catatan: 'Ekspor PDF A4 Eksekutif' }),
-      }).catch(() => {});
-      onToast('Laporan PDF A4 Eksekutif berhasil diunduh.', 'success');
+      setDownloading('PDF');
+      try {
+        await apiFetch('/api/lab/signatories', { method: 'PUT', body: JSON.stringify(sig) }).catch(() => {});
+        const { exportLabExecutivePdfA4 } = await import('../lib/labExports');
+        await exportLabExecutivePdfA4(stats, { ...state, signatories: sig }, state.transactions);
+        await apiFetch('/api/lab/reports/log', {
+          method: 'POST',
+          body: JSON.stringify({ jenis: 'PDF_A4', periodeLabel: stats.periodeLabel, catatan: 'Ekspor PDF A4 Eksekutif' }),
+        }).catch(() => {});
+        onToast('Laporan PDF A4 Eksekutif berhasil diunduh.', 'success');
+        onRefresh();
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Gagal menyusun PDF A4.', 'error');
+      } finally {
+        setDownloading(null);
+      }
     };
 
     const handleDownloadPptx = async () => {
-      await apiFetch('/api/lab/signatories', { method: 'PUT', body: JSON.stringify(sig) }).catch(() => {});
-      const { exportLabExecutivePptx12 } = await import('../lib/labExports');
-      await exportLabExecutivePptx12(stats, { ...state, signatories: sig });
-      await apiFetch('/api/lab/reports/log', {
-        method: 'POST',
-        body: JSON.stringify({ jenis: 'PPTX_12', periodeLabel: stats.periodeLabel, catatan: 'Ekspor PPTX 12 Slide' }),
-      }).catch(() => {});
-      onToast('Presentasi PPTX 12 Slide berhasil diunduh.', 'success');
+      setDownloading('PPTX');
+      try {
+        await apiFetch('/api/lab/signatories', { method: 'PUT', body: JSON.stringify(sig) }).catch(() => {});
+        const { exportLabExecutivePptx12 } = await import('../lib/labExports');
+        await exportLabExecutivePptx12(stats, { ...state, signatories: sig });
+        await apiFetch('/api/lab/reports/log', {
+          method: 'POST',
+          body: JSON.stringify({ jenis: 'PPTX_12', periodeLabel: stats.periodeLabel, catatan: 'Ekspor PPTX 12 Slide' }),
+        }).catch(() => {});
+        onToast('Presentasi PPTX 12 Slide berhasil diunduh.', 'success');
+        onRefresh();
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'Gagal menyusun PPTX 12 Slide.', 'error');
+      } finally {
+        setDownloading(null);
+      }
     };
 
-    return (
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
-        {/* Left: Controls & Signatories */}
-        <div className="xl:col-span-2 space-y-4 rounded-2xl border border-emerald-900/10 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#0D1A15]">
-          <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
-            <FileBarChart2 className="h-4 w-4 text-[#064E3B] dark:text-emerald-300" />
-            Konfigurasi Laporan PDF A4 & PPTX 12 Slide
-          </h3>
+    const sumberLabel =
+      stats.sumberData === 'NUHA_RIKJANG' ? 'Arsip NUHA Rikjang' : 'Utilitas Harian Analis';
+    const printedAt = formatIndoDateTime(new Date().toISOString());
+    const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
 
-          <div className="space-y-2.5 text-xs">
-            <input value={sig.kotaTanggal} onChange={(e) => setSig({ ...sig, kotaTanggal: e.target.value })} placeholder="Kota, Tanggal" className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
-            <div className="grid grid-cols-2 gap-2">
-              <input value={sig.pembuatLabel} onChange={(e) => setSig({ ...sig, pembuatLabel: e.target.value })} placeholder="Jabatan Pembuat" className="rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
-              <input value={sig.pembuatNama} onChange={(e) => setSig({ ...sig, pembuatNama: e.target.value })} placeholder="Nama Pembuat" className="rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
-              <input value={sig.pembuatNip} onChange={(e) => setSig({ ...sig, pembuatNip: e.target.value })} placeholder="NIP Pembuat" className="col-span-2 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] dark:border-white/10 dark:bg-[#09130F]" />
-              <input value={sig.pengetahuiLabel} onChange={(e) => setSig({ ...sig, pengetahuiLabel: e.target.value })} placeholder="Jabatan Ka. Inst" className="rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
-              <input value={sig.pengetahuiNama} onChange={(e) => setSig({ ...sig, pengetahuiNama: e.target.value })} placeholder="Nama Ka. Inst" className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-semibold dark:border-white/10 dark:bg-[#09130F]" />
-              <input value={sig.pengetahuiNip} onChange={(e) => setSig({ ...sig, pengetahuiNip: e.target.value })} placeholder="NIP Ka. Inst" className="col-span-2 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] dark:border-white/10 dark:bg-[#09130F]" />
-              <div className="col-span-2 mt-1 border-t border-slate-100 pt-2 text-[11px] font-semibold text-[#064E3B] dark:border-white/10 dark:text-emerald-300">
-                Pejabat Mengetahui (Opsional — Kolom Tanda Tangan ke-3)
-              </div>
-              <input value={sig.pejabatMengetahuiLabel || ''} onChange={(e) => setSig({ ...sig, pejabatMengetahuiLabel: e.target.value })} placeholder="Jabatan Pejabat Mengetahui" className="rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
-              <input value={sig.pejabatMengetahuiNama || ''} onChange={(e) => setSig({ ...sig, pejabatMengetahuiNama: e.target.value })} placeholder="Nama Pejabat Mengetahui" className="rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
-              <input value={sig.pejabatMengetahuiNip || ''} onChange={(e) => setSig({ ...sig, pejabatMengetahuiNip: e.target.value })} placeholder="NIP Pejabat Mengetahui" className="col-span-2 rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-[11px] dark:border-white/10 dark:bg-[#09130F]" />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-500">Narasi PDSA — PLAN</label>
-              <textarea rows={2} value={sig.narasiPdsaPlan} onChange={(e) => setSig({ ...sig, narasiPdsaPlan: e.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-500">Narasi PDSA — DO</label>
-              <textarea rows={2} value={sig.narasiPdsaDo} onChange={(e) => setSig({ ...sig, narasiPdsaDo: e.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-500">Narasi PDSA — STUDY</label>
-              <textarea rows={2} value={sig.narasiPdsaStudy} onChange={(e) => setSig({ ...sig, narasiPdsaStudy: e.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold text-slate-500">Narasi PDSA — ACT</label>
-              <textarea rows={2} value={sig.narasiPdsaAct} onChange={(e) => setSig({ ...sig, narasiPdsaAct: e.target.value })} className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 dark:border-white/10 dark:bg-[#09130F]" />
+    const officialSig = {
+      mengetahuiJabatan: sig.pengetahuiLabel,
+      mengetahuiNama: sig.pengetahuiNama,
+      mengetahuiNip: sig.pengetahuiNip,
+      thirdJabatan: sig.pejabatMengetahuiLabel || '',
+      thirdNama: sig.pejabatMengetahuiNama || '',
+      thirdNip: sig.pejabatMengetahuiNip || '',
+      pembuatJabatan: sig.pembuatLabel,
+      pembuatNama: sig.pembuatNama,
+      pembuatNip: sig.pembuatNip,
+      kotaTanggal: sig.kotaTanggal,
+    };
+
+    const a4Preview = (
+      <div className="space-y-5 text-xs text-slate-800">
+        <OfficialA4KopSurat
+          reportTitle="LAPORAN EKSEKUTIF MUTU & UTILITAS LABORATORIUM"
+          unitName="INSTALASI LABORATORIUM"
+          periodLabel={stats.periodeLabel}
+          printedAt={printedAt}
+          extraMeta={`Sumber: ${sumberLabel} · Data Agregat Tanpa Identitas Pasien`}
+        />
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center font-mono tabular-nums">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+            <div className="font-sans text-[10px] text-slate-500">Kunjungan</div>
+            <div className="text-lg font-extrabold text-[#064E3B]">{stats.kpis.totalKunjungan}</div>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+            <div className="font-sans text-[10px] text-slate-500">Item Parameter</div>
+            <div className="text-lg font-extrabold text-[#064E3B]">{stats.kpis.totalTestItem}</div>
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+            <div className="font-sans text-[10px] text-slate-500">Rata-rata TAT</div>
+            <div className="text-lg font-extrabold text-[#064E3B]">
+              {stats.kpis.avgTatMenit === null ? 'TDD' : `${stats.kpis.avgTatMenit} mnt`}
             </div>
           </div>
-
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button type="button" onClick={saveSignatories} disabled={savingSig} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-700/30 bg-emerald-50 px-3 py-2 text-xs font-semibold text-[#064E3B] hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-200">
-              <Save className="h-3.5 w-3.5" /> Simpan Draft
-            </button>
-            <button type="button" onClick={handleDownloadPdf} className="inline-flex items-center gap-1.5 rounded-xl bg-[#064E3B] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#15803D]">
-              <Download className="h-3.5 w-3.5" /> Unduh PDF A4
-            </button>
-            <button type="button" onClick={handleDownloadPptx} className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-800">
-              <Presentation className="h-3.5 w-3.5" /> Unduh PPTX 12 Slide
-            </button>
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+            <div className="font-sans text-[10px] text-slate-500">Estimasi Omzet</div>
+            <div className="text-sm font-extrabold text-[#15803D] pt-1">
+              {formatRupiah(stats.kpis.totalOmzetRp)}
+            </div>
           </div>
         </div>
 
-        {/* Right: Live A4 Preview */}
-        <div className="xl:col-span-3 rounded-2xl border border-slate-200 bg-white p-6 shadow-md text-slate-900">
-          <div className="rounded-xl bg-[#064E3B] p-4 text-white">
-            <p className="text-[11px] font-semibold tracking-wider text-emerald-200">RSUD RENGASDENGKLOK — PRATINJAU DOKUMEN A4</p>
-            <h4 className="mt-1 text-base font-bold">LAPORAN EKSEKUTIF MUTU & UTILITAS LABORATORIUM</h4>
-            <p className="mt-0.5 text-xs text-emerald-100">
-              Periode: {stats.periodeLabel} • Sumber: {stats.sumberData === 'NUHA_RIKJANG' ? 'Arsip NUHA Rikjang' : 'Utilitas Harian Analis'}
+        <div>
+          <div className="text-[11px] font-bold text-[#064E3B] uppercase tracking-wide mb-1.5">
+            1. Capaian 6 Indikator Mutu Resmi (Anti-Bug TDD)
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <table className="w-full text-left text-[11px]">
+              <thead className="bg-[#064E3B] text-white">
+                <tr>
+                  <th className="p-2 font-semibold">Kode</th>
+                  <th className="p-2 font-semibold">Indikator Mutu</th>
+                  <th className="p-2 text-center font-semibold">Target</th>
+                  <th className="p-2 text-center font-semibold">Num/Den</th>
+                  <th className="p-2 text-center font-semibold">Capaian</th>
+                  <th className="p-2 text-center font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 font-mono tabular-nums">
+                {stats.indicators.map((i) => (
+                  <tr key={i.code}>
+                    <td className="p-2 font-bold">{i.code}</td>
+                    <td className="p-2 font-sans text-slate-900">{i.label}</td>
+                    <td className="p-2 text-center text-slate-600">{i.targetLabel}</td>
+                    <td className="p-2 text-center">{i.num}/{i.den}</td>
+                    <td className="p-2 text-center font-bold text-[#064E3B]">{formatPctTdd(i.pct)}</td>
+                    <td
+                      className={`p-2 text-center font-sans font-bold ${
+                        i.status === 'TDD'
+                          ? 'text-slate-500'
+                          : i.status === 'TERCAPAI'
+                            ? 'text-emerald-700'
+                            : 'text-rose-600'
+                      }`}
+                    >
+                      {i.status === 'TDD' ? 'TDD' : i.status === 'TERCAPAI' ? 'Tercapai' : 'Evaluasi'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-[11px]">
+          <div className="font-bold text-[#064E3B] uppercase tracking-wide">
+            2. Siklus Peningkatan Mutu (PDSA)
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div><strong>PLAN:</strong> {sig.narasiPdsaPlan || '-'}</div>
+            <div><strong>DO:</strong> {sig.narasiPdsaDo || '-'}</div>
+            <div><strong>STUDY:</strong> {sig.narasiPdsaStudy || '-'}</div>
+            <div><strong>ACT:</strong> {sig.narasiPdsaAct || '-'}</div>
+          </div>
+        </div>
+
+        <OfficialA4SignatureBlock signatories={officialSig} todayDmy={todayDmy} />
+      </div>
+    );
+
+    const pptxPreview = (
+      <OfficialPptxSlideFrame
+        slideIndex={slideIdx}
+        totalSlides={12}
+        slideTitle={LAB_PPTX_SLIDES[slideIdx - 1] || `Slide ${slideIdx}`}
+        unitName="Instalasi Laboratorium"
+        periodLabel={stats.periodeLabel}
+        isCover={slideIdx === 1 || slideIdx === 12}
+        onSlideChange={setSlideIdx}
+      >
+        {slideIdx === 1 && (
+          <div className="text-center space-y-3">
+            <div className="text-xs font-semibold uppercase tracking-widest text-emerald-200">
+              Laporan Mutu &amp; Utilitas · {sumberLabel}
+            </div>
+            <h3 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
+              Instalasi Laboratorium
+            </h3>
+            <p className="text-sm sm:text-base text-emerald-100">
+              Periode {stats.periodeLabel} · {sig.pengetahuiNama}
             </p>
           </div>
-
-          <div className="mt-4 grid grid-cols-3 gap-2.5 text-center font-mono">
-            <div className="rounded-lg bg-emerald-50 p-2.5"><div className="font-sans text-[10px] text-slate-500">Kunjungan</div><div className="text-lg font-bold text-[#064E3B]">{stats.kpis.totalKunjungan}</div></div>
-            <div className="rounded-lg bg-emerald-50 p-2.5"><div className="font-sans text-[10px] text-slate-500">Item Test</div><div className="text-lg font-bold text-[#064E3B]">{stats.kpis.totalTestItem}</div></div>
-            <div className="rounded-lg bg-emerald-50 p-2.5"><div className="font-sans text-[10px] text-slate-500">Omzet</div><div className="text-sm font-bold text-[#15803D]">{formatRupiah(stats.kpis.totalOmzetRp)}</div></div>
-          </div>
-
-          <table className="mt-4 w-full border border-slate-200 text-left text-[11px]">
-            <thead className="bg-slate-100 font-bold text-slate-700">
-              <tr>
-                <th className="p-2">Kode</th>
-                <th className="p-2">Indikator Mutu</th>
-                <th className="p-2 text-center">Target</th>
-                <th className="p-2 text-center">Capaian</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-200">
-              {stats.indicators.map((i) => (
-                <tr key={i.code}>
-                  <td className="p-2 font-mono font-bold">{i.code}</td>
-                  <td className="p-2">{i.label}</td>
-                  <td className="p-2 text-center font-mono">{i.targetLabel}</td>
-                  <td className="p-2 text-center font-mono font-bold text-[#064E3B]">{formatPctTdd(i.pct)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <div className={`mt-5 grid gap-4 border-t border-slate-200 pt-4 text-center text-xs ${sig.pejabatMengetahuiNama ? 'grid-cols-3' : 'grid-cols-2'}`}>
-            <div>
-              <p className="text-slate-500">{sig.pembuatLabel}</p>
-              <p className="mt-10 font-bold underline">{sig.pembuatNama}</p>
-              <p className="text-[11px] text-slate-500">{sig.pembuatNip}</p>
-            </div>
-            <div>
-              <p className="text-slate-500">{sig.kotaTanggal}</p>
-              <p className="text-slate-500">{sig.pengetahuiLabel}</p>
-              <p className="mt-6 font-bold underline">{sig.pengetahuiNama}</p>
-              <p className="text-[11px] text-slate-500">{sig.pengetahuiNip}</p>
-            </div>
-            {sig.pejabatMengetahuiNama && (
-              <div>
-                <p className="text-slate-500">{sig.pejabatMengetahuiLabel || 'Mengetahui'}</p>
-                <p className="mt-10 font-bold underline">{sig.pejabatMengetahuiNama}</p>
-                <p className="text-[11px] text-slate-500">{sig.pejabatMengetahuiNip || '-'}</p>
+        )}
+        {slideIdx === 2 && (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 h-full content-center">
+            {[
+              ['Total Kunjungan', String(stats.kpis.totalKunjungan)],
+              ['Item Parameter', String(stats.kpis.totalTestItem)],
+              ['Request CITO', String(stats.kpis.totalCito)],
+              ['Rujukan Luar', String(stats.kpis.totalRujukan)],
+              ['Rata-rata TAT', stats.kpis.avgTatMenit === null ? 'TDD' : `${stats.kpis.avgTatMenit} mnt`],
+              ['Estimasi Omzet', formatRupiah(stats.kpis.totalOmzetRp)],
+            ].map(([l, v]) => (
+              <div key={l} className="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
+                <div className="text-[10px] text-slate-500 font-semibold">{l}</div>
+                <div className="text-xl font-extrabold font-mono tabular-nums text-[#064E3B] mt-1">{v}</div>
               </div>
-            )}
+            ))}
           </div>
-        </div>
-      </div>
+        )}
+        {slideIdx === 3 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {stats.indicators.map((ind) => (
+              <div key={ind.code} className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-mono font-bold text-emerald-700">{ind.code} · Target {ind.targetLabel}</div>
+                  <div className="text-xs font-semibold text-slate-900 truncate">{ind.label}</div>
+                </div>
+                <div className="text-base font-extrabold font-mono tabular-nums text-[#064E3B] shrink-0">
+                  {formatPctTdd(ind.pct)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {slideIdx === 11 && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            {[
+              ['PLAN', sig.narasiPdsaPlan],
+              ['DO', sig.narasiPdsaDo],
+              ['STUDY', sig.narasiPdsaStudy],
+              ['ACT', sig.narasiPdsaAct],
+            ].map(([k, v]) => (
+              <div key={k} className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                <div className="text-[11px] font-bold text-[#064E3B]">{k}</div>
+                <p className="text-[11px] text-slate-700 mt-1 leading-relaxed">{v || '-'}</p>
+              </div>
+            ))}
+          </div>
+        )}
+        {slideIdx === 12 && (
+          <div className="text-center space-y-4">
+            <h3 className="text-xl sm:text-2xl font-extrabold text-white">
+              Pengesahan Laporan Mutu Laboratorium
+            </h3>
+            <p className="text-xs text-emerald-100">{sig.kotaTanggal}</p>
+            <div className={`grid gap-3 pt-2 ${sig.pejabatMengetahuiNama ? 'grid-cols-3' : 'grid-cols-2'}`}>
+              <div className="rounded-xl bg-white/10 p-3 text-xs">
+                <div className="text-emerald-200">{sig.pembuatLabel}</div>
+                <div className="font-bold text-white mt-4">{sig.pembuatNama}</div>
+                <div className="font-mono text-[10px] text-emerald-100">{sig.pembuatNip}</div>
+              </div>
+              <div className="rounded-xl bg-white/10 p-3 text-xs">
+                <div className="text-emerald-200">{sig.pengetahuiLabel}</div>
+                <div className="font-bold text-white mt-4">{sig.pengetahuiNama}</div>
+                <div className="font-mono text-[10px] text-emerald-100">{sig.pengetahuiNip}</div>
+              </div>
+              {sig.pejabatMengetahuiNama && (
+                <div className="rounded-xl bg-white/10 p-3 text-xs">
+                  <div className="text-emerald-200">{sig.pejabatMengetahuiLabel || 'Mengetahui'}</div>
+                  <div className="font-bold text-white mt-4">{sig.pejabatMengetahuiNama}</div>
+                  <div className="font-mono text-[10px] text-emerald-100">{sig.pejabatMengetahuiNip || ''}</div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+        {![1, 2, 3, 11, 12].includes(slideIdx) && (
+          <div className="h-full flex items-center justify-center">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-5 text-center max-w-lg space-y-2">
+              <div className="text-sm font-bold text-[#064E3B]">{LAB_PPTX_SLIDES[slideIdx - 1]}</div>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Slide ini memuat tabel dan matriks otomatis dari periode{' '}
+                <strong>{stats.periodeLabel}</strong> ({stats.kpis.totalKunjungan} kunjungan,{' '}
+                {stats.kpis.totalTestItem} item parameter, {state.kritisLogs.length} log nilai kritis,{' '}
+                {state.pmiQcLogs.length} log PMI/QC harian).
+              </p>
+            </div>
+          </div>
+        )}
+      </OfficialPptxSlideFrame>
+    );
+
+    const textareaCls =
+      'w-full px-3 py-1.5 rounded-xl bg-[#F6FAF7] dark:bg-[#0B1410] border border-[#DCE7DF] dark:border-[#1E3129] text-xs text-[#0F1E17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#15803D]/25';
+
+    return (
+      <UnitReportWorkspaceShell
+        unitLabel={`Instalasi Laboratorium · ${sumberLabel}`}
+        periodLabel={stats.periodeLabel}
+        pptxSlideCount={12}
+        previewMode={previewMode}
+        onPreviewModeChange={setPreviewMode}
+        downloading={downloading}
+        onDownloadPdf={handleDownloadPdf}
+        onDownloadPptx={handleDownloadPptx}
+        onSaveDraft={saveSignatories}
+        savingDraft={savingSig}
+        analisisText={sig.narasiPdsaPlan}
+        onAnalisisChange={(next) => setSig((prev) => ({ ...prev, narasiPdsaPlan: next }))}
+        onResetAnalisis={() => setSig(state.signatories)}
+        analisisLabel="Narasi PDSA — PLAN (Dapat Diedit)"
+        extraConfigSlot={
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2">
+            <div>
+              <label className="text-[10px] font-bold uppercase text-[#55695E] dark:text-[#9BB2A5]">
+                PDSA — DO
+              </label>
+              <textarea
+                rows={2}
+                value={sig.narasiPdsaDo}
+                onChange={(e) => setSig((prev) => ({ ...prev, narasiPdsaDo: e.target.value }))}
+                className={textareaCls}
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold uppercase text-[#55695E] dark:text-[#9BB2A5]">
+                PDSA — STUDY
+              </label>
+              <textarea
+                rows={2}
+                value={sig.narasiPdsaStudy}
+                onChange={(e) => setSig((prev) => ({ ...prev, narasiPdsaStudy: e.target.value }))}
+                className={textareaCls}
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-bold uppercase text-[#55695E] dark:text-[#9BB2A5]">
+                PDSA — ACT
+              </label>
+              <textarea
+                rows={2}
+                value={sig.narasiPdsaAct}
+                onChange={(e) => setSig((prev) => ({ ...prev, narasiPdsaAct: e.target.value }))}
+                className={textareaCls}
+              />
+            </div>
+          </div>
+        }
+        signatories={officialSig}
+        onSignatoriesChange={(patch) =>
+          setSig((prev) => ({
+            ...prev,
+            ...(patch.kotaTanggal !== undefined ? { kotaTanggal: patch.kotaTanggal } : {}),
+            ...(patch.mengetahuiJabatan !== undefined ? { pengetahuiLabel: patch.mengetahuiJabatan } : {}),
+            ...(patch.mengetahuiNama !== undefined ? { pengetahuiNama: patch.mengetahuiNama } : {}),
+            ...(patch.mengetahuiNip !== undefined ? { pengetahuiNip: patch.mengetahuiNip } : {}),
+            ...(patch.thirdJabatan !== undefined ? { pejabatMengetahuiLabel: patch.thirdJabatan } : {}),
+            ...(patch.thirdNama !== undefined ? { pejabatMengetahuiNama: patch.thirdNama } : {}),
+            ...(patch.thirdNip !== undefined ? { pejabatMengetahuiNip: patch.thirdNip } : {}),
+            ...(patch.pembuatJabatan !== undefined ? { pembuatLabel: patch.pembuatJabatan } : {}),
+            ...(patch.pembuatNama !== undefined ? { pembuatNama: patch.pembuatNama } : {}),
+            ...(patch.pembuatNip !== undefined ? { pembuatNip: patch.pembuatNip } : {}),
+          }))
+        }
+        showKotaTanggal
+        showThirdSignatory
+        a4Preview={a4Preview}
+        pptxPreview={pptxPreview}
+        historyRows={historyRows}
+        historyTitle="Riwayat Unduhan Laporan Laboratorium"
+      />
     );
   }
 

@@ -1,7 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
   Download,
   FileText,
   Pencil,
@@ -21,13 +19,18 @@ import type {
   ReportLogItem,
   UserProfile,
 } from '../shared/types';
-import { formatDmy, formatPct } from '../shared/dateUtils';
+import { formatDmy, formatIndoDateTime, formatPct } from '../shared/dateUtils';
 import {
   formatRupiah,
   getRadiologiPeriodLabel,
   RAD_DEFAULT_SIGNATORIES,
 } from '../shared/radiologi';
 import { RADIOLOGY_TARIF_GROUPS } from '../shared/radiologyCatalog';
+import {
+  OfficialA4KopSurat,
+  OfficialA4SignatureBlock,
+  OfficialPptxSlideFrame,
+} from './OfficialReportLetterhead';
 
 import { apiFetch } from '../lib/api';
 
@@ -121,7 +124,7 @@ export function RadiologiReportPanel({
     setDownloading('PDF');
     try {
       const { exportRadiologiPdfA4 } = await import('../lib/radiologiExports');
-      exportRadiologiPdfA4(analytics, periodLabel, {
+      await exportRadiologiPdfA4(analytics, periodLabel, {
         authorName: user.namaLengkap,
         analisisLines: activeAnalisisLines,
         signatories: currentSignatories,
@@ -139,7 +142,7 @@ export function RadiologiReportPanel({
     setDownloading('PPTX');
     try {
       const { exportRadiologiPptx8Slides } = await import('../lib/radiologiExports');
-      exportRadiologiPptx8Slides(analytics, periodLabel, {
+      await exportRadiologiPptx8Slides(analytics, periodLabel, {
         authorName: user.namaLengkap,
         analisisLines: activeAnalisisLines,
         signatories: currentSignatories,
@@ -156,7 +159,9 @@ export function RadiologiReportPanel({
   const { kpi, targets, monthlyBreakdown, annualQualitySummary, annualYear } = analytics;
   const tot = Math.max(1, kpi.totalKunjungan);
   const totalRev = kpi.totalPendapatan || 0;
-  const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
+  const nowIso = new Date().toISOString();
+  const todayDmy = formatDmy(nowIso.slice(0, 10));
+  const printedAt = formatIndoDateTime(nowIso);
 
   return (
     <div className="space-y-6">
@@ -300,28 +305,12 @@ export function RadiologiReportPanel({
       {previewMode === 'pdf' ? (
         <div className="rounded-2xl bg-[#E8EFEA] dark:bg-[#0B1410] border border-[#DCE7DF] dark:border-[#1E3129] p-4 sm:p-6 overflow-x-auto">
           <div className="max-w-[794px] mx-auto bg-white text-slate-900 rounded-lg border border-slate-200 shadow-sm p-6 sm:p-10 space-y-5">
-            {/* Kop RSUD */}
-            <div className="text-center border-b-2 border-[#15803D] pb-3">
-              <p className="text-[11px] font-bold tracking-wider text-[#15803D]">
-                PEMERINTAH KABUPATEN KARAWANG
-              </p>
-              <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
-                RSUD RENGASDENGKLOK — INSTALASI RADIOLOGI
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Jl. Raya Rengasdengklok, Kabupaten Karawang, Jawa Barat
-              </p>
-            </div>
-
-            <div className="text-center space-y-0.5">
-              <h4 className="text-sm font-bold text-slate-900">
-                LAPORAN UTILITAS &amp; EVALUASI INDIKATOR MUTU UNIT RADIOLOGI
-              </h4>
-              <p className="text-xs text-slate-600">Periode: {periodLabel}</p>
-              <p className="text-[10px] text-slate-500">
-                Dokumen hanya memuat statistik agregat tanpa identitas pasien (patuh UU PDP)
-              </p>
-            </div>
+            <OfficialA4KopSurat
+              reportTitle="LAPORAN UTILISASI PELAYANAN & EVALUASI INDIKATOR MUTU"
+              unitName="INSTALASI RADIOLOGI"
+              periodLabel={periodLabel}
+              printedAt={printedAt}
+            />
 
             {/* KPI Table */}
             <table className="w-full text-xs border-collapse border border-slate-200">
@@ -461,115 +450,52 @@ export function RadiologiReportPanel({
             </div>
 
             {/* Signature */}
-            <div className="grid grid-cols-2 gap-6 pt-8 text-center text-[11px]">
-              <div>
-                <p>Mengetahui,</p>
-                <p className="font-bold">{currentSignatories.mengetahuiJabatan}</p>
-                <div className="h-12" />
-                <p className="font-bold">{currentSignatories.mengetahuiNama}</p>
-                {currentSignatories.mengetahuiNip && (
-                  <p className="text-[10px] text-slate-600 font-mono">{currentSignatories.mengetahuiNip}</p>
-                )}
-              </div>
-              <div>
-                <p>Karawang, {todayDmy}</p>
-                <p className="font-bold">{currentSignatories.pembuatJabatan}</p>
-                <div className="h-12" />
-                <p className="font-bold">{currentSignatories.pembuatNama}</p>
-                {currentSignatories.pembuatNip && (
-                  <p className="text-[10px] text-slate-600 font-mono">{currentSignatories.pembuatNip}</p>
-                )}
-              </div>
-            </div>
+            <OfficialA4SignatureBlock signatories={currentSignatories} todayDmy={todayDmy} />
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
-          {/* Slide Selector */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => setSlideIdx(n)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold font-mono cursor-pointer transition-colors ${
-                    slideIdx === n
-                      ? 'bg-[#064E3B] dark:bg-[#15803D] text-white'
-                      : 'bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] text-[#55695E] dark:text-[#9BB2A5]'
-                  }`}
-                >
-                  Slide {n}
-                </button>
-              ))}
-            </div>
-            <div className="inline-flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSlideIdx((s) => Math.max(1, s - 1))}
-                disabled={slideIdx === 1}
-                className="p-1.5 rounded-lg bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] disabled:opacity-40 cursor-pointer"
-                aria-label="Slide sebelumnya"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setSlideIdx((s) => Math.min(8, s + 1))}
-                disabled={slideIdx === 8}
-                className="p-1.5 rounded-lg bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] disabled:opacity-40 cursor-pointer"
-                aria-label="Slide berikutnya"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          {/* 16:9 Slide Canvas */}
-          <div className="rounded-2xl overflow-hidden border border-[#DCE7DF] dark:border-[#1E3129] bg-white aspect-[16/9] max-w-[960px] mx-auto flex flex-col shadow-sm">
-            {slideIdx === 1 ? (
-              <div className="flex-1 bg-[#065239] text-white p-8 sm:p-12 flex flex-col justify-between">
-                <p className="text-xs font-bold tracking-widest text-emerald-200">
-                  PEMERINTAH KABUPATEN KARAWANG
-                </p>
-                <div className="space-y-2">
-                  <h3 className="text-2xl sm:text-4xl font-extrabold leading-tight">
-                    LAPORAN UTILITAS &amp; EVALUASI MUTU
+        <div className="rounded-2xl bg-[#EEF3EF] dark:bg-[#08100D] border border-[#DCE7DF] dark:border-[#1E3129] p-4 sm:p-6">
+          <div className="max-w-[920px] mx-auto">
+            <OfficialPptxSlideFrame
+              slideIndex={slideIdx}
+              totalSlides={8}
+              isCover={slideIdx === 1}
+              unitName="Instalasi Radiologi"
+              periodLabel={periodLabel}
+              onSlideChange={setSlideIdx}
+              slideTitle={
+                slideIdx === 2
+                  ? '2. Ringkasan 5 KPI Utama & Pendapatan Perda 2025'
+                  : slideIdx === 3
+                    ? '3. Profil Pasien (Asal & Jenis Jaminan)'
+                    : slideIdx === 4
+                      ? '4. Demografi & Beban Kerja Shift'
+                      : slideIdx === 5
+                        ? '5. Top 10 Jenis Pemeriksaan Radiologi'
+                        : slideIdx === 6
+                          ? `6. Mutu 1: Waktu Tunggu Thorax ${annualYear} (Target >=${targets.thoraxTargetPercent}%)`
+                          : slideIdx === 7
+                            ? `7. Mutu 2: Angka Reject Film ${annualYear} (Target <=${targets.rejectMaxPercent}%)`
+                            : '8. Analisis Mutu & Rekomendasi Tindak Lanjut'
+              }
+            >
+              {slideIdx === 1 ? (
+                <div className="space-y-2.5 text-center sm:text-left">
+                  <h3 className="text-2xl sm:text-3xl font-extrabold leading-tight">
+                    LAPORAN UTILISASI, PENDAPATAN &amp; EVALUASI MUTU
                   </h3>
-                  <p className="text-base sm:text-2xl font-bold text-emerald-200">
+                  <p className="text-base sm:text-xl font-bold text-emerald-200">
                     INSTALASI RADIOLOGI RSUD RENGASDENGKLOK
                   </p>
-                  <p className="text-xs sm:text-sm text-emerald-100 pt-2">
-                    Periode: {periodLabel}
+                  <p className="text-xs sm:text-sm text-emerald-100 pt-1">
+                    Periode: {periodLabel} · Dicetak: {printedAt}
+                  </p>
+                  <p className="text-[11px] sm:text-xs text-emerald-200 pt-2">
+                    Disusun oleh: {currentSignatories.pembuatNama} · Data Agregat (Patuh UU PDP)
                   </p>
                 </div>
-                <p className="text-[11px] sm:text-xs text-emerald-200">
-                  Disusun oleh: {currentSignatories.pembuatNama} · Data Agregat (Patuh UU PDP)
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="bg-[#065F46] text-white px-6 py-3.5 flex items-center justify-between gap-2 shrink-0">
-                  <div>
-                    <p className="text-[10px] text-emerald-200">
-                      Instalasi Radiologi RSUD Rengasdengklok · {periodLabel}
-                    </p>
-                    <h4 className="text-sm sm:text-lg font-bold">
-                      {slideIdx === 2 && '2. Ringkasan 4 KPI Utama'}
-                      {slideIdx === 3 && '3. Profil Pasien (Asal & Jenis Jaminan)'}
-                      {slideIdx === 4 && '4. Demografi & Beban Kerja Shift'}
-                      {slideIdx === 5 && '5. Top 10 Jenis Pemeriksaan Radiologi'}
-                      {slideIdx === 6 && `6. Mutu 1: Waktu Tunggu Thorax ${annualYear} (Target >=${targets.thoraxTargetPercent}%)`}
-                      {slideIdx === 7 && `7. Mutu 2: Angka Reject Film ${annualYear} (Target <=${targets.rejectMaxPercent}%)`}
-                      {slideIdx === 8 && '8. Analisis Mutu & Rekomendasi Tindak Lanjut'}
-                    </h4>
-                  </div>
-                  <span className="text-xs font-mono text-emerald-100 whitespace-nowrap">
-                    Slide {slideIdx} / 8
-                  </span>
-                </div>
-
-                <div className="flex-1 p-5 sm:p-8 text-slate-900 overflow-y-auto">
+              ) : (
+                <div className="h-full">
                   {slideIdx === 2 && (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 h-full content-center">
                       {[
@@ -734,8 +660,8 @@ export function RadiologiReportPanel({
                     </ol>
                   )}
                 </div>
-              </>
-            )}
+              )}
+            </OfficialPptxSlideFrame>
           </div>
         </div>
       )}
@@ -837,8 +763,9 @@ export function RadiologiMasterPanel({
     rejectMaxPercent: String(targets.rejectMaxPercent),
   });
 
-  // In-app delete confirmation (never window.confirm)
+  // In-app delete & Perda 260 cleanup confirmation (never window.confirm)
   const [deleteTarget, setDeleteTarget] = useState<{ kind: 'doctor' | 'staff' | 'exam' | 'modality'; id: string; label: string } | null>(null);
+  const [confirmResetPerda, setConfirmResetPerda] = useState(false);
 
   const q = query.trim().toLowerCase();
 
@@ -874,20 +801,35 @@ export function RadiologiMasterPanel({
     [master.pemeriksaan, kelompokFilter, q]
   );
 
-  const handleSyncPerda2025 = async () => {
+  const handleSyncPerda2025 = async (replaceLegacy = false) => {
     setSyncingPerda(true);
     try {
       const res = await apiFetch<{
         master: MasterDataBundle;
+        mode?: 'upsert' | 'replace';
         added: number;
         updated: number;
+        aliasBackfilled?: number;
+        removed?: number;
         totalRadExams: number;
-      }>('/api/radiologi/sync-perda-2025', { method: 'POST' });
+      }>('/api/radiologi/sync-perda-2025', {
+        method: 'POST',
+        body: JSON.stringify({ replaceLegacy }),
+      });
       onMasterUpdated(res.master);
-      onToast(
-        `Sync Perda 2025 selesai: +${res.added} baru, ${res.updated} diperbarui (total ${res.totalRadExams} tindakan RAD).`,
-        'success'
-      );
+      if (replaceLegacy) {
+        setConfirmResetPerda(false);
+        onToast(
+          `Berhasil dirapikan menjadi ${res.totalRadExams} pemeriksaan resmi Perda 2025 (menghapus ${res.removed || 0} baris lama).`,
+          'success'
+        );
+      } else {
+        const extra = res.aliasBackfilled ? `, ${res.aliasBackfilled} backfill alias Rp 0` : '';
+        onToast(
+          `Sync Perda 2025 selesai: +${res.added} baru, ${res.updated} diperbarui${extra} (total ${res.totalRadExams} tindakan RAD).`,
+          'success'
+        );
+      }
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Gagal sinkronisasi katalog Perda 2025.', 'error');
     } finally {
@@ -1162,11 +1104,19 @@ export function RadiologiMasterPanel({
               <button
                 type="button"
                 disabled={syncingPerda}
-                onClick={handleSyncPerda2025}
+                onClick={() => void handleSyncPerda2025(false)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#064E3B] hover:bg-[#053D2E] dark:bg-[#15803D] text-white text-xs font-bold cursor-pointer whitespace-nowrap disabled:opacity-60"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncingPerda ? 'animate-spin' : ''}`} />
                 {syncingPerda ? 'Menyinkronkan...' : 'Sync Tarif Perda 2025 (260)'}
+              </button>
+              <button
+                type="button"
+                disabled={syncingPerda}
+                onClick={() => setConfirmResetPerda(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white dark:bg-[#111D18] border border-[#A7F3D0] dark:border-[#1F4A38] hover:bg-[#ECFDF5] dark:hover:bg-[#163125] text-[#064E3B] dark:text-emerald-200 text-xs font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
+              >
+                Rapikan ke 260 Resmi
               </button>
             </div>
           </div>
@@ -1486,6 +1436,40 @@ export function RadiologiMasterPanel({
                 className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
               >
                 Ya, Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* In-app confirm modal: Rapikan ke 260 Resmi */}
+      {confirmResetPerda && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] rounded-2xl w-full max-w-md p-5 space-y-4 shadow-xl">
+            <h4 className="text-sm font-bold text-[#0F1E17] dark:text-white">
+              Rapikan Master Pemeriksaan ke 260 Resmi Perda 2025?
+            </h4>
+            <p className="text-xs text-[#55695E] dark:text-[#9BB2A5] leading-relaxed">
+              Daftar pemeriksaan Radiologi akan dirapikan menjadi tepat{' '}
+              <strong className="text-[#0F1E17] dark:text-white">260 tindakan resmi Perda Kab. Karawang No. 6 Tahun 2025</strong>{' '}
+              (RAD-001 s/d RAD-260) untuk menghapus nama lama yang duplikat atau bertarif Rp 0. Master Dokter DPJP, Radiografer, Modalitas, Target Mutu, dan seluruh riwayat transaksi tetap aman.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={syncingPerda}
+                onClick={() => setConfirmResetPerda(false)}
+                className="px-3.5 py-2 rounded-xl border border-[#DCE7DF] dark:border-[#1E3129] text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={syncingPerda}
+                onClick={() => void handleSyncPerda2025(true)}
+                className="px-3.5 py-2 rounded-xl bg-[#064E3B] hover:bg-[#053D2E] dark:bg-[#15803D] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+              >
+                {syncingPerda ? 'Merapikan...' : 'Ya, Rapikan ke 260 Resmi'}
               </button>
             </div>
           </div>

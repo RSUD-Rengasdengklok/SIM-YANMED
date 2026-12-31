@@ -4,6 +4,7 @@ import {
   BarChart3,
   ClipboardList,
   Droplets,
+  FileText,
   PackagePlus,
   Pencil,
   Plus,
@@ -45,12 +46,13 @@ import { formatDmy, normalizeIsoDate } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
 import { BdrsRequestModal } from './BdrsRequestModal';
 import { BdrsAnalyticsPanel } from './BdrsAnalyticsPanel';
+import { BdrsReportPanel } from './BdrsReportPanel';
 import { IndoDateInput } from './IndoDateInput';
 
 import { MODULE_SUB_TABS } from '../shared/moduleNav';
 import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
 
-type BdrsTab = 'permintaan' | 'stok' | 'restok' | 'rekap' | 'pengaturan';
+type BdrsTab = 'permintaan' | 'stok' | 'restok' | 'rekap' | 'laporan' | 'pengaturan';
 
 interface BdrsViewProps {
   user: UserProfile;
@@ -406,6 +408,7 @@ export function BdrsView({
     { key: 'stok', label: 'Stok Kantong (FEFO)', icon: Droplets },
     { key: 'restok', label: 'Restok UTD PMI', icon: PackagePlus },
     { key: 'rekap', label: 'Rekap & Keuangan', icon: BarChart3 },
+    { key: 'laporan', label: 'Laporan PDF / PPTX', icon: FileText },
     { key: 'pengaturan', label: 'Pengaturan & Master', icon: Settings2 },
   ];
 
@@ -1097,6 +1100,15 @@ export function BdrsView({
           components={bundle.components}
           settings={bundle.settings}
           isDark={isDark}
+          onToast={onToast}
+        />
+      </SubTabKeepAlive>
+
+      {/* TAB 4B: LAPORAN PDF / PPTX */}
+      <SubTabKeepAlive tabKey="laporan" activeKey={activeTab} openKeys={openTabs}>
+        <BdrsReportPanel
+          bundle={bundle}
+          user={user}
           onToast={onToast}
         />
       </SubTabKeepAlive>

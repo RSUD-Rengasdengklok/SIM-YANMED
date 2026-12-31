@@ -149,7 +149,8 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
         month,
         quarter,
         ranap.bayiRawatGabung || [],
-        ranap.references
+        ranap.references,
+        ranap.sensusShifts || []
       ),
     [
       ranap.beds,
@@ -158,6 +159,7 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
       ranap.settings,
       ranap.bayiRawatGabung,
       ranap.references,
+      ranap.sensusShifts,
       zoneScope,
       periodType,
       year,
@@ -339,6 +341,15 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
   const eff = analytics.efficiency;
   const s = ranap.settings;
   const bayi = analytics.bayiRawatGabung;
+  const sensus = analytics.sensusCompliance;
+
+  const hpSourceLabel =
+    sensus.hpSource === 'SENSUS'
+      ? 'Sensus SHRI'
+      : sensus.hpSource === 'HYBRID'
+        ? 'Hibrida Sensus + Episode'
+        : 'Transaksi Episode';
+  const sensusMissing = Math.max(0, sensus.expected - sensus.filled);
 
   const kpiCards = [
     { label: 'BOR', value: `${eff.bor}%`, target: `Ideal ${s.borMin}–${s.borMax}%`, ok: eff.bor >= s.borMin && eff.bor <= s.borMax },
@@ -347,6 +358,12 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
     { label: 'BTO (Thn)', value: `${eff.btoAnnualized}x`, target: `Ideal ${s.btoMinThn}–${s.btoMaxThn}x`, ok: eff.btoAnnualized >= s.btoMinThn && eff.btoAnnualized <= s.btoMaxThn },
     { label: 'NDR', value: `${eff.ndr}‰`, target: `Maks ${s.ndrMaxPermil}‰`, ok: eff.ndr <= s.ndrMaxPermil },
     { label: 'GDR', value: `${eff.gdr}‰`, target: `Maks ${s.gdrMaxPermil}‰`, ok: eff.gdr <= s.gdrMaxPermil },
+    {
+      label: 'Kepatuhan Sensus',
+      value: `${sensus.pct}%`,
+      target: `${sensus.filled}/${sensus.expected} shift (Target ≥ 95%)`,
+      ok: sensus.pct >= 95,
+    },
   ];
 
   const mutuMonthlyRows = [
@@ -427,7 +444,7 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
             type="button"
             onClick={async () => {
               const { exportRanapPdf } = await import('../lib/ranapExports');
-              exportRanapPdf(analytics, ranap.settings, user);
+              await exportRanapPdf(analytics, ranap.settings, user);
               onToast('Laporan PDF Rawat Inap berhasil diunduh.', 'success');
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#064E3B] dark:bg-[#15803D] hover:bg-[#053D2E] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
@@ -450,17 +467,30 @@ export function RanapAnalyticsPanel({ ranap, user, isDark, onToast }: RanapAnaly
         </div>
       </div>
 
-      {/* 6 Efficiency KPIs */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
-        {kpiCards.map((c) => (
-          <div key={c.label} className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-2xl p-4">
-            <div className="text-[11px] font-bold text-[#55695E] dark:text-[#9BB2A5]">{c.label}</div>
-            <div className="text-2xl font-bold font-mono tabular-nums text-[#0F1E17] dark:text-white mt-1">{c.value}</div>
-            <div className={`text-[11px] font-semibold mt-1 ${c.ok ? 'text-[#15803D] dark:text-[#34D399]' : 'text-amber-600 dark:text-amber-400'}`}>
-              {c.target} · {c.ok ? 'Ideal' : 'Evaluasi'}
+      {/* 7 Efficiency & Sensus KPIs */}
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
+          {kpiCards.map((c) => (
+            <div key={c.label} className="bg-white dark:bg-[#111D18] border border-[#DCE5DF] dark:border-[#243B31] rounded-2xl p-4">
+              <div className="text-[11px] font-bold text-[#55695E] dark:text-[#9BB2A5]">{c.label}</div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-[#0F1E17] dark:text-white mt-1">{c.value}</div>
+              <div className={`text-[11px] font-semibold mt-1 ${c.ok ? 'text-[#15803D] dark:text-[#34D399]' : 'text-amber-600 dark:text-amber-400'}`}>
+                {c.target} · {c.ok ? 'Ideal' : 'Evaluasi'}
+              </div>
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-[#F6F9F7] dark:bg-[#0D1713] border border-[#DCE5DF] dark:border-[#243B31] text-[11px] text-[#55695E] dark:text-[#9BB2A5]">
+          <span>
+            Basis Hari Perawatan (HP): <strong className="text-[#0F1E17] dark:text-white">{hpSourceLabel}</strong> · Total HP{' '}
+            <strong className="font-mono tabular-nums text-[#0F1E17] dark:text-white">{eff.hariPerawatan}</strong> hari · Pasien Keluar{' '}
+            <strong className="font-mono tabular-nums text-[#0F1E17] dark:text-white">{eff.pasienKeluarTotal}</strong> · Tempat Tidur{' '}
+            <strong className="font-mono tabular-nums text-[#0F1E17] dark:text-white">{eff.jumlahBed}</strong>
+          </span>
+          <span className="font-mono tabular-nums">
+            Sensus SHRI: {sensus.filled}/{sensus.expected} ({sensus.pct}%){sensusMissing > 0 ? ` · ${sensusMissing} shift belum lapor` : ' · Lengkap'}
+          </span>
+        </div>
       </div>
 
       {/* Soft-Pink Summary Strip: Bayi Rawat Gabung (Non-BOR Kemenkes) */}

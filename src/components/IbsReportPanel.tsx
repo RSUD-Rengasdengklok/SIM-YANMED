@@ -1,11 +1,18 @@
-import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, FileSpreadsheet, FileText, Presentation, Save } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   formatPctOrTdd,
   type IbsReportLog,
   type IbsSignatories,
 } from '../shared/ibs';
 import type { IbsExportContext } from '../lib/ibsExports';
+import { formatDmy, formatIndoDateTime } from '../shared/dateUtils';
+import {
+  OfficialA4KopSurat,
+  OfficialA4SignatureBlock,
+  OfficialPptxSlideFrame,
+  UnitReportWorkspaceShell,
+  type UnitReportHistoryRow,
+} from './OfficialReportLetterhead';
 
 interface IbsReportPanelProps {
   exportCtx: IbsExportContext;
@@ -29,6 +36,15 @@ const SLIDE_TITLES = [
   '12. Kesimpulan & Lembar Pengesahan',
 ];
 
+function stripNipPrefix(raw?: string): string {
+  return (raw || '').trim().replace(/^NIP\.?\s*/i, '');
+}
+
+function withNipPrefix(raw?: string): string {
+  const clean = stripNipPrefix(raw);
+  return clean ? `NIP. ${clean}` : '';
+}
+
 export function IbsReportPanel({
   exportCtx,
   reportLogs,
@@ -36,16 +52,31 @@ export function IbsReportPanel({
   onLogReport,
 }: IbsReportPanelProps) {
   const [mode, setMode] = useState<'pdf' | 'pptx'>('pdf');
-  const [slideIdx, setSlideIdx] = useState(0);
+  const [slideIdx, setSlideIdx] = useState(1);
   const [sig, setSig] = useState<IbsSignatories>(exportCtx.signatories);
   const [saving, setSaving] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [downloading, setDownloading] = useState<'PDF' | 'PPTX' | 'XLSX' | null>(null);
 
   useEffect(() => {
     setSig(exportCtx.signatories);
   }, [exportCtx.signatories]);
 
-  const activeOps = exportCtx.periodOps.filter((o) => o.statusPelaksanaan !== 'Dibatalkan');
+  const activeOps = useMemo(
+    () => exportCtx.periodOps.filter((o) => o.statusPelaksanaan !== 'Dibatalkan'),
+    [exportCtx.periodOps]
+  );
+  const elektifCount = useMemo(
+    () => activeOps.filter((o) => o.sifatOperasi.toLowerCase().includes('elektif')).length,
+    [activeOps]
+  );
+  const citoCount = useMemo(
+    () => activeOps.filter((o) => o.sifatOperasi.toLowerCase().includes('cito')).length,
+    [activeOps]
+  );
+  const scKat1Count = useMemo(
+    () => activeOps.filter((o) => o.isScEmergensiKat1).length,
+    [activeOps]
+  );
 
   const handleSaveSig = async () => {
     setSaving(true);
@@ -57,284 +88,307 @@ export function IbsReportPanel({
   };
 
   const handleDownloadPdf = async () => {
-    setExporting(true);
+    setDownloading('PDF');
     try {
       const { exportIbsPdfA4 } = await import('../lib/ibsExports');
-      exportIbsPdfA4({ ...exportCtx, signatories: sig });
+      await exportIbsPdfA4({ ...exportCtx, signatories: sig });
       onLogReport('PDF_A4', `Unduh PDF A4 ${exportCtx.periodeLabel}`);
     } finally {
-      setExporting(false);
+      setDownloading(null);
     }
   };
 
   const handleDownloadPptx = async () => {
-    setExporting(true);
+    setDownloading('PPTX');
     try {
       const { exportIbsPptx12Slides } = await import('../lib/ibsExports');
       await exportIbsPptx12Slides({ ...exportCtx, signatories: sig });
       onLogReport('PPTX_12', `Unduh PPTX 12 Slide ${exportCtx.periodeLabel}`);
     } finally {
-      setExporting(false);
+      setDownloading(null);
     }
   };
 
-  const inputCls =
-    'w-full rounded-lg border border-[#DCE7DF] dark:border-[#1E3129] bg-white dark:bg-[#0B1410] px-2.5 py-1.5 text-xs text-[#0F1E17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#15803D]/30';
-  const labelCls = 'block text-[10px] font-semibold text-[#55695E] dark:text-[#9BB2A5] mb-1';
+  const historyRows = useMemo<UnitReportHistoryRow[]>(
+    () =>
+      reportLogs.slice(0, 12).map((l) => ({
+        id: l.id,
+        timestamp: l.timestamp.slice(0, 16).replace('T', ' '),
+        format: l.jenis === 'PDF_A4' ? 'PDF A4' : 'PPTX 12 Slide',
+        periodeLabel: l.periodeLabel,
+        ringkasan: l.catatan || '-',
+        pembuat: l.pembuat || '-',
+      })),
+    [reportLogs]
+  );
 
-  return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-      {/* Left Config & Signatories */}
-      <div className="xl:col-span-4 space-y-4">
-        <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-5 space-y-3">
-          <h3 className="text-sm font-bold text-[#0F1E17] dark:text-white">Ekspor Laporan Resmi</h3>
-          <p className="text-xs text-[#55695E] dark:text-[#9BB2A5]">
-            Periode aktif: <strong>{exportCtx.periodeLabel}</strong> · {activeOps.length} operasi terlaksana
-          </p>
-          <div className="grid grid-cols-1 gap-2">
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#15803D] text-white text-xs font-semibold hover:bg-[#116931] cursor-pointer"
-            >
-              <FileText className="w-4 h-4" />
-              Unduh Laporan PDF (A4)
-            </button>
-            <button
-              type="button"
-              disabled={exporting}
-              onClick={handleDownloadPptx}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-[#15803D] text-[#15803D] dark:text-[#34D399] dark:border-[#34D399] text-xs font-semibold hover:bg-[#F0F6F2] dark:hover:bg-[#172820] cursor-pointer"
-            >
-              <Presentation className="w-4 h-4" />
-              {exporting ? 'Menyiapkan Slide...' : 'Unduh Presentasi PPTX (12 Slide)'}
-            </button>
-          </div>
-        </div>
+  const printedAt = formatIndoDateTime(new Date().toISOString());
+  const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
 
-        <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-5 space-y-3">
-          <h4 className="text-xs font-bold text-[#0F1E17] dark:text-white">Penanda Tangan &amp; Narasi PDSA</h4>
-          <div>
-            <label className={labelCls}>Kepala Instalasi IBS</label>
-            <input className={inputCls} value={sig.kaInstalasiNama} onChange={(e) => setSig({ ...sig, kaInstalasiNama: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelCls}>NIP Ka. Instalasi</label>
-            <input className={inputCls} value={sig.kaInstalasiNip} onChange={(e) => setSig({ ...sig, kaInstalasiNip: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelCls}>Mengetahui (Kabid Yanmed)</label>
-            <input className={inputCls} value={sig.mengetahuiNama} onChange={(e) => setSig({ ...sig, mengetahuiNama: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelCls}>Koordinator / PJ IBS</label>
-            <input className={inputCls} value={sig.koordinatorNama} onChange={(e) => setSig({ ...sig, koordinatorNama: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelCls}>Narasi Evaluasi PDSA</label>
-            <textarea rows={3} className={inputCls} value={sig.narasiPdsa} onChange={(e) => setSig({ ...sig, narasiPdsa: e.target.value })} />
-          </div>
-          <div>
-            <label className={labelCls}>Rekomendasi Eksekutif</label>
-            <textarea rows={2} className={inputCls} value={sig.rekomendasiEksekutif} onChange={(e) => setSig({ ...sig, rekomendasiEksekutif: e.target.value })} />
-          </div>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSaveSig}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#064E3B] text-white text-xs font-semibold hover:bg-[#053D2F] cursor-pointer"
-          >
-            <Save className="w-3.5 h-3.5" />
-            {saving ? 'Menyimpan...' : 'Simpan Penanda Tangan'}
-          </button>
-        </div>
+  const officialSig = {
+    mengetahuiJabatan: sig.mengetahuiJabatan,
+    mengetahuiNama: sig.mengetahuiNama,
+    mengetahuiNip: withNipPrefix(sig.mengetahuiNip),
+    thirdJabatan: sig.koordinatorJabatan,
+    thirdNama: sig.koordinatorNama,
+    thirdNip: withNipPrefix(sig.koordinatorNip),
+    pembuatJabatan: sig.kaInstalasiJabatan,
+    pembuatNama: sig.kaInstalasiNama,
+    pembuatNip: withNipPrefix(sig.kaInstalasiNip),
+  };
 
-        <div className="rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-5 space-y-2.5">
-          <h4 className="text-xs font-bold text-[#0F1E17] dark:text-white flex items-center gap-1.5">
-            <FileSpreadsheet className="w-3.5 h-3.5 text-[#15803D]" />
-            Riwayat Cetak Terbaru
-          </h4>
-          {reportLogs.length === 0 ? (
-            <div className="text-xs text-[#55695E] dark:text-[#9BB2A5]">Belum ada riwayat unduhan laporan.</div>
-          ) : (
-            <div className="space-y-2 max-h-48 overflow-y-auto">
-              {reportLogs.slice(0, 8).map((l) => (
-                <div key={l.id} className="text-[11px] pb-2 border-b border-[#EDF3EE] dark:border-[#192A22] last:border-b-0">
-                  <div className="font-semibold text-[#0F1E17] dark:text-white">{l.jenis} · {l.periodeLabel}</div>
-                  <div className="text-[#55695E] dark:text-[#9BB2A5] font-mono">{l.timestamp.slice(0, 16).replace('T', ' ')} · {l.pembuat}</div>
-                </div>
-              ))}
+  const unitName = `Instalasi Bedah Sentral (SIM-IBS) · KSM/SMF: ${exportCtx.ksmLabel}`;
+
+  const a4Preview = (
+    <div className="space-y-5 text-xs text-slate-800">
+      <OfficialA4KopSurat
+        reportTitle="LAPORAN RESMI INSTALASI BEDAH SENTRAL (SIM-IBS)"
+        unitName={unitName}
+        periodLabel={exportCtx.periodeLabel}
+        printedAt={printedAt}
+      />
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
+        {[
+          ['Total Terlaksana', String(activeOps.length), 'text-[#064E3B]'],
+          ['Operasi Elektif', String(elektifCount), 'text-slate-900'],
+          ['Operasi Cito', String(citoCount), 'text-rose-600'],
+          ['SC Emergensi Kat 1', String(scKat1Count), 'text-amber-600'],
+        ].map(([label, val, tone]) => (
+          <div key={label} className="rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+            <div className="text-[10px] text-slate-500">{label}</div>
+            <div className={`text-lg font-extrabold font-mono tabular-nums mt-0.5 ${tone}`}>
+              {val}
             </div>
-          )}
+          </div>
+        ))}
+      </div>
+
+      <div>
+        <div className="text-[11px] font-bold text-[#064E3B] uppercase tracking-wide mb-1.5">
+          1. Capaian 10 Indikator Mutu Resmi IBS (Anti-Bug TDD)
+        </div>
+        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+          <table className="w-full text-[11px] border-collapse">
+            <thead className="bg-[#064E3B] text-white">
+              <tr>
+                <th className="py-1.5 px-2 text-left font-semibold">Kode</th>
+                <th className="py-1.5 px-2 text-left font-semibold">Indikator Mutu</th>
+                <th className="py-1.5 px-2 text-center font-semibold">Target</th>
+                <th className="py-1.5 px-2 text-right font-semibold">Num/Den</th>
+                <th className="py-1.5 px-2 text-right font-semibold">Capaian</th>
+                <th className="py-1.5 px-2 text-center font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 font-mono tabular-nums">
+              {exportCtx.indicators.map((i) => (
+                <tr key={i.id}>
+                  <td className="py-1.5 px-2 font-semibold">{i.code}</td>
+                  <td className="py-1.5 px-2 font-sans text-slate-900">{i.shortTitle}</td>
+                  <td className="py-1.5 px-2 text-center text-slate-600">{i.targetLabel}</td>
+                  <td className="py-1.5 px-2 text-right">{i.num}/{i.den}</td>
+                  <td className="py-1.5 px-2 text-right font-bold">{formatPctOrTdd(i.pct)}</td>
+                  <td
+                    className={`py-1.5 px-2 text-center font-sans font-bold ${
+                      i.achieved === null
+                        ? 'text-slate-500'
+                        : i.achieved
+                          ? 'text-emerald-700'
+                          : 'text-rose-600'
+                    }`}
+                  >
+                    {i.achieved === null ? 'TDD' : i.achieved ? 'Tercapai' : 'Evaluasi'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
 
-      {/* Right Interactive Previewer */}
-      <div className="xl:col-span-8 rounded-2xl bg-white dark:bg-[#111D18] border border-[#DCE7DF] dark:border-[#1E3129] p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#DCE7DF] dark:border-[#1E3129]">
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-[#F0F6F2] dark:bg-[#172820]">
-            <button
-              type="button"
-              onClick={() => setMode('pdf')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
-                mode === 'pdf'
-                  ? 'bg-white dark:bg-[#0B1410] text-[#15803D] dark:text-[#34D399]'
-                  : 'text-[#55695E] dark:text-[#9BB2A5]'
-              }`}
-            >
-              Pratinjau PDF (A4)
-            </button>
-            <button
-              type="button"
-              onClick={() => setMode('pptx')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer ${
-                mode === 'pptx'
-                  ? 'bg-white dark:bg-[#0B1410] text-[#15803D] dark:text-[#34D399]'
-                  : 'text-[#55695E] dark:text-[#9BB2A5]'
-              }`}
-            >
-              Pratinjau PPTX (12 Slide)
-            </button>
-          </div>
-          {mode === 'pptx' && (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={slideIdx === 0}
-                onClick={() => setSlideIdx((s) => Math.max(0, s - 1))}
-                className="p-1.5 rounded-lg border border-[#DCE7DF] dark:border-[#1E3129] disabled:opacity-40 cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="text-xs font-mono font-bold text-[#0F1E17] dark:text-white">
-                {slideIdx + 1} / 12
-              </span>
-              <button
-                type="button"
-                disabled={slideIdx === 11}
-                onClick={() => setSlideIdx((s) => Math.min(11, s + 1))}
-                className="p-1.5 rounded-lg border border-[#DCE7DF] dark:border-[#1E3129] disabled:opacity-40 cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
+      <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5">
+        <div className="text-[11px] font-bold text-[#064E3B] uppercase tracking-wide">
+          2. Narasi Evaluasi PDSA &amp; Rekomendasi Eksekutif
         </div>
-
-        {mode === 'pdf' ? (
-          <div className="rounded-xl border border-[#DCE7DF] dark:border-[#1E3129] overflow-hidden bg-white text-[#0F1E17]">
-            <div className="bg-[#064E3B] text-white px-6 py-4">
-              <div className="text-xs font-bold tracking-wide text-emerald-200">RSUD RENGASDENGKLOK · KABUPATEN KARAWANG</div>
-              <div className="text-base font-extrabold mt-0.5">Laporan Resmi Instalasi Bedah Sentral (SIM-IBS)</div>
-              <div className="text-[11px] text-emerald-100 mt-0.5">Periode: {exportCtx.periodeLabel} · Filter KSM: {exportCtx.ksmLabel}</div>
-            </div>
-            <div className="p-6 space-y-5 text-xs">
-              <div className="grid grid-cols-4 gap-3 text-center">
-                <div className="rounded-lg border border-[#DCE7DF] p-2.5">
-                  <div className="text-[10px] text-[#55695E]">Total Terlaksana</div>
-                  <div className="text-lg font-extrabold font-mono text-[#15803D]">{activeOps.length}</div>
-                </div>
-                <div className="rounded-lg border border-[#DCE7DF] p-2.5">
-                  <div className="text-[10px] text-[#55695E]">Elektif</div>
-                  <div className="text-lg font-extrabold font-mono">{activeOps.filter((o) => o.sifatOperasi.toLowerCase().includes('elektif')).length}</div>
-                </div>
-                <div className="rounded-lg border border-[#DCE7DF] p-2.5">
-                  <div className="text-[10px] text-[#55695E]">Cito</div>
-                  <div className="text-lg font-extrabold font-mono text-rose-600">{activeOps.filter((o) => o.sifatOperasi.toLowerCase().includes('cito')).length}</div>
-                </div>
-                <div className="rounded-lg border border-[#DCE7DF] p-2.5">
-                  <div className="text-[10px] text-[#55695E]">SC Kat 1</div>
-                  <div className="text-lg font-extrabold font-mono text-amber-600">{activeOps.filter((o) => o.isScEmergensiKat1).length}</div>
-                </div>
-              </div>
-              <div>
-                <div className="font-bold mb-2">Ringkasan 10 Indikator Mutu Resmi (Anti-Bug TDD)</div>
-                <table className="w-full text-[11px] border-collapse">
-                  <thead>
-                    <tr className="bg-[#F6FAF7] border-b border-[#DCE7DF]">
-                      <th className="py-1.5 px-2 text-left">Kode</th>
-                      <th className="py-1.5 px-2 text-left">Indikator</th>
-                      <th className="py-1.5 px-2 text-right">Capaian</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#EDF3EE]">
-                    {exportCtx.indicators.map((i) => (
-                      <tr key={i.id}>
-                        <td className="py-1.5 px-2 font-mono font-semibold">{i.code}</td>
-                        <td className="py-1.5 px-2">{i.shortTitle}</td>
-                        <td className="py-1.5 px-2 text-right font-mono font-bold">{formatPctOrTdd(i.pct)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="text-[11px] text-[#55695E] pt-2 border-t border-[#DCE7DF]">
-                <strong>Narasi PDSA:</strong> {sig.narasiPdsa}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="aspect-[16/9] rounded-xl bg-[#064E3B] text-white p-6 flex flex-col justify-between">
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="text-[11px] font-semibold text-emerald-200">RSUD RENGASDENGKLOK · SIM-IBS</div>
-                <h4 className="text-lg sm:text-xl font-extrabold mt-1">{SLIDE_TITLES[slideIdx]}</h4>
-              </div>
-              <span className="font-mono text-xs bg-white/10 px-2.5 py-1 rounded-md">
-                {slideIdx + 1} / 12
-              </span>
-            </div>
-            <div className="bg-white/10 rounded-xl p-4 text-xs leading-relaxed">
-              {slideIdx === 0 && (
-                <div>Laporan Eksekutif Instalasi Bedah Sentral periode <strong>{exportCtx.periodeLabel}</strong> · Filter KSM: {exportCtx.ksmLabel}.</div>
-              )}
-              {slideIdx === 1 && (
-                <div>Menampilkan 8 KPI utama dengan total <strong>{activeOps.length} operasi terlaksana</strong> dan rincian Elektif, Cito, ODCS, SC Kat 1, Infeksius, Tunda &amp; Batal.</div>
-              )}
-              {slideIdx === 5 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono">
-                  {exportCtx.indicators.slice(0, 5).map((i) => (
-                    <div key={i.id} className="bg-white/10 rounded-lg p-2">
-                      <div className="text-[10px] text-emerald-200">{i.code}</div>
-                      <div className="text-sm font-bold">{formatPctOrTdd(i.pct)}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {slideIdx === 6 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono">
-                  {exportCtx.indicators.slice(5, 10).map((i) => (
-                    <div key={i.id} className="bg-white/10 rounded-lg p-2">
-                      <div className="text-[10px] text-emerald-200">{i.code}</div>
-                      <div className="text-sm font-bold">{formatPctOrTdd(i.pct)}</div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {slideIdx === 11 && (
-                <div className="space-y-1">
-                  <div>{sig.narasiPdsa}</div>
-                  <div className="text-emerald-200 pt-1">Ka. Instalasi: {sig.kaInstalasiNama} · Kabid Yanmed: {sig.mengetahuiNama}</div>
-                </div>
-              )}
-              {![0, 1, 5, 6, 11].includes(slideIdx) && (
-                <div>Slide ini memuat tabel otomatis terverifikasi dari data <strong>{exportCtx.periodeLabel}</strong> ({exportCtx.yearOps.length} entri tahunan, {exportCtx.sdmRecords.length} data SDM, {exportCtx.kendalaRtl.length} RTL).</div>
-              )}
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {SLIDE_TITLES.map((_, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setSlideIdx(i)}
-                  className={`h-1.5 flex-1 rounded-full cursor-pointer transition-colors ${i === slideIdx ? 'bg-emerald-300' : 'bg-white/25 hover:bg-white/50'}`}
-                  aria-label={`Slide ${i + 1}`}
-                />
-              ))}
-            </div>
-          </div>
+        <p className="text-[11px] text-slate-700 leading-relaxed whitespace-pre-line">
+          {sig.narasiPdsa || '-'}
+        </p>
+        {sig.rekomendasiEksekutif && (
+          <p className="text-[11px] text-emerald-800 italic leading-relaxed pt-1 border-t border-slate-200">
+            Rekomendasi: {sig.rekomendasiEksekutif}
+          </p>
         )}
       </div>
+
+      <OfficialA4SignatureBlock signatories={officialSig} todayDmy={todayDmy} />
     </div>
+  );
+
+  const pptxPreview = (
+    <OfficialPptxSlideFrame
+      slideIndex={slideIdx}
+      totalSlides={12}
+      slideTitle={SLIDE_TITLES[slideIdx - 1] || `Slide ${slideIdx}`}
+      unitName={unitName}
+      periodLabel={exportCtx.periodeLabel}
+      isCover={slideIdx === 1}
+      onSlideChange={setSlideIdx}
+    >
+      {slideIdx === 1 && (
+        <div className="text-center space-y-3">
+          <div className="text-xs font-semibold uppercase tracking-widest text-emerald-200">
+            Laporan Eksekutif · 10 Indikator Mutu Resmi
+          </div>
+          <h3 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
+            Instalasi Bedah Sentral (SIM-IBS)
+          </h3>
+          <p className="text-sm sm:text-base text-emerald-100">
+            Periode {exportCtx.periodeLabel} · Filter KSM: {exportCtx.ksmLabel}
+          </p>
+        </div>
+      )}
+      {slideIdx === 2 && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 h-full content-center">
+          {[
+            ['Total Terlaksana', String(activeOps.length)],
+            ['Operasi Elektif', String(elektifCount)],
+            ['Operasi Cito', String(citoCount)],
+            ['SC Kat 1', String(scKat1Count)],
+          ].map(([l, v]) => (
+            <div key={l} className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-center">
+              <div className="text-[11px] text-slate-500 font-semibold">{l}</div>
+              <div className="text-2xl font-extrabold font-mono tabular-nums text-[#064E3B] mt-1">{v}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {slideIdx === 6 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {exportCtx.indicators.slice(0, 5).map((i) => (
+            <div key={i.id} className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono font-bold text-emerald-700">{i.code}</div>
+                <div className="text-xs font-semibold text-slate-900 truncate">{i.shortTitle}</div>
+              </div>
+              <div className="text-base font-extrabold font-mono tabular-nums text-[#064E3B] shrink-0">
+                {formatPctOrTdd(i.pct)}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {slideIdx === 7 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {exportCtx.indicators.slice(5, 10).map((i) => (
+            <div key={i.id} className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[10px] font-mono font-bold text-emerald-700">{i.code}</div>
+                <div className="text-xs font-semibold text-slate-900 truncate">{i.shortTitle}</div>
+              </div>
+              <div className="text-base font-extrabold font-mono tabular-nums text-[#064E3B] shrink-0">
+                {formatPctOrTdd(i.pct)}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {slideIdx === 12 && (
+        <div className="space-y-4">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs space-y-1.5">
+            <div className="font-bold text-[#064E3B]">Narasi Evaluasi PDSA</div>
+            <p className="text-slate-700 leading-relaxed">{sig.narasiPdsa || '-'}</p>
+            {sig.rekomendasiEksekutif && (
+              <p className="text-emerald-800 italic">Rekomendasi: {sig.rekomendasiEksekutif}</p>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-3 text-center text-[11px] pt-2">
+            <div>
+              <div className="text-slate-500">{sig.mengetahuiJabatan}</div>
+              <div className="font-bold mt-5 underline">{sig.mengetahuiNama}</div>
+            </div>
+            <div>
+              <div className="text-slate-500">{sig.koordinatorJabatan}</div>
+              <div className="font-bold mt-5 underline">{sig.koordinatorNama}</div>
+            </div>
+            <div>
+              <div className="text-slate-500">{sig.kaInstalasiJabatan}</div>
+              <div className="font-bold mt-5 underline">{sig.kaInstalasiNama}</div>
+            </div>
+          </div>
+        </div>
+      )}
+      {![1, 2, 6, 7, 12].includes(slideIdx) && (
+        <div className="h-full flex items-center justify-center">
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-5 text-center max-w-lg space-y-2">
+            <div className="text-sm font-bold text-[#064E3B]">{SLIDE_TITLES[slideIdx - 1]}</div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Slide ini merangkum tabel otomatis terverifikasi dari data periode{' '}
+              <strong>{exportCtx.periodeLabel}</strong> ({exportCtx.yearOps.length} entri tahunan,{' '}
+              {exportCtx.sdmRecords.length} data SDM, {exportCtx.lingkunganLogs.length} log lingkungan OK,{' '}
+              {exportCtx.kendalaRtl.length} tindak lanjut PDSA).
+            </p>
+          </div>
+        </div>
+      )}
+    </OfficialPptxSlideFrame>
+  );
+
+  return (
+    <UnitReportWorkspaceShell
+      unitLabel={unitName}
+      periodLabel={exportCtx.periodeLabel}
+      pptxSlideCount={12}
+      previewMode={mode}
+      onPreviewModeChange={setMode}
+      downloading={downloading}
+      onDownloadPdf={handleDownloadPdf}
+      onDownloadPptx={handleDownloadPptx}
+      onSaveDraft={handleSaveSig}
+      savingDraft={saving}
+      analisisText={sig.narasiPdsa}
+      onAnalisisChange={(next) => setSig((prev) => ({ ...prev, narasiPdsa: next }))}
+      onResetAnalisis={() =>
+        setSig((prev) => ({
+          ...prev,
+          narasiPdsa: exportCtx.signatories.narasiPdsa,
+          rekomendasiEksekutif: exportCtx.signatories.rekomendasiEksekutif,
+        }))
+      }
+      analisisLabel="Narasi Evaluasi PDSA (Dapat Diedit)"
+      extraConfigSlot={
+        <div className="space-y-1 pt-2">
+          <label className="text-[11px] font-bold text-[#0F1E17] dark:text-white">
+            Rekomendasi Eksekutif
+          </label>
+          <textarea
+            rows={2}
+            value={sig.rekomendasiEksekutif}
+            onChange={(e) => setSig((prev) => ({ ...prev, rekomendasiEksekutif: e.target.value }))}
+            placeholder="Ketik rekomendasi eksekutif IBS..."
+            className="w-full px-3 py-2 rounded-xl bg-[#F6FAF7] dark:bg-[#0B1410] border border-[#DCE7DF] dark:border-[#1E3129] text-xs text-[#0F1E17] dark:text-white focus:outline-none focus:ring-2 focus:ring-[#15803D]/25"
+          />
+        </div>
+      }
+      signatories={officialSig}
+      onSignatoriesChange={(patch) =>
+        setSig((prev) => ({
+          ...prev,
+          ...(patch.mengetahuiJabatan !== undefined ? { mengetahuiJabatan: patch.mengetahuiJabatan } : {}),
+          ...(patch.mengetahuiNama !== undefined ? { mengetahuiNama: patch.mengetahuiNama } : {}),
+          ...(patch.mengetahuiNip !== undefined ? { mengetahuiNip: stripNipPrefix(patch.mengetahuiNip) } : {}),
+          ...(patch.thirdJabatan !== undefined ? { koordinatorJabatan: patch.thirdJabatan } : {}),
+          ...(patch.thirdNama !== undefined ? { koordinatorNama: patch.thirdNama } : {}),
+          ...(patch.thirdNip !== undefined ? { koordinatorNip: stripNipPrefix(patch.thirdNip) } : {}),
+          ...(patch.pembuatJabatan !== undefined ? { kaInstalasiJabatan: patch.pembuatJabatan } : {}),
+          ...(patch.pembuatNama !== undefined ? { kaInstalasiNama: patch.pembuatNama } : {}),
+          ...(patch.pembuatNip !== undefined ? { kaInstalasiNip: stripNipPrefix(patch.pembuatNip) } : {}),
+        }))
+      }
+      showThirdSignatory
+      a4Preview={a4Preview}
+      pptxPreview={pptxPreview}
+      historyRows={historyRows}
+      historyTitle="Riwayat Cetak Laporan SIM-IBS"
+    />
   );
 }

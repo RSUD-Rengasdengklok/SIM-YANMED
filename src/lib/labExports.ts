@@ -9,6 +9,15 @@ import {
   type LabStateBundle,
   type LabTransaction,
 } from '../shared/lab';
+import { formatDmy, formatIndoDateTime } from '../shared/dateUtils';
+import {
+  addOfficialPptxContentHeader,
+  addOfficialPptxCoverLogos,
+  addOfficialPptxFooter,
+  drawOfficialRsudKopPdf,
+  drawOfficialSignaturePdf,
+  getOfficialLogosDataUrls,
+} from './officialLetterhead';
 
 export function downloadLabCsv(filename: string, headers: string[], rows: Array<Array<string | number | boolean | null | undefined>>) {
   const csv = '\uFEFF' + labRowsToCsv(headers, rows);
@@ -51,35 +60,35 @@ export function exportLabRekapPdf(
   doc.save(`SIM-LAB_${title.replace(/[^a-z0-9]/gi, '_')}_${periodeLabel.replace(/\s+/g, '_')}.pdf`);
 }
 
-export function exportLabExecutivePdfA4(
+export async function exportLabExecutivePdfA4(
   stats: LabDashboardStats,
   state: LabStateBundle,
   txFiltered: LabTransaction[]
-) {
+): Promise<void> {
   const sig = state.signatories;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const logos = await getOfficialLogosDataUrls();
+  const printedAt = formatIndoDateTime(new Date().toISOString());
+  const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
+  const sumberLabel =
+    stats.sumberData === 'NUHA_RIKJANG' ? 'Arsip NUHA Rikjang (File 3)' : 'Utilitas Harian Analis';
 
-  // Kop Surat RSUD
-  doc.setFillColor(6, 78, 59);
-  doc.rect(0, 0, 210, 28, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text('RSUD RENGASDENGKLOK — KABUPATEN KARAWANG', 14, 11);
-  doc.setFontSize(10.5);
-  doc.text('LAPORAN EKSEKUTIF MUTU & UTILITAS LABORATORIUM', 14, 18);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.text(`Sumber: ${stats.sumberData === 'NUHA_RIKJANG' ? 'Arsip NUHA Rikjang (File 3)' : 'Utilitas Harian Analis'}  |  Periode: ${stats.periodeLabel}`, 14, 24);
+  const kopEndY = drawOfficialRsudKopPdf(doc, logos, {
+    reportTitle: 'LAPORAN EKSEKUTIF MUTU & UTILITAS LABORATORIUM',
+    unitName: 'INSTALASI LABORATORIUM',
+    periodLabel: stats.periodeLabel,
+    printedAt,
+    extraMeta: `Sumber: ${sumberLabel} · Data Agregat Tanpa Identitas Pasien`,
+  });
 
   // KPI Ringkasan
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(10);
   doc.setFont('helvetica', 'bold');
-  doc.text('1. Ringkasan Kinerja & Utilisasi', 14, 38);
+  doc.text('1. Ringkasan Kinerja & Utilisasi', 14, kopEndY);
 
   autoTable(doc, {
-    startY: 41,
+    startY: kopEndY + 3,
     head: [['Total Kunjungan', 'Item Parameter', 'Request CITO', 'Rujukan Luar', 'Rata-rata TAT', 'Estimasi Omzet']],
     body: [[
       String(stats.kpis.totalKunjungan),
@@ -138,35 +147,25 @@ export function exportLabExecutivePdfA4(
     margin: { left: 14, right: 14 },
   });
 
-  // Tanda Tangan (2 atau 3 kolom jika Pejabat Mengetahui diisi)
+  // Tanda Tangan Resmi (2 atau 3 kolom)
   const yAfterPdsa = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 195;
-  const sigY = Math.min(248, yAfterPdsa + 14);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  if (sig.pejabatMengetahuiNama) {
-    doc.text(sig.kotaTanggal, 146, sigY);
-    doc.text(sig.pembuatLabel, 18, sigY + 6);
-    doc.text(sig.pengetahuiLabel, 82, sigY + 6);
-    doc.text(sig.pejabatMengetahuiLabel || 'Mengetahui', 146, sigY + 6);
-    doc.setFont('helvetica', 'bold');
-    doc.text(sig.pembuatNama, 18, sigY + 26);
-    doc.text(sig.pengetahuiNama, 82, sigY + 26);
-    doc.text(sig.pejabatMengetahuiNama, 146, sigY + 26);
-    doc.setFont('helvetica', 'normal');
-    doc.text(sig.pembuatNip, 18, sigY + 31);
-    doc.text(sig.pengetahuiNip, 82, sigY + 31);
-    doc.text(sig.pejabatMengetahuiNip || '', 146, sigY + 31);
-  } else {
-    doc.text(sig.kotaTanggal, 140, sigY);
-    doc.text(sig.pembuatLabel, 24, sigY + 6);
-    doc.text(sig.pengetahuiLabel, 140, sigY + 6);
-    doc.setFont('helvetica', 'bold');
-    doc.text(sig.pembuatNama, 24, sigY + 26);
-    doc.text(sig.pengetahuiNama, 140, sigY + 26);
-    doc.setFont('helvetica', 'normal');
-    doc.text(sig.pembuatNip, 24, sigY + 31);
-    doc.text(sig.pengetahuiNip, 140, sigY + 31);
-  }
+  drawOfficialSignaturePdf(
+    doc,
+    yAfterPdsa + 4,
+    {
+      mengetahuiJabatan: sig.pengetahuiLabel || 'Kepala Instalasi Laboratorium',
+      mengetahuiNama: sig.pengetahuiNama || '-',
+      mengetahuiNip: sig.pengetahuiNip || '',
+      thirdJabatan: sig.pejabatMengetahuiLabel || 'Mengetahui',
+      thirdNama: sig.pejabatMengetahuiNama || '',
+      thirdNip: sig.pejabatMengetahuiNip || '',
+      pembuatJabatan: sig.pembuatLabel || 'Pembuat Laporan',
+      pembuatNama: sig.pembuatNama || '-',
+      pembuatNip: sig.pembuatNip || '',
+      kotaTanggal: sig.kotaTanggal,
+    },
+    todayDmy
+  );
 
   // Halaman 2: Matriks 12 Bulan + Top 15
   doc.addPage();
@@ -256,6 +255,7 @@ export async function exportLabExecutivePptx12(
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_16x9';
   pptx.title = `Laporan Mutu Laboratorium ${stats.periodeLabel}`;
+  const logos = await getOfficialLogosDataUrls();
 
   const EMERALD = '064E3B';
   const GREEN = '15803D';
@@ -265,19 +265,25 @@ export async function exportLabExecutivePptx12(
   const sig = state.signatories;
 
   const addHeader = (slide: PptxGenJS.Slide, title: string, num: number) => {
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 10, h: 0.78, fill: { color: EMERALD } });
-    slide.addText(title, { x: 0.4, y: 0.16, w: 8.2, h: 0.45, fontSize: 17, bold: true, color: 'FFFFFF', fontFace: 'Arial' });
-    slide.addText(`Slide ${num}/12  •  ${stats.periodeLabel}`, { x: 7.6, y: 0.24, w: 2.1, h: 0.3, fontSize: 9, color: 'D1FAE5', align: 'right' as const });
+    addOfficialPptxContentHeader(
+      slide,
+      logos,
+      title,
+      `Instalasi Laboratorium · Periode ${stats.periodeLabel}`
+    );
+    addOfficialPptxFooter(slide, 'Instalasi Laboratorium', stats.periodeLabel, num, 12);
   };
 
   // Slide 1: Cover
   {
     const s = pptx.addSlide();
     s.background = { color: EMERALD };
-    s.addText('RSUD RENGASDENGKLOK', { x: 0.7, y: 1.2, w: 8.6, h: 0.5, fontSize: 15, bold: true, color: 'A7F3D0' });
-    s.addText('LAPORAN MUTU & UTILITAS\nINSTALASI LABORATORIUM', { x: 0.7, y: 1.85, w: 8.6, h: 1.6, fontSize: 32, bold: true, color: 'FFFFFF' });
-    s.addText(`Periode: ${stats.periodeLabel}  |  Sumber: ${stats.sumberData === 'NUHA_RIKJANG' ? 'Arsip NUHA Rikjang' : 'Utilitas Harian Analis'}`, { x: 0.7, y: 3.65, w: 8.6, h: 0.45, fontSize: 13, color: 'D1FAE5' });
-    s.addText(`${sig.pengetahuiNama} — ${sig.pengetahuiLabel}`, { x: 0.7, y: 4.55, w: 8.6, h: 0.35, fontSize: 11, color: 'ECFDF5' });
+    addOfficialPptxCoverLogos(s, logos);
+    s.addText('PEMERINTAH KABUPATEN KARAWANG · DINAS KESEHATAN', { x: 1.75, y: 0.52, w: 6.5, h: 0.3, fontSize: 10, bold: true, color: 'A7F3D0', align: 'center' });
+    s.addText('RSUD RENGASDENGKLOK', { x: 1.75, y: 0.84, w: 6.5, h: 0.38, fontSize: 15, bold: true, color: 'FFFFFF', align: 'center' });
+    s.addText('LAPORAN MUTU & UTILITAS\nINSTALASI LABORATORIUM', { x: 0.7, y: 1.85, w: 8.6, h: 1.5, fontSize: 30, bold: true, color: 'FFFFFF' });
+    s.addText(`Periode: ${stats.periodeLabel}  ·  Sumber: ${stats.sumberData === 'NUHA_RIKJANG' ? 'Arsip NUHA Rikjang' : 'Utilitas Harian Analis'}`, { x: 0.7, y: 3.55, w: 8.6, h: 0.45, fontSize: 13, color: 'D1FAE5' });
+    s.addText(`${sig.pengetahuiNama} — ${sig.pengetahuiLabel}`, { x: 0.7, y: 4.5, w: 8.6, h: 0.35, fontSize: 11, color: 'ECFDF5' });
   }
 
   // Slide 2: Ringkasan KPI
@@ -497,8 +503,9 @@ export async function exportLabExecutivePptx12(
   {
     const s = pptx.addSlide();
     s.background = { color: EMERALD };
-    s.addText('PENGESAHAN LAPORAN MUTU LABORATORIUM', { x: 0.7, y: 0.9, w: 8.6, h: 0.5, fontSize: 20, bold: true, color: 'FFFFFF' });
-    s.addText(sig.kotaTanggal, { x: 0.7, y: 1.5, w: 8.6, h: 0.35, fontSize: 12, color: 'A7F3D0' });
+    addOfficialPptxCoverLogos(s, logos, { y: 0.35 });
+    s.addText('PENGESAHAN LAPORAN MUTU LABORATORIUM', { x: 1.75, y: 0.65, w: 6.5, h: 0.45, fontSize: 17, bold: true, color: 'FFFFFF', align: 'center' });
+    s.addText(sig.kotaTanggal, { x: 1.75, y: 1.15, w: 6.5, h: 0.3, fontSize: 11, color: 'A7F3D0', align: 'center' });
     if (sig.pejabatMengetahuiNama) {
       const cols = [
         { x: 0.45, lbl: sig.pembuatLabel, nama: sig.pembuatNama, nip: sig.pembuatNip },
@@ -506,22 +513,22 @@ export async function exportLabExecutivePptx12(
         { x: 6.65, lbl: sig.pejabatMengetahuiLabel || 'Mengetahui', nama: sig.pejabatMengetahuiNama, nip: sig.pejabatMengetahuiNip || '' },
       ];
       cols.forEach((c) => {
-        s.addShape(pptx.ShapeType.roundRect, { x: c.x, y: 2.2, w: 2.9, h: 2.0, fill: { color: 'FFFFFF' } });
-        s.addText(c.lbl, { x: c.x + 0.12, y: 2.45, w: 2.66, h: 0.35, fontSize: 9.5, color: MUTED, align: 'center' as const });
-        s.addText(c.nama, { x: c.x + 0.12, y: 3.4, w: 2.66, h: 0.4, fontSize: 10.5, bold: true, color: DARK, align: 'center' as const });
-        s.addText(c.nip, { x: c.x + 0.12, y: 3.82, w: 2.66, h: 0.28, fontSize: 9, color: MUTED, align: 'center' as const });
+        s.addShape(pptx.ShapeType.roundRect, { x: c.x, y: 2.1, w: 2.9, h: 2.0, fill: { color: 'FFFFFF' } });
+        s.addText(c.lbl, { x: c.x + 0.12, y: 2.35, w: 2.66, h: 0.35, fontSize: 9.5, color: MUTED, align: 'center' as const });
+        s.addText(c.nama, { x: c.x + 0.12, y: 3.3, w: 2.66, h: 0.4, fontSize: 10.5, bold: true, color: DARK, align: 'center' as const });
+        s.addText(c.nip, { x: c.x + 0.12, y: 3.72, w: 2.66, h: 0.28, fontSize: 9, color: MUTED, align: 'center' as const });
       });
     } else {
-      s.addShape(pptx.ShapeType.roundRect, { x: 0.7, y: 2.2, w: 4.0, h: 2.0, fill: { color: 'FFFFFF' } });
-      s.addShape(pptx.ShapeType.roundRect, { x: 5.3, y: 2.2, w: 4.0, h: 2.0, fill: { color: 'FFFFFF' } });
-      s.addText(sig.pembuatLabel, { x: 0.9, y: 2.45, w: 3.6, h: 0.35, fontSize: 11, color: MUTED, align: 'center' as const });
-      s.addText(sig.pembuatNama, { x: 0.9, y: 3.45, w: 3.6, h: 0.35, fontSize: 12, bold: true, color: DARK, align: 'center' as const });
-      s.addText(sig.pembuatNip, { x: 0.9, y: 3.8, w: 3.6, h: 0.3, fontSize: 10, color: MUTED, align: 'center' as const });
-      s.addText(sig.pengetahuiLabel, { x: 5.5, y: 2.45, w: 3.6, h: 0.35, fontSize: 11, color: MUTED, align: 'center' as const });
-      s.addText(sig.pengetahuiNama, { x: 5.5, y: 3.45, w: 3.6, h: 0.35, fontSize: 12, bold: true, color: DARK, align: 'center' as const });
-      s.addText(sig.pengetahuiNip, { x: 5.5, y: 3.8, w: 3.6, h: 0.3, fontSize: 10, color: MUTED, align: 'center' as const });
+      s.addShape(pptx.ShapeType.roundRect, { x: 0.7, y: 2.1, w: 4.0, h: 2.0, fill: { color: 'FFFFFF' } });
+      s.addShape(pptx.ShapeType.roundRect, { x: 5.3, y: 2.1, w: 4.0, h: 2.0, fill: { color: 'FFFFFF' } });
+      s.addText(sig.pembuatLabel, { x: 0.9, y: 2.35, w: 3.6, h: 0.35, fontSize: 11, color: MUTED, align: 'center' as const });
+      s.addText(sig.pembuatNama, { x: 0.9, y: 3.35, w: 3.6, h: 0.35, fontSize: 12, bold: true, color: DARK, align: 'center' as const });
+      s.addText(sig.pembuatNip, { x: 0.9, y: 3.7, w: 3.6, h: 0.3, fontSize: 10, color: MUTED, align: 'center' as const });
+      s.addText(sig.pengetahuiLabel, { x: 5.5, y: 2.35, w: 3.6, h: 0.35, fontSize: 11, color: MUTED, align: 'center' as const });
+      s.addText(sig.pengetahuiNama, { x: 5.5, y: 3.35, w: 3.6, h: 0.35, fontSize: 12, bold: true, color: DARK, align: 'center' as const });
+      s.addText(sig.pengetahuiNip, { x: 5.5, y: 3.7, w: 3.6, h: 0.3, fontSize: 10, color: MUTED, align: 'center' as const });
     }
-    s.addText('Terima Kasih — SIM-YANMED RSUD Rengasdengklok', { x: 0.7, y: 4.8, w: 8.6, h: 0.35, fontSize: 11, color: 'D1FAE5', align: 'center' as const });
+    s.addText('Terima Kasih — RSUD Rengasdengklok · Instalasi Laboratorium', { x: 0.7, y: 4.85, w: 8.6, h: 0.35, fontSize: 11, color: 'D1FAE5', align: 'center' as const });
   }
 
   await pptx.writeFile({ fileName: `Presentasi_SIM_LAB_12Slide_${stats.periodeLabel.replace(/\s+/g, '_')}.pptx` });

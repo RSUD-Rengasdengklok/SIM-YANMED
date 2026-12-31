@@ -6,6 +6,7 @@ import {
   BedDouble,
   ChevronRight,
   Clock,
+  FileText,
   FlaskConical,
   Pill,
   Plus,
@@ -52,11 +53,12 @@ import { apiFetch } from '../lib/api';
 import { IgdNewPatientModal, IgdPatientDrawer } from './IgdPatientModals';
 import { IgdAnalyticsPanel } from './IgdAnalyticsPanel';
 import { IgdMasterPanel } from './IgdMasterPanel';
+import { IgdReportPanel } from './IgdReportPanel';
 
 import { MODULE_SUB_TABS } from '../shared/moduleNav';
 import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
 
-type IgdTab = 'board' | 'beds' | 'boarding' | 'analytics' | 'masters';
+type IgdTab = 'board' | 'beds' | 'boarding' | 'analytics' | 'laporan' | 'masters';
 type IgdAlertFilter = 'ALL' | 'LOS_OVER_4H' | 'LOS_OVER_6H' | 'BOARDING' | 'PENDING_SUPPORT' | 'COMPLETED_HISTORY';
 type DatePreset = 'ALL' | 'TODAY' | '7DAYS' | 'MONTH' | 'CUSTOM';
 
@@ -512,6 +514,7 @@ export function IgdView({
                 { id: 'beds', label: 'Peta Bed', Icon: BedDouble },
                 { id: 'boarding', label: 'Boarding & Penunjang', Icon: Clock },
                 { id: 'analytics', label: 'Analitik Mutu', Icon: BarChart3 },
+                { id: 'laporan', label: 'Laporan PDF / PPTX', Icon: FileText },
                 { id: 'masters', label: 'Master Bed & Nakes', Icon: Settings2 },
               ] as const
             ).map(({ id, label, Icon }) => {
@@ -947,6 +950,18 @@ export function IgdView({
           nowMs={nowMs}
           dateLabel={dateLabel}
           onSelectPatient={(p) => setSelectedPatientId(p.id)}
+        />
+      </SubTabKeepAlive>
+
+      {/* TAB 4B: LAPORAN PDF / PPTX */}
+      <SubTabKeepAlive tabKey="laporan" activeKey={tab} openKeys={openTabs}>
+        <IgdReportPanel
+          patients={dateScopedPatients}
+          beds={beds}
+          nowMs={nowMs}
+          periodLabel={dateLabel}
+          user={user}
+          onToast={onToast}
         />
       </SubTabKeepAlive>
 

@@ -2,6 +2,7 @@ import type {
   RanapAnalyticsResult,
   RanapAnnualSeriesItem,
   RanapAsesmenMonthlyPoint,
+  RanapAutoSensusPreview,
   RanapBayiRawatGabung,
   RanapBayiStatus,
   RanapBayiSummary,
@@ -17,9 +18,15 @@ import type {
   RanapQualityIndicator,
   RanapQualityLog,
   RanapReferences,
+  RanapSensusCalendarRow,
+  RanapSensusComplianceMatrix,
+  RanapSensusComplianceSummary,
+  RanapSensusShift,
+  RanapSensusZoneCompliance,
   RanapSettings,
   RanapZoneCode,
   RanapZoneMeta,
+  ShiftCode,
 } from './types.ts';
 import { INPATIENT_BEDS } from './inpatientRooms.ts';
 
@@ -464,7 +471,12 @@ export function getQuarterFromIso(isoDate: string): string {
   return 'Q4';
 }
 
-export function buildPublicTvSummary(beds: RanapBed[], nowIso = new Date().toISOString()): RanapPublicTvSummary {
+export function buildPublicTvSummary(
+  beds: RanapBed[],
+  nowIso = new Date().toISOString(),
+  episodes: RanapEpisode[] = [],
+  bayiList: RanapBayiRawatGabung[] = []
+): RanapPublicTvSummary {
   const zoneMap = new Map<RanapZoneCode, RanapPublicTvZoneSummary>();
   for (const z of RANAP_ZONES) {
     zoneMap.set(z.kode, {
@@ -477,6 +489,8 @@ export function buildPublicTvSummary(beds: RanapBed[], nowIso = new Date().toISO
       occupied: 0,
       cleaning: 0,
       maintenance: 0,
+      rencanaPulang: 0,
+      bayiRawatGabung: 0,
       borPercent: 0,
     });
   }
@@ -491,6 +505,25 @@ export function buildPublicTvSummary(beds: RanapBed[], nowIso = new Date().toISO
       cleaning: 0,
       maintenance: 0,
     });
+  }
+
+  // Zero-PII aggregate counts for Rencana Pulang & Bayi Rawat Gabung (Non-BOR)
+  let totalRencanaPulang = 0;
+  for (const ep of episodes) {
+    if (ep.statusRawat === 'DIRAWAT' && ep.rencanaPulang) {
+      totalRencanaPulang += 1;
+      const zs = zoneMap.get(ep.kodeZona);
+      if (zs) zs.rencanaPulang += 1;
+    }
+  }
+
+  let totalBayiRg = 0;
+  for (const b of bayiList) {
+    if (b.statusBayi === 'RAWAT_GABUNG') {
+      totalBayiRg += 1;
+      const zs = zoneMap.get(b.kodeZona);
+      if (zs) zs.bayiRawatGabung += 1;
+    }
   }
 
   let total = 0;
@@ -553,11 +586,202 @@ export function buildPublicTvSummary(beds: RanapBed[], nowIso = new Date().toISO
       occupied,
       cleaning,
       maintenance,
+      rencanaPulang: totalRencanaPulang,
+      bayiRawatGabung: totalBayiRg,
       borPercent: total > 0 ? Number(((occupied / total) * 100).toFixed(1)) : 0,
     },
     zones,
     classes,
     beds: publicBeds,
+  };
+}
+
+export function detectWibShiftCode(now: Date = new Date()): ShiftCode {
+  const hourStr = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    hour12: false,
+  }).format(now);
+  const hour = Number(hourStr);
+  if (hour >= 7 && hour < 14) return 'SIF 1';
+  if (hour >= 14 && hour < 21) return 'SIF 2';
+  return 'SIF 3';
+}
+
+export function formatShiftLabelWib(sif: ShiftCode): string {
+  if (sif === 'SIF 1') return 'SIF 1 Pagi (07:00 – 14:00 WIB)';
+  if (sif === 'SIF 2') return 'SIF 2 Siang (14:00 – 21:00 WIB)';
+  return 'SIF 3 Malam (21:00 – 07:00 WIB)';
+}
+
+export function computeAutoSensusPreview(
+  episodes: RanapEpisode[],
+  tanggal: string,
+  kodeZona: RanapZoneCode,
+  sif: ShiftCode
+): RanapAutoSensusPreview {
+  const targetTgl = (tanggal || getTodayWibIso()).slice(0, 10);
+  let aktifSaatIni = 0;
+  let pasienMasuk = 0;
+  let pindahMasuk = 0;
+  let pulangHidup = 0;
+  let pulangAps = 0;
+  let dirujuk = 0;
+  let meninggalKurang48 = 0;
+  let meninggalLebih48 = 0;
+  let pindahKeluar = 0;
+
+  for (const ep of episodes) {
+    if (ep.kodeZona !== kodeZona) continue;
+    const tm = String(ep.tglMasuk || '').slice(0, 10);
+    const tk = String(ep.tglKeluar || '').slice(0, 10);
+
+    if (ep.statusRawat === 'DIRAWAT') {
+      aktifSaatIni += 1;
+    }
+    if (tm === targetTgl && (!sif || ep.sifMasuk === sif)) {
+      if (ep.asalMasuk.toLowerCase().includes('pindah')) pindahMasuk += 1;
+      else pasienMasuk += 1;
+    }
+    if (tk === targetTgl && ep.statusRawat !== 'DIRAWAT') {
+      const ck = String(ep.caraKeluar || '').toLowerCase();
+      if (ck.includes('aps')) pulangAps += 1;
+      else if (ck.includes('dirujuk') || ep.statusRawat === 'DIRUJUK') dirujuk += 1;
+      else if (ck.includes('< 48') || ep.kategoriMeninggal === '< 48 Jam') meninggalKurang48 += 1;
+      else if (ck.includes('>= 48') || ep.kategoriMeninggal === '>= 48 Jam') meninggalLebih48 += 1;
+      else if (ck.includes('pindah') || ep.statusRawat === 'PINDAH_ZONA') pindahKeluar += 1;
+      else if (ck || ep.statusRawat === 'PULANG') pulangHidup += 1;
+    }
+  }
+
+  const totalKeluar =
+    pulangHidup + pulangAps + dirujuk + meninggalKurang48 + meninggalLebih48 + pindahKeluar;
+  const pasienAwal = Math.max(0, aktifSaatIni - pasienMasuk - pindahMasuk + totalKeluar);
+  const pasienSisaAkhir = Math.max(0, pasienAwal + pasienMasuk + pindahMasuk - totalKeluar);
+
+  return {
+    tanggal: targetTgl,
+    kodeZona,
+    sif,
+    pasienAwal,
+    pasienMasuk,
+    pindahMasuk,
+    pulangHidup,
+    pulangAps,
+    dirujuk,
+    meninggalKurang48,
+    meninggalLebih48,
+    pindahKeluar,
+    pasienSisaAkhir,
+  };
+}
+
+export function computeSensusComplianceMatrix(
+  sensusShifts: RanapSensusShift[],
+  bayiList: RanapBayiRawatGabung[],
+  year: number,
+  month: number,
+  focusZona: RanapZoneCode
+): RanapSensusComplianceMatrix {
+  const mm = String(month).padStart(2, '0');
+  const ym = `${year}-${mm}`;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const todayIso = getTodayWibIso();
+  const currentShift = detectWibShiftCode();
+
+  const shiftMap = new Map<string, RanapSensusShift>();
+  for (const s of sensusShifts) {
+    const dt = String(s.tanggal || '').slice(0, 10);
+    if (dt.slice(0, 7) !== ym) continue;
+    shiftMap.set(`${dt}|${s.kodeZona}|${s.sif}`, s);
+  }
+
+  let maxDay = daysInMonth;
+  if (ym === todayIso.slice(0, 7)) {
+    maxDay = Number(todayIso.slice(8, 10));
+  } else if (ym > todayIso.slice(0, 7)) {
+    maxDay = 0;
+  }
+
+  const shiftsOrdered: ShiftCode[] = ['SIF 1', 'SIF 2', 'SIF 3'];
+  const zoneCompliance: RanapSensusZoneCompliance[] = RANAP_ZONES.map((z) => {
+    const expected = maxDay * 3;
+    let filled = 0;
+    for (let d = 1; d <= maxDay; d += 1) {
+      const ds = `${ym}-${String(d).padStart(2, '0')}`;
+      for (const sf of shiftsOrdered) {
+        if (shiftMap.has(`${ds}|${z.kode}|${sf}`)) filled += 1;
+      }
+    }
+    return {
+      kodeZona: z.kode,
+      namaZona: z.nama,
+      filled,
+      expected,
+      pct: expected > 0 ? Number(((filled / expected) * 100).toFixed(1)) : 0,
+    };
+  });
+
+  const calendar: RanapSensusCalendarRow[] = [];
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const dStr = `${ym}-${String(day).padStart(2, '0')}`;
+    const shifts = {} as RanapSensusCalendarRow['shifts'];
+    for (const sf of shiftsOrdered) {
+      const rec = shiftMap.get(`${dStr}|${focusZona}|${sf}`);
+      if (rec) {
+        const isNihil =
+          rec.statusKonfirmasi.toLowerCase().includes('nihil') ||
+          rec.statusKonfirmasi.toLowerCase().includes('tidak ada');
+        shifts[sf] = {
+          status: isNihil ? 'NIHIL_TERKONFIRMASI' : 'TERISI',
+          sisa: Number(rec.pasienSisaAkhir || 0),
+          petugas: rec.petugasPj || '',
+          catatan: rec.catatanOperan || '',
+          record: rec,
+        };
+      } else {
+        shifts[sf] = {
+          status: dStr > todayIso ? 'MENDATANG' : 'BELUM_LAPOR',
+          sisa: null,
+          petugas: '',
+          catatan: '',
+        };
+      }
+    }
+    calendar.push({ tanggal: dStr, day, shifts });
+  }
+
+  const totalFilled = zoneCompliance.reduce((a, b) => a + b.filled, 0);
+  const totalExpected = zoneCompliance.reduce((a, b) => a + b.expected, 0);
+  const currentShiftDone = shiftMap.has(`${todayIso}|${focusZona}|${currentShift}`);
+
+  const activeBayiPerZona: Record<RanapZoneCode, number> = {
+    Z01: 0,
+    Z02: 0,
+    Z03: 0,
+    Z04: 0,
+    Z05: 0,
+  };
+  for (const b of bayiList) {
+    if (b.statusBayi === 'RAWAT_GABUNG' && b.kodeZona in activeBayiPerZona) {
+      activeBayiPerZona[b.kodeZona] += 1;
+    }
+  }
+
+  return {
+    tahun: year,
+    bulan: month,
+    focusZona,
+    todayIso,
+    currentShift,
+    currentShiftDone,
+    totalCompliancePct: totalExpected > 0 ? Number(((totalFilled / totalExpected) * 100).toFixed(1)) : 0,
+    totalFilled,
+    totalExpected,
+    zoneCompliance,
+    calendar,
+    activeBayiFocusZona: activeBayiPerZona[focusZona] || 0,
+    activeBayiPerZona,
   };
 }
 
@@ -607,19 +831,58 @@ function overlapDays(epStart: string, epEnd: string, winStart: string, winEnd: s
   return Math.max(1, Math.round((de - ds) / 86400000) + 1);
 }
 
+function shiftRank(sif: ShiftCode): number {
+  if (sif === 'SIF 3') return 3;
+  if (sif === 'SIF 2') return 2;
+  return 1;
+}
+
 function calcEfficiency(
   episodes: RanapEpisode[],
   jumlahBed: number,
   winStart: string,
   winEnd: string,
-  days: number
-): RanapEfficiencyMetrics {
+  days: number,
+  sensusShifts: RanapSensusShift[] = []
+): { metrics: RanapEfficiencyMetrics; sensusDayZoneCount: number; hpSource: 'SENSUS' | 'HYBRID' | 'EPISODE' } {
   const today = getTodayWibIso();
   const effectiveEnd = winEnd < today ? winEnd : today;
-  let hariPerawatan = 0;
+
+  // 1) Hari Perawatan dari Sensus Shift akhir hari (SIF 3 / shift terbaru per tanggal & zona)
+  const hpByDayZone = new Map<string, { rank: number; sisa: number }>();
+  for (const s of sensusShifts) {
+    const dt = String(s.tanggal || '').slice(0, 10);
+    if (dt < winStart || dt > winEnd) continue;
+    const key = `${dt}|${s.kodeZona}`;
+    const r = shiftRank(s.sif);
+    const prev = hpByDayZone.get(key);
+    if (!prev || r >= prev.rank) {
+      hpByDayZone.set(key, { rank: r, sisa: Number(s.pasienSisaAkhir || 0) });
+    }
+  }
+  let sensusHP = 0;
+  for (const v of hpByDayZone.values()) {
+    sensusHP += v.sisa;
+  }
+
+  // 2) Fallback overlap transaksi episode
+  let overlapHP = 0;
   for (const ep of episodes) {
     const epEnd = ep.tglKeluar || (ep.statusRawat === 'DIRAWAT' ? effectiveEnd : ep.tglMasuk);
-    hariPerawatan += overlapDays(ep.tglMasuk, epEnd, winStart, winEnd);
+    overlapHP += overlapDays(ep.tglMasuk, epEnd, winStart, winEnd);
+  }
+
+  const sensusDayZoneCount = hpByDayZone.size;
+  let hariPerawatan = overlapHP;
+  let hpSource: 'SENSUS' | 'HYBRID' | 'EPISODE' = 'EPISODE';
+  if (sensusDayZoneCount > 0) {
+    if (sensusHP >= overlapHP) {
+      hariPerawatan = sensusHP;
+      hpSource = 'SENSUS';
+    } else {
+      hariPerawatan = overlapHP;
+      hpSource = 'HYBRID';
+    }
   }
 
   const pasienMasuk = episodes.filter((e) => e.tglMasuk >= winStart && e.tglMasuk <= winEnd).length;
@@ -641,7 +904,7 @@ function calcEfficiency(
   const pasienKeluarHidup = Math.max(0, pasienKeluarTotal - pasienMeninggalKurang48 - pasienMeninggalLebih48);
 
   const denomBedDays = Math.max(1, jumlahBed * days);
-  const bor = Number(((hariPerawatan / denomBedDays) * 100).toFixed(1));
+  const bor = Math.min(100, Number(((hariPerawatan / denomBedDays) * 100).toFixed(1)));
   const alos = pasienKeluarTotal > 0 ? Number((totalLamaDirawat / pasienKeluarTotal).toFixed(2)) : 0;
   const toi = pasienKeluarTotal > 0
     ? Number((Math.max(0, jumlahBed * days - hariPerawatan) / pasienKeluarTotal).toFixed(2))
@@ -654,22 +917,26 @@ function calcEfficiency(
     : 0;
 
   return {
-    jumlahBed,
-    jumlahHariPeriode: days,
-    hariPerawatan,
-    totalLamaDirawat,
-    pasienKeluarTotal,
-    pasienKeluarHidup,
-    pasienMeninggalKurang48,
-    pasienMeninggalLebih48,
-    pasienMasuk,
-    bor,
-    alos,
-    toi,
-    bto,
-    btoAnnualized,
-    ndr,
-    gdr,
+    metrics: {
+      jumlahBed,
+      jumlahHariPeriode: days,
+      hariPerawatan,
+      totalLamaDirawat,
+      pasienKeluarTotal,
+      pasienKeluarHidup,
+      pasienMeninggalKurang48,
+      pasienMeninggalLebih48,
+      pasienMasuk,
+      bor,
+      alos,
+      toi,
+      bto,
+      btoAnnualized,
+      ndr,
+      gdr,
+    },
+    sensusDayZoneCount,
+    hpSource,
   };
 }
 
@@ -867,7 +1134,8 @@ export function generateRanapRtlAuto(
   efficiency: RanapEfficiencyMetrics,
   indicators: RanapQualityIndicator[],
   settings: RanapSettings,
-  bayiSummary: RanapBayiSummary
+  bayiSummary: RanapBayiSummary,
+  sensusCompliance?: RanapSensusComplianceSummary
 ): string {
   const lines: string[] = [];
   if (efficiency.bor < settings.borMin) {
@@ -890,9 +1158,19 @@ export function generateRanapRtlAuto(
     lines.push('2. Seluruh indikator mutu klinis yang tercatat telah memenuhi target: lanjutkan audit kepatuhan harian per shift.');
   }
 
-  lines.push(
-    `3. Pengawasan keselamatan pasien (identifikasi, pencegahan jatuh, surveilans PPI) lintas 5 zona dilaksanakan konsisten setiap pergantian jaga.`
-  );
+  if (sensusCompliance && sensusCompliance.expected > 0) {
+    lines.push(
+      `3. Kepatuhan pelaporan Sensus Shift (SHRI) tercatat ${sensusCompliance.pct}% (${sensusCompliance.filled}/${sensusCompliance.expected} shift): ${
+        sensusCompliance.pct < 90
+          ? 'tingkatkan disiplin pengisian operan SIF 1/2/3 oleh PJ shift lintas 5 zona.'
+          : 'pertahankan ketepatan pelaporan sensus setiap pergantian shift.'
+      }`
+    );
+  } else {
+    lines.push(
+      `3. Pengawasan keselamatan pasien (identifikasi, pencegahan jatuh, surveilans PPI) lintas 5 zona dilaksanakan konsisten setiap pergantian jaga.`
+    );
+  }
 
   if (bayiSummary.totalPeriode > 0 || bayiSummary.aktifSaatIni > 0) {
     lines.push(
@@ -913,14 +1191,43 @@ export function computeRanapAnalytics(
   month: number,
   quarter: 'Q1' | 'Q2' | 'Q3' | 'Q4',
   bayiList: RanapBayiRawatGabung[] = [],
-  references: RanapReferences = DEFAULT_RANAP_REFERENCES
+  references: RanapReferences = DEFAULT_RANAP_REFERENCES,
+  sensusShifts: RanapSensusShift[] = []
 ): RanapAnalyticsResult {
   const range = getDateRangeForPeriod(periodType, year, month, quarter);
   const scopedBeds = zoneScope === 'ALL' ? beds : beds.filter((b) => b.kodeZona === zoneScope);
   const scopedEpisodes = zoneScope === 'ALL' ? episodes : episodes.filter((e) => e.kodeZona === zoneScope);
   const scopedQuality = zoneScope === 'ALL' ? qualityLogs : qualityLogs.filter((q) => q.kodeZona === zoneScope);
+  const scopedSensus = zoneScope === 'ALL' ? sensusShifts : sensusShifts.filter((s) => s.kodeZona === zoneScope);
 
-  const efficiency = calcEfficiency(scopedEpisodes, scopedBeds.length || 123, range.start, range.end, range.days);
+  const effWrap = calcEfficiency(scopedEpisodes, scopedBeds.length || 123, range.start, range.end, range.days, scopedSensus);
+  const efficiency = effWrap.metrics;
+
+  const todayIso = getTodayWibIso();
+  const effectiveComplianceEnd = range.end < todayIso ? range.end : todayIso;
+  let effectiveDays = 0;
+  if (effectiveComplianceEnd >= range.start) {
+    const d1 = new Date(`${range.start}T00:00:00Z`).getTime();
+    const d2 = new Date(`${effectiveComplianceEnd}T00:00:00Z`).getTime();
+    effectiveDays = Math.max(0, Math.round((d2 - d1) / 86400000) + 1);
+  }
+  const zoneCount = zoneScope === 'ALL' ? RANAP_ZONES.length : 1;
+  const expectedShifts = effectiveDays * 3 * zoneCount;
+  const uniqueSensusKeys = new Set<string>();
+  for (const s of scopedSensus) {
+    const dt = String(s.tanggal || '').slice(0, 10);
+    if (dt >= range.start && dt <= effectiveComplianceEnd) {
+      uniqueSensusKeys.add(`${dt}|${s.kodeZona}|${s.sif}`);
+    }
+  }
+  const filledShifts = uniqueSensusKeys.size;
+  const sensusCompliance: RanapSensusComplianceSummary = {
+    filled: filledShifts,
+    expected: expectedShifts,
+    pct: expectedShifts > 0 ? Number(((filledShifts / expectedShifts) * 100).toFixed(1)) : 0,
+    sensusDayZoneCount: effWrap.sensusDayZoneCount,
+    hpSource: effWrap.hpSource,
+  };
 
   const periodEps = scopedEpisodes.filter(
     (e) =>
@@ -989,7 +1296,8 @@ export function computeRanapAnalytics(
   const byZone = RANAP_ZONES.map((z) => {
     const zBeds = beds.filter((b) => b.kodeZona === z.kode);
     const zEps = episodes.filter((e) => e.kodeZona === z.kode);
-    const zEff = calcEfficiency(zEps, zBeds.length || z.totalBed, range.start, range.end, range.days);
+    const zSensus = sensusShifts.filter((s) => s.kodeZona === z.kode);
+    const zEff = calcEfficiency(zEps, zBeds.length || z.totalBed, range.start, range.end, range.days, zSensus).metrics;
     const aktif = zBeds.filter((b) => b.statusBed === 'OCCUPIED').length;
     return {
       kodeZona: z.kode,
@@ -1017,7 +1325,7 @@ export function computeRanapAnalytics(
     const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
     const mStart = `${year}-${mm}-01`;
     const mEnd = `${year}-${mm}-${String(lastDay).padStart(2, '0')}`;
-    const mEff = calcEfficiency(scopedEpisodes, scopedBeds.length || 123, mStart, mEnd, lastDay);
+    const mEff = calcEfficiency(scopedEpisodes, scopedBeds.length || 123, mStart, mEnd, lastDay, scopedSensus).metrics;
     const mEps = scopedEpisodes.filter((e) => e.tglMasuk >= mStart && e.tglMasuk <= mEnd);
     const mOut = scopedEpisodes.filter((e) => e.statusRawat !== 'DIRAWAT' && e.tglKeluar >= mStart && e.tglKeluar <= mEnd);
     const mLogs = scopedQuality.filter((q) => q.tanggal >= mStart && q.tanggal <= mEnd);
@@ -1129,7 +1437,7 @@ export function computeRanapAnalytics(
   ];
 
   const bayiRawatGabung = computeRanapBayiSummary(bayiList, zoneScope, range.start, range.end);
-  const rtlAuto = generateRanapRtlAuto(efficiency, indicators, settings, bayiRawatGabung);
+  const rtlAuto = generateRanapRtlAuto(efficiency, indicators, settings, bayiRawatGabung, sensusCompliance);
 
   const inEfficientRegion =
     efficiency.bor >= settings.borMin &&
@@ -1155,6 +1463,7 @@ export function computeRanapAnalytics(
     asesmenAwalMonthly,
     asesmenAwalTotal,
     bayiRawatGabung,
+    sensusCompliance,
     rtlAuto,
     barberJohnsonPoint: {
       toi: efficiency.toi,

@@ -1013,10 +1013,98 @@ export interface FatmawatiAsuhanPrefill {
   parameterKhusus?: Record<string, string>;
 }
 
+export interface RanapSensusShift {
+  id: string;
+  tanggal: string; // YYYY-MM-DD
+  periodeBulan: string; // YYYY-MM
+  periodeTriwulan: string; // Q1-Q4
+  tahun: number;
+  kodeZona: RanapZoneCode;
+  namaZona: string;
+  sif: ShiftCode;
+  petugasPj: string;
+  pasienAwal: number;
+  pasienMasuk: number;
+  pindahMasuk: number;
+  pulangHidup: number;
+  pulangAps: number;
+  dirujuk: number;
+  meninggalKurang48: number;
+  meninggalLebih48: number;
+  pindahKeluar: number;
+  pasienSisaAkhir: number;
+  statusKonfirmasi: 'Terkonfirmasi - Ada Pasien/Mutasi' | 'Nihil - Tidak Ada Mutasi';
+  catatanOperan: string;
+  timestampKonfirmasi: string;
+}
+
+export interface RanapAutoSensusPreview {
+  tanggal: string;
+  kodeZona: RanapZoneCode;
+  sif: ShiftCode;
+  pasienAwal: number;
+  pasienMasuk: number;
+  pindahMasuk: number;
+  pulangHidup: number;
+  pulangAps: number;
+  dirujuk: number;
+  meninggalKurang48: number;
+  meninggalLebih48: number;
+  pindahKeluar: number;
+  pasienSisaAkhir: number;
+}
+
+export interface RanapSensusShiftCell {
+  status: 'TERISI' | 'NIHIL_TERKONFIRMASI' | 'BELUM_LAPOR' | 'MENDATANG';
+  sisa: number | null;
+  petugas: string;
+  catatan: string;
+  record?: RanapSensusShift;
+}
+
+export interface RanapSensusCalendarRow {
+  tanggal: string;
+  day: number;
+  shifts: Record<ShiftCode, RanapSensusShiftCell>;
+}
+
+export interface RanapSensusZoneCompliance {
+  kodeZona: RanapZoneCode;
+  namaZona: string;
+  filled: number;
+  expected: number;
+  pct: number;
+}
+
+export interface RanapSensusComplianceMatrix {
+  tahun: number;
+  bulan: number;
+  focusZona: RanapZoneCode;
+  todayIso: string;
+  currentShift: ShiftCode;
+  currentShiftDone: boolean;
+  totalCompliancePct: number;
+  totalFilled: number;
+  totalExpected: number;
+  zoneCompliance: RanapSensusZoneCompliance[];
+  calendar: RanapSensusCalendarRow[];
+  activeBayiFocusZona: number;
+  activeBayiPerZona: Record<RanapZoneCode, number>;
+}
+
+export interface RanapSensusComplianceSummary {
+  filled: number;
+  expected: number;
+  pct: number;
+  sensusDayZoneCount: number;
+  hpSource: 'SENSUS' | 'HYBRID' | 'EPISODE';
+}
+
 export interface RanapBootstrapBundle {
   beds: RanapBed[];
   episodes: RanapEpisode[];
   qualityLogs: RanapQualityLog[];
+  sensusShifts?: RanapSensusShift[];
   bayiRawatGabung: RanapBayiRawatGabung[];
   asuhanFatmawati?: FatmawatiAsuhanRecord[];
   fatmawatiTargets?: Partial<Record<FatmawatiKinerjaKey, number | null>>;
@@ -1046,6 +1134,8 @@ export interface RanapPublicTvZoneSummary {
   occupied: number;
   cleaning: number;
   maintenance: number;
+  rencanaPulang: number;
+  bayiRawatGabung: number;
   borPercent: number;
 }
 
@@ -1066,6 +1156,8 @@ export interface RanapPublicTvSummary {
     occupied: number;
     cleaning: number;
     maintenance: number;
+    rencanaPulang: number;
+    bayiRawatGabung: number;
     borPercent: number;
   };
   zones: RanapPublicTvZoneSummary[];
@@ -1163,6 +1255,7 @@ export interface RanapAnalyticsResult {
     status: '' | 'TERCAPAI' | 'BELUM TERCAPAI';
   };
   bayiRawatGabung: RanapBayiSummary;
+  sensusCompliance: RanapSensusComplianceSummary;
   rtlAuto: string;
   barberJohnsonPoint: {
     toi: number;

@@ -50,6 +50,7 @@ import {
   RanapBootstrapBundle,
   RanapEpisode,
   RanapQualityLog,
+  RanapSensusShift,
   RanapZoneCode,
   RhesusType,
   RoleCode,
@@ -1785,6 +1786,7 @@ function ensureRadiologiSurveyState(): RadiologiSurveyIdentifikasiRecord[] {
 
 app.post('/api/radiologi/sync-perda-2025', requireAuth, requireFeature('master_data'), (req: AuthedRequest, res) => {
   const user = req.user!;
+  const replaceLegacy = Boolean(req.body?.replaceLegacy);
   const existingCodes = new Set(state.master.pemeriksaan.map((e) => e.kode));
   const makeCode = (idx: number) => {
     let n = idx;
@@ -1796,7 +1798,11 @@ app.post('/api/radiologi/sync-perda-2025', requireAuth, requireFeature('master_d
     existingCodes.add(candidate);
     return candidate;
   };
-  const { nextList, added, updated } = mergePerda2025ExamsIntoList(state.master.pemeriksaan, makeCode);
+  const { nextList, mode, added, updated, aliasBackfilled, removed } = mergePerda2025ExamsIntoList(
+    state.master.pemeriksaan,
+    makeCode,
+    replaceLegacy
+  );
   state.master.pemeriksaan = nextList;
   const totalRadExams = nextList.filter((e) => e.unitCode === 'RAD').length;
   pushAudit(
@@ -1805,13 +1811,15 @@ app.post('/api/radiologi/sync-perda-2025', requireAuth, requireFeature('master_d
     'master_pemeriksaan',
     'PERDA-2025-RAD',
     'RAD',
-    `Sinkronisasi katalog Radiologi Perda 2025 (+${added} baru, ${updated} diperbarui, total ${totalRadExams})`,
+    mode === 'replace'
+      ? `Rapikan katalog Radiologi ke 260 resmi Perda 2025 (menghapus ${removed} baris lama, total ${totalRadExams})`
+      : `Sinkronisasi katalog Radiologi Perda 2025 (+${added} baru, ${updated} diperbarui, ${aliasBackfilled} backfill alias, total ${totalRadExams})`,
     null,
-    { added, updated, totalRadExams }
+    { mode, added, updated, aliasBackfilled, removed, totalRadExams }
   );
   broadcastEvent('master:updated', state.master, 'ALL');
   saveState(state);
-  res.json({ master: state.master, added, updated, totalRadExams });
+  res.json({ master: state.master, mode, added, updated, aliasBackfilled, removed, totalRadExams });
 });
 
 app.get('/api/radiologi/survey', requireAuth, (req: AuthedRequest, res) => {
@@ -2919,6 +2927,10 @@ function ensureRanapState(): RanapBootstrapBundle {
     saveState(state);
   }
   let dirty = false;
+  if (!Array.isArray(state.ranap.sensusShifts)) {
+    state.ranap.sensusShifts = [];
+    dirty = true;
+  }
   if (!Array.isArray(state.ranap.bayiRawatGabung)) {
     state.ranap.bayiRawatGabung = [];
     dirty = true;
@@ -2967,7 +2979,14 @@ function canDeleteRanap(user: UserProfile): boolean {
 // Public Zero-PII TV Bed Availability Display (no auth required, never exposes patient PII)
 app.get('/api/public/ranap-tv', (_req, res) => {
   const ranap = ensureRanapState();
-  res.json(buildPublicTvSummary(ranap.beds));
+  res.json(
+    buildPublicTvSummary(
+      ranap.beds,
+      new Date().toISOString(),
+      ranap.episodes || [],
+      ranap.bayiRawatGabung || []
+    )
+  );
 });
 
 app.get('/api/ranap/bootstrap', requireAuth, (req: AuthedRequest, res) => {
@@ -3476,6 +3495,113 @@ app.put('/api/ranap/settings', requireAuth, (req: AuthedRequest, res) => {
   pushAudit(user, 'UPDATE', 'ranap_settings', 'DEFAULT', 'RI', 'Memperbarui target efisiensi & mutu Rawat Inap', null, ranap.settings as unknown as Record<string, unknown>);
   broadcastEvent('ranap:updated', { action: 'settings_updated' }, 'RI');
   res.json({ ranap, message: 'Pengaturan target efisiensi & mutu Rawat Inap tersimpan.' });
+});
+
+// --- SENSUS HARIAN RAWAT INAP (SHRI) & MATRIKS 3 SHIFT ---
+app.post('/api/ranap/sensus', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  if (!canWriteRanap(user)) {
+    res.status(403).json({ error: 'Hanya petugas Rawat Inap atau Super Admin yang dapat menyimpan Sensus Shift.' });
+    return;
+  }
+  const ranap = ensureRanapState();
+  const b = req.body || {};
+  const tanggal = normalizeIsoDate(String(b.tanggal || getTodayWibIso()));
+  const kodeZona = String(b.kodeZona || '').trim() as RanapZoneCode;
+  if (!RANAP_ZONE_MAP[kodeZona]) {
+    res.status(400).json({ error: 'Kode zona tidak valid (Z01–Z05).' });
+    return;
+  }
+  if (!canWriteRanapZone(user, kodeZona)) {
+    res.status(403).json({
+      error: `Akses ditolak: Anda hanya dapat menyimpan sensus untuk zona Anda (${RANAP_ZONE_MAP[kodeZona].nama}).`,
+    });
+    return;
+  }
+  const validShifts: ShiftCode[] = ['SIF 1', 'SIF 2', 'SIF 3'];
+  const sif = validShifts.includes(b.sif) ? (b.sif as ShiftCode) : 'SIF 1';
+
+  const toCount = (v: unknown) => {
+    const n = Number(v ?? 0);
+    return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+  };
+  const pasienAwal = toCount(b.pasienAwal);
+  const pasienMasuk = toCount(b.pasienMasuk);
+  const pindahMasuk = toCount(b.pindahMasuk);
+  const pulangHidup = toCount(b.pulangHidup);
+  const pulangAps = toCount(b.pulangAps);
+  const dirujuk = toCount(b.dirujuk);
+  const meninggalKurang48 = toCount(b.meninggalKurang48);
+  const meninggalLebih48 = toCount(b.meninggalLebih48);
+  const pindahKeluar = toCount(b.pindahKeluar);
+  const pasienSisaAkhir = Math.max(
+    0,
+    pasienAwal +
+      pasienMasuk +
+      pindahMasuk -
+      (pulangHidup + pulangAps + dirujuk + meninggalKurang48 + meninggalLebih48 + pindahKeluar)
+  );
+
+  const statusKonfirmasi: RanapSensusShift['statusKonfirmasi'] =
+    String(b.statusKonfirmasi || '').toLowerCase().includes('nihil')
+      ? 'Nihil - Tidak Ada Mutasi'
+      : 'Terkonfirmasi - Ada Pasien/Mutasi';
+
+  const id = `SNS-${tanggal.replace(/-/g, '')}-${kodeZona}-${sif.replace(/\s+/g, '')}`;
+  const nowIso = new Date().toISOString();
+  const record: RanapSensusShift = {
+    id,
+    tanggal,
+    periodeBulan: tanggal.slice(0, 7),
+    periodeTriwulan: getQuarterFromIso(tanggal),
+    tahun: Number(tanggal.slice(0, 4)) || new Date().getFullYear(),
+    kodeZona,
+    namaZona: RANAP_ZONE_MAP[kodeZona].nama,
+    sif,
+    petugasPj: String(b.petugasPj || user.namaLengkap || 'Petugas').trim(),
+    pasienAwal,
+    pasienMasuk,
+    pindahMasuk,
+    pulangHidup,
+    pulangAps,
+    dirujuk,
+    meninggalKurang48,
+    meninggalLebih48,
+    pindahKeluar,
+    pasienSisaAkhir,
+    statusKonfirmasi,
+    catatanOperan: String(b.catatanOperan || '').trim(),
+    timestampKonfirmasi: nowIso,
+  };
+
+  if (!Array.isArray(ranap.sensusShifts)) ranap.sensusShifts = [];
+  const existingIdx = ranap.sensusShifts.findIndex(
+    (s) => s.tanggal === tanggal && s.kodeZona === kodeZona && s.sif === sif
+  );
+  const oldSnap = existingIdx >= 0 ? { ...ranap.sensusShifts[existingIdx] } : null;
+  if (existingIdx >= 0) {
+    ranap.sensusShifts[existingIdx] = record;
+  } else {
+    ranap.sensusShifts.unshift(record);
+  }
+
+  saveState(state);
+  pushAudit(
+    user,
+    existingIdx >= 0 ? 'UPDATE' : 'INSERT',
+    'ranap_sensus_shift',
+    record.id,
+    'RI',
+    `Konfirmasi Sensus ${record.namaZona} ${record.tanggal} ${record.sif} (Sisa Akhir: ${record.pasienSisaAkhir})`,
+    oldSnap as unknown as Record<string, unknown> | null,
+    record as unknown as Record<string, unknown>
+  );
+  broadcastEvent('ranap:updated', { action: 'sensus_saved', id: record.id }, 'RI');
+  res.json({
+    ranap,
+    sensus: record,
+    message: `Sensus ${record.namaZona} · ${record.sif} (${record.tanggal}) berhasil dikonfirmasi (Sisa: ${record.pasienSisaAkhir}).`,
+  });
 });
 
 // --- BAYI RAWAT GABUNG (NON-BOR KEMENKES) ---

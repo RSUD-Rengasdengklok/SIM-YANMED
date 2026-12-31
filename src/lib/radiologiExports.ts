@@ -13,6 +13,13 @@ import {
   RAD_SURVEY_MOMEN_SHORT,
   type RadiologiSignatories,
 } from '../shared/radiologi';
+import {
+  addOfficialPptxCoverLogos,
+  addOfficialPptxHeaderLogos,
+  drawOfficialRsudKopPdf,
+  drawOfficialSignaturePdf,
+  getOfficialLogosDataUrls,
+} from './officialLetterhead';
 
 function safeFileSlug(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
@@ -36,11 +43,11 @@ function resolveSignatories(opts?: RadiologiReportExportOptions): RadiologiSigna
 /**
  * Laporan formal PDF A4 berkop RSUD Rengasdengklok (data agregat tanpa identitas pasien — patuh UU PDP).
  */
-export function exportRadiologiPdfA4(
+export async function exportRadiologiPdfA4(
   analytics: AnalyticsSummary,
   periodLabel: string,
   optionsOrAuthor: string | RadiologiReportExportOptions
-): void {
+): Promise<void> {
   const opts: RadiologiReportExportOptions =
     typeof optionsOrAuthor === 'string' ? { authorName: optionsOrAuthor } : optionsOrAuthor;
   const sig = resolveSignatories(opts);
@@ -55,36 +62,18 @@ export function exportRadiologiPdfA4(
       ? opts.analisisLines
       : analytics.narasi || [];
 
+  const logos = await getOfficialLogosDataUrls();
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(21, 128, 61);
-  doc.text('PEMERINTAH KABUPATEN KARAWANG', 105, 13, { align: 'center' });
-  doc.setFontSize(14);
-  doc.setTextColor(15, 30, 23);
-  doc.text('RSUD RENGASDENGKLOK — INSTALASI RADIOLOGI', 105, 19.5, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text('Jl. Raya Rengasdengklok, Kabupaten Karawang, Jawa Barat', 105, 24.5, { align: 'center' });
-  doc.setDrawColor(21, 128, 61);
-  doc.setLineWidth(0.7);
-  doc.line(14, 27.5, 196, 27.5);
-
-  doc.setTextColor(15, 30, 23);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11.5);
-  doc.text('LAPORAN UTILITAS, PENDAPATAN & EVALUASI MUTU UNIT RADIOLOGI', 105, 35, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`Periode: ${periodLabel}  |  Dicetak: ${printedAt}`, 105, 40.5, { align: 'center' });
-  doc.text('Dokumen hanya memuat statistik agregat tanpa identitas pasien (patuh UU PDP)', 105, 45, { align: 'center' });
+  const startY = drawOfficialRsudKopPdf(doc, logos, {
+    reportTitle: 'LAPORAN UTILISASI PELAYANAN & EVALUASI INDIKATOR MUTU',
+    unitName: 'INSTALASI RADIOLOGI',
+    periodLabel,
+    printedAt,
+  });
 
   // 1. KPI Summary Table (including Total Pendapatan Perda 2025)
   autoTable(doc, {
-    startY: 49,
+    startY,
     head: [['Indikator Utama', 'Capaian', 'Target Standar', 'Status']],
     body: [
       ['Total Kunjungan Pemeriksaan', `${kpi.totalKunjungan} Pasien`, 'Terdata 100%', 'AKTIF'],
@@ -216,31 +205,7 @@ export function exportRadiologiPdfA4(
   });
 
   // Signature block (editable defaults)
-  const sigY = Math.max(y + 10, 238);
-  const finalSigY = sigY > 260 ? (doc.addPage(), 28) : sigY;
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text('Mengetahui,', 50, finalSigY, { align: 'center' });
-  doc.setFont('helvetica', 'bold');
-  doc.text(sig.mengetahuiJabatan, 50, finalSigY + 4.5, { align: 'center' });
-  doc.text(sig.mengetahuiNama, 50, finalSigY + 23, { align: 'center' });
-  if (sig.mengetahuiNip) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.8);
-    doc.text(sig.mengetahuiNip, 50, finalSigY + 27.5, { align: 'center' });
-  }
-
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`Karawang, ${todayDmy}`, 154, finalSigY, { align: 'center' });
-  doc.setFont('helvetica', 'bold');
-  doc.text(sig.pembuatJabatan, 154, finalSigY + 4.5, { align: 'center' });
-  doc.text(sig.pembuatNama, 154, finalSigY + 23, { align: 'center' });
-  if (sig.pembuatNip) {
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.8);
-    doc.text(sig.pembuatNip, 154, finalSigY + 27.5, { align: 'center' });
-  }
+  drawOfficialSignaturePdf(doc, y, sig, todayDmy);
 
   doc.save(`Laporan_Radiologi_RSUD_${safeFileSlug(periodLabel)}.pdf`);
 }
@@ -248,11 +213,11 @@ export function exportRadiologiPdfA4(
 /**
  * Presentasi PowerPoint 8 Slide Rapat Mutu & Pendapatan Radiologi (16:9).
  */
-export function exportRadiologiPptx8Slides(
+export async function exportRadiologiPptx8Slides(
   analytics: AnalyticsSummary,
   periodLabel: string,
   optionsOrAuthor: string | RadiologiReportExportOptions
-): void {
+): Promise<void> {
   const opts: RadiologiReportExportOptions =
     typeof optionsOrAuthor === 'string' ? { authorName: optionsOrAuthor } : optionsOrAuthor;
   const sig = resolveSignatories(opts);
@@ -264,12 +229,13 @@ export function exportRadiologiPptx8Slides(
       ? opts.analisisLines
       : analytics.narasi || [];
 
+  const logos = await getOfficialLogosDataUrls();
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_16x9';
 
   const headerBand = (slide: PptxGenJS.Slide, title: string, slideNum: number) => {
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 10, h: 0.72, fill: { color: '065F46' } });
-    slide.addText(`Instalasi Radiologi RSUD Rengasdengklok  ·  ${periodLabel}`, {
+    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 10, h: 0.78, fill: { color: '065F46' } });
+    slide.addText(`Instalasi Radiologi RSUD Rengasdengklok  ·  ${periodLabel}  ·  Slide ${slideNum} / 8`, {
       x: 0.45,
       y: 0.08,
       w: 7.5,
@@ -279,36 +245,53 @@ export function exportRadiologiPptx8Slides(
     });
     slide.addText(title, {
       x: 0.45,
-      y: 0.29,
-      w: 8.2,
-      h: 0.35,
-      fontSize: 16,
+      y: 0.3,
+      w: 7.8,
+      h: 0.38,
+      fontSize: 15.5,
       bold: true,
       color: 'FFFFFF',
     });
-    slide.addText(`Slide ${slideNum} / 8`, {
-      x: 8.6,
-      y: 0.22,
-      w: 1.0,
-      h: 0.3,
-      fontSize: 10,
-      align: 'right',
-      color: 'D1FAE5',
-    });
+    addOfficialPptxHeaderLogos(slide, logos, { slideWidth: 10, y: 0.16, badgeBg: true });
   };
 
-  // Slide 1: Cover
+  // Slide 1: Cover (dengan 2 Logo Resmi)
   const s1 = pptx.addSlide();
   s1.background = { color: '065239' };
-  s1.addText('PEMERINTAH KABUPATEN KARAWANG', { x: 0.7, y: 0.7, w: 8.6, fontSize: 11, bold: true, color: 'A7F3D0' });
-  s1.addText('LAPORAN UTILITAS, PENDAPATAN & EVALUASI MUTU', { x: 0.7, y: 1.8, w: 8.6, fontSize: 26, bold: true, color: 'FFFFFF' });
-  s1.addText('INSTALASI RADIOLOGI RSUD RENGASDENGKLOK', { x: 0.7, y: 2.55, w: 8.6, fontSize: 19, bold: true, color: 'A7F3D0' });
-  s1.addText(`Periode: ${periodLabel}  ·  Dicetak: ${printedAt}`, { x: 0.7, y: 3.45, w: 8.6, fontSize: 13, color: 'E2E8F0' });
-  s1.addText(`Disusun oleh: ${sig.pembuatNama}  ·  Data Agregat (Patuh UU PDP)`, {
-    x: 0.7,
-    y: 4.85,
-    w: 8.6,
+  addOfficialPptxCoverLogos(s1, logos, { y: 0.42, slideWidth: 10 });
+  s1.addText('PEMERINTAH KABUPATEN KARAWANG · DINAS KESEHATAN', {
+    x: 1.75,
+    y: 0.56,
+    w: 6.5,
     fontSize: 10.5,
+    bold: true,
+    color: 'A7F3D0',
+    align: 'center',
+  });
+  s1.addText('RUMAH SAKIT UMUM DAERAH RENGASDENGKLOK', {
+    x: 1.75,
+    y: 0.86,
+    w: 6.5,
+    fontSize: 13,
+    bold: true,
+    color: 'FFFFFF',
+    align: 'center',
+  });
+  s1.addText('LAPORAN UTILISASI, PENDAPATAN & EVALUASI MUTU', {
+    x: 0.7,
+    y: 1.95,
+    w: 8.6,
+    fontSize: 24,
+    bold: true,
+    color: 'FFFFFF',
+  });
+  s1.addText('INSTALASI RADIOLOGI', { x: 0.7, y: 2.68, w: 8.6, fontSize: 19, bold: true, color: 'A7F3D0' });
+  s1.addText(`Periode: ${periodLabel}  ·  Dicetak: ${printedAt}`, { x: 0.7, y: 3.45, w: 8.6, fontSize: 12.5, color: 'E2E8F0' });
+  s1.addText(`Disusun oleh: ${sig.pembuatNama}  ·  Data Agregat Tanpa Identitas Pasien (Patuh UU PDP)`, {
+    x: 0.7,
+    y: 4.88,
+    w: 8.6,
+    fontSize: 10,
     color: 'A7F3D0',
   });
 

@@ -15,6 +15,15 @@ import {
   type IbsSdmRecord,
   type IbsSignatories,
 } from '../shared/ibs';
+import { formatDmy, formatIndoDateTime } from '../shared/dateUtils';
+import {
+  addOfficialPptxContentHeader,
+  addOfficialPptxCoverLogos,
+  addOfficialPptxFooter,
+  drawOfficialRsudKopPdf,
+  drawOfficialSignaturePdf,
+  getOfficialLogosDataUrls,
+} from './officialLetterhead';
 
 export interface IbsExportContext {
   periodeLabel: string;
@@ -52,8 +61,11 @@ function getLastTableY(doc: jsPDF, fallback: number): number {
   return d.lastAutoTable?.finalY ?? fallback;
 }
 
-export function exportIbsPdfA4(ctx: IbsExportContext): void {
+export async function exportIbsPdfA4(ctx: IbsExportContext): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const logos = await getOfficialLogosDataUrls();
+  const printedAt = formatIndoDateTime(new Date().toISOString());
+  const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
   const activeOps = ctx.periodOps.filter((o) => o.statusPelaksanaan !== 'Dibatalkan');
   const elektifCount = activeOps.filter((o) => o.sifatOperasi.toLowerCase().includes('elektif')).length;
   const citoCount = activeOps.filter((o) => o.sifatOperasi.toLowerCase().includes('cito')).length;
@@ -63,26 +75,20 @@ export function exportIbsPdfA4(ctx: IbsExportContext): void {
   const infeksiusCount = activeOps.filter((o) => o.statusInfeksi === 'Infeksius').length;
   const scKat1Count = activeOps.filter((o) => o.isScEmergensiKat1).length;
 
-  // Kop Resmi RSUD
-  doc.setFillColor(6, 78, 59);
-  doc.rect(0, 0, 210, 24, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(13);
-  doc.text('RSUD RENGASDENGKLOK — KABUPATEN KARAWANG', 14, 10);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(9.5);
-  doc.text('LAPORAN RESMI INSTALASI BEDAH SENTRAL (SIM-IBS) & 10 INDIKATOR MUTU', 14, 16);
-  doc.setFontSize(8.5);
-  doc.text(`Periode: ${ctx.periodeLabel}  |  KSM/SMF: ${ctx.ksmLabel}`, 14, 21);
+  const kopEndY = drawOfficialRsudKopPdf(doc, logos, {
+    reportTitle: 'LAPORAN RESMI INSTALASI BEDAH SENTRAL (SIM-IBS)',
+    unitName: `INSTALASI BEDAH SENTRAL · KSM/SMF: ${ctx.ksmLabel.toUpperCase()}`,
+    periodLabel: ctx.periodeLabel,
+    printedAt,
+  });
 
   doc.setTextColor(15, 30, 23);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.text('1. Ringkasan Eksekutif Operasional', 14, 32);
+  doc.text('1. Ringkasan Eksekutif Operasional', 14, kopEndY);
 
   autoTable(doc, {
-    startY: 35,
+    startY: kopEndY + 3,
     head: [['Total Terlaksana', 'Elektif', 'Cito', 'ODCS', 'SC Kat 1', 'Infeksius', 'Tunda', 'Batal']],
     body: [[
       String(activeOps.length),
@@ -219,22 +225,28 @@ export function exportIbsPdfA4(ctx: IbsExportContext): void {
   );
   doc.text(pdsaLines, 14, y + 5);
 
-  // Signatures
-  const sigY = Math.max(getLastTableY(doc, 150) + 36, 225);
-  doc.setFontSize(8.5);
-  doc.text('Mengetahui,', 36, sigY, { align: 'center' });
-  doc.text(ctx.signatories.mengetahuiJabatan, 36, sigY + 4.5, { align: 'center' });
-  doc.text(ctx.signatories.mengetahuiNama, 36, sigY + 24, { align: 'center' });
-  doc.text(`NIP. ${ctx.signatories.mengetahuiNip}`, 36, sigY + 28.5, { align: 'center' });
-
-  doc.text('Rengasdengklok,', 170, sigY - 4.5, { align: 'center' });
-  doc.text(ctx.signatories.kaInstalasiJabatan, 170, sigY + 4.5, { align: 'center' });
-  doc.text(ctx.signatories.kaInstalasiNama, 170, sigY + 24, { align: 'center' });
-  doc.text(`NIP. ${ctx.signatories.kaInstalasiNip}`, 170, sigY + 28.5, { align: 'center' });
-
-  doc.text(ctx.signatories.koordinatorJabatan, 105, sigY + 4.5, { align: 'center' });
-  doc.text(ctx.signatories.koordinatorNama, 105, sigY + 24, { align: 'center' });
-  doc.text(`NIP. ${ctx.signatories.koordinatorNip}`, 105, sigY + 28.5, { align: 'center' });
+  // Signatures (Official 3-Column / 2-Column)
+  const sigStartY = y + 8 + pdsaLines.length * 4.2;
+  const fmtNip = (raw?: string) => {
+    const clean = (raw || '').trim().replace(/^NIP\.?\s*/i, '');
+    return clean ? `NIP. ${clean}` : '';
+  };
+  drawOfficialSignaturePdf(
+    doc,
+    sigStartY,
+    {
+      mengetahuiJabatan: ctx.signatories.mengetahuiJabatan || 'Kabid Pelayanan Medik',
+      mengetahuiNama: ctx.signatories.mengetahuiNama || '-',
+      mengetahuiNip: fmtNip(ctx.signatories.mengetahuiNip),
+      thirdJabatan: ctx.signatories.koordinatorJabatan || 'Koordinator / PJ IBS',
+      thirdNama: ctx.signatories.koordinatorNama || '',
+      thirdNip: fmtNip(ctx.signatories.koordinatorNip),
+      pembuatJabatan: ctx.signatories.kaInstalasiJabatan || 'Kepala Instalasi Bedah Sentral',
+      pembuatNama: ctx.signatories.kaInstalasiNama || '-',
+      pembuatNip: fmtNip(ctx.signatories.kaInstalasiNip),
+    },
+    todayDmy
+  );
 
   const safe = ctx.periodeLabel.replace(/[^a-zA-Z0-9_-]+/g, '_');
   doc.save(`Laporan_Resmi_SIM-IBS_${safe}.pdf`);
@@ -295,10 +307,10 @@ export async function exportIbsPptx12Slides(ctx: IbsExportContext): Promise<void
   pptx.layout = 'LAYOUT_WIDE';
   pptx.title = `Laporan SIM-IBS ${ctx.periodeLabel}`;
   pptx.author = 'RSUD Rengasdengklok';
+  const logos = await getOfficialLogosDataUrls();
 
   const C_DARK = '064E3B';
   const C_MAIN = '15803D';
-  const C_LIGHT = 'F6FAF7';
   const C_BORDER = 'DCE7DF';
   const C_TEXT = '0F1E17';
   const C_MUTED = '55695E';
@@ -315,21 +327,20 @@ export async function exportIbsPptx12Slides(ctx: IbsExportContext): Promise<void
   const batal = ctx.periodOps.filter((o) => o.statusPelaksanaan === 'Dibatalkan').length;
 
   const addHeader = (slide: PptxGenJS.Slide, num: number, title: string, subtitle: string) => {
-    slide.background = { color: C_LIGHT };
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 13.33, h: 0.9, fill: { color: C_DARK } });
-    slide.addText(title, { x: 0.55, y: 0.16, w: 10.6, h: 0.36, fontSize: 18, bold: true, color: 'FFFFFF', fontFace: 'Plus Jakarta Sans' });
-    slide.addText(`${subtitle}  ·  ${ctx.periodeLabel}`, { x: 0.55, y: 0.52, w: 10.6, h: 0.26, fontSize: 10, color: 'D1FAE5', fontFace: 'Plus Jakarta Sans' });
-    slide.addText(`${num} / 12`, { x: 11.7, y: 0.28, w: 1.1, h: 0.34, fontSize: 11, bold: true, color: 'FFFFFF', align: 'right' as const });
+    addOfficialPptxContentHeader(slide, logos, title, `${subtitle} · Periode ${ctx.periodeLabel}`, 13.33);
+    addOfficialPptxFooter(slide, 'Instalasi Bedah Sentral (IBS)', ctx.periodeLabel, num, 12, 13.33, 7.5);
   };
 
   // SLIDE 1: Cover
   const s1 = pptx.addSlide();
   s1.background = { color: C_DARK };
-  s1.addShape(pptx.ShapeType.rect, { x: 0, y: 5.9, w: 13.33, h: 1.6, fill: { color: '04382A' } });
-  s1.addText('RSUD RENGASDENGKLOK · KABUPATEN KARAWANG', { x: 0.8, y: 1.4, w: 11.7, h: 0.4, fontSize: 13, bold: true, color: '6EE7B7' });
-  s1.addText('Laporan Eksekutif\nInstalasi Bedah Sentral (SIM-IBS)', { x: 0.8, y: 2.0, w: 11.7, h: 1.7, fontSize: 38, bold: true, color: 'FFFFFF' });
-  s1.addText(`Periode Laporan: ${ctx.periodeLabel}  ·  Filter KSM: ${ctx.ksmLabel}`, { x: 0.8, y: 4.0, w: 11.7, h: 0.45, fontSize: 16, color: 'D1FAE5' });
-  s1.addText('10 Indikator Mutu Resmi · Analitik 12 Bulan · Lingkungan OK & 6 SKP · PDSA', { x: 0.8, y: 6.3, w: 11.7, h: 0.4, fontSize: 12, color: 'A7F3D0' });
+  addOfficialPptxCoverLogos(s1, logos, { slideWidth: 13.33, y: 0.45 });
+  s1.addShape(pptx.ShapeType.rect, { x: 0, y: 6.1, w: 13.33, h: 1.4, fill: { color: '04382A' } });
+  s1.addText('PEMERINTAH KABUPATEN KARAWANG · DINAS KESEHATAN', { x: 2.0, y: 0.55, w: 9.33, h: 0.35, fontSize: 11, bold: true, color: 'A7F3D0', align: 'center' });
+  s1.addText('RSUD RENGASDENGKLOK', { x: 2.0, y: 0.92, w: 9.33, h: 0.42, fontSize: 18, bold: true, color: 'FFFFFF', align: 'center' });
+  s1.addText('Laporan Eksekutif\nInstalasi Bedah Sentral (SIM-IBS)', { x: 0.8, y: 2.15, w: 11.7, h: 1.7, fontSize: 38, bold: true, color: 'FFFFFF' });
+  s1.addText(`Periode Laporan: ${ctx.periodeLabel}  ·  Filter KSM: ${ctx.ksmLabel}`, { x: 0.8, y: 4.15, w: 11.7, h: 0.45, fontSize: 16, color: 'D1FAE5' });
+  s1.addText('10 Indikator Mutu Resmi · Analitik 12 Bulan · Lingkungan OK & 6 SKP · PDSA · Data Agregat Tanpa Identitas Pasien', { x: 0.8, y: 6.5, w: 11.7, h: 0.4, fontSize: 12, color: 'A7F3D0' });
 
   // SLIDE 2: Executive Summary & 8 KPIs
   const s2 = pptx.addSlide();

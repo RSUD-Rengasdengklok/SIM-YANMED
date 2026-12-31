@@ -1,0 +1,2754 @@
+/**
+ * ============================================================================
+ * SISTEM MANAJEMEN DATA UNIT RADIOLOGI — RSUD RENGASDENGKLOK
+ * Backend Google Apps Script (Code.gs) — Lengkap & Siap Produksi
+ * ============================================================================
+ * Arsitektur:
+ * - Database: Google Spreadsheet (8 Sheet: TRX_PEMERIKSAAN, MASTER_REFERENSI,
+ *             MASTER_DOKTER, MASTER_RADIOGRAFER, MASTER_MODALITAS,
+ *             USERS_PETUGAS, HAK_AKSES_ROLE, LOG_LAPORAN)
+ * - Keamanan: Session Token (CacheService), Server-Side RBAC, Plain-Text Password
+ *             di USERS_PETUGAS + Fitur Ubah Password Mandiri & Reset Admin
+ * - Konkurensi: LockService.getScriptLock() pada seluruh operasi tulis (CRUD)
+ * - Fitur: 146 Jenis Pemeriksaan, Master Dokter DPJP/Radiografer/Modalitas,
+ *          Auto-Usia, Auto-Durasi Lintas Tengah Malam (SIF 3), 2-Tahap Ekspertise,
+ *          Analitik 12 Bulan (SIF/Usia/Gender/Jaminan/Asal/Mutu), & Laporan PDF/PPTX.
+ * ============================================================================
+ */
+
+var SHEET_NAMES = {
+  TRX: 'TRX_PEMERIKSAAN',
+  MASTER: 'MASTER_REFERENSI',
+  DOCTORS: 'MASTER_DOKTER',
+  RADIOGRAFERS: 'MASTER_RADIOGRAFER',
+  MODALITIES: 'MASTER_MODALITAS',
+  USERS: 'USERS_PETUGAS',
+  ROLES: 'HAK_AKSES_ROLE',
+  REPORTS: 'LOG_LAPORAN',
+  SURVEY_ID: 'SURVEY_IDENTIFIKASI'
+};
+
+var FEATURE_KEYS = [
+  'dashboard',
+  'input_pemeriksaan',
+  'edit_pemeriksaan',
+  'hapus_pemeriksaan',
+  'update_ekspertise',
+  'survey_identifikasi',
+  'generate_laporan',
+  'master_data',
+  'manajemen_user_role'
+];
+
+var DEFAULT_ROLE_PERMS_ = {
+  ADMIN: {
+    dashboard: true, input_pemeriksaan: true, edit_pemeriksaan: true, hapus_pemeriksaan: true,
+    update_ekspertise: true, survey_identifikasi: true, generate_laporan: true,
+    master_data: true, manajemen_user_role: true
+  },
+  KOORDINATOR: {
+    dashboard: true, input_pemeriksaan: true, edit_pemeriksaan: true, hapus_pemeriksaan: false,
+    update_ekspertise: true, survey_identifikasi: true, generate_laporan: true,
+    master_data: false, manajemen_user_role: false
+  },
+  RADIOGRAFER: {
+    dashboard: true, input_pemeriksaan: true, edit_pemeriksaan: true, hapus_pemeriksaan: false,
+    update_ekspertise: true, survey_identifikasi: false, generate_laporan: false,
+    master_data: false, manajemen_user_role: false
+  },
+  MANAJEMEN: {
+    dashboard: true, input_pemeriksaan: false, edit_pemeriksaan: false, hapus_pemeriksaan: false,
+    update_ekspertise: false, survey_identifikasi: false, generate_laporan: true,
+    master_data: false, manajemen_user_role: false
+  }
+};
+
+var SURVEY_ID_HEADERS = [
+  'ID_Observasi', 'Tanggal_Observasi', 'Jam_Observasi', 'Periode_Bulan', 'Tahun',
+  'No_RM', 'Nama_Pasien', 'Nama_Petugas', 'Profesi_Petugas', 'Unit_Ruangan',
+  'Momen_Identifikasi', 'Tanya_Nama', 'Tanya_Tgl_Lahir', 'Metode_Verbal', 'Metode_Visual',
+  'Catatan_Verbal_Visual', 'Status_Kepatuhan', 'Keterangan_Tambahan',
+  'Observer_Koordinator', 'Created_At'
+];
+
+var TRX_HEADERS = [
+  'ID_Transaksi', 'Timestamp_Input', 'Tanggal_Masuk', 'Periode_Bulan',
+  'Periode_Triwulan', 'Tahun', 'SIF', 'Petugas_Radiografer', 'DPJP',
+  'No_RM', 'Nama_Pasien', 'Asal_Pasien', 'Jenis_Kelamin', 'Tanggal_Lahir',
+  'Usia_Thn', 'Usia_Bln', 'Usia_Hari', 'Kategori_Usia', 'Jenis_Jaminan',
+  'Modalitas', 'Jenis_Pemeriksaan', 'Is_Thorax', 'Jumlah_Ekspose',
+  'Dosis_mGy', 'Status_Film', 'Ukuran_Film', 'Jml_Film_Terpakai',
+  'Jml_Film_Ditolak', 'Alasan_Reject', 'Waktu_Daftar', 'Waktu_Foto_Selesai',
+  'Waktu_Ekspertise', 'Durasi_Menit', 'Status_Waktu_Tunggu'
+];
+
+var TIMEZONE = 'Asia/Jakarta';
+var SESSION_TTL_SECONDS = 21600; // 6 jam
+
+/**
+ * Menambahkan menu kustom pada Google Spreadsheet saat file dibuka.
+ */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('Radiologi RSUD')
+    .addItem('1. Inisialisasi Database (Setup 9 Sheet & Master Data)', 'setupDatabase')
+    .addItem('2. Isi Data Sampel Demo (Opsional)', 'seedDemoData')
+    .addToUi();
+}
+
+/**
+ * Entry point Web App Google Apps Script.
+ */
+function doGet() {
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('SIM-RADIOLOGI | RSUD RENGASDENGKLOK')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/**
+ * Helper akses spreadsheet aktif.
+ */
+function getSS_() {
+  return SpreadsheetApp.getActiveSpreadsheet();
+}
+
+/* ============================================================================
+ * 1. INISIALISASI DATABASE (SETUP 5 SHEET & SEED 146 JENIS PEMERIKSAAN)
+ * ========================================================================== */
+
+function setupDatabase() {
+  var ss = getSS_();
+
+  // 1. TRX_PEMERIKSAAN (34 Kolom)
+  ensureSheetWithHeaders_(ss, SHEET_NAMES.TRX, TRX_HEADERS, '#065F46');
+
+  // 2. MASTER_REFERENSI (260 Pemeriksaan & Tarif Perda No. 6/2025, Asal Pasien, Jaminan, Ukuran Film, Reject, Target Mutu)
+  var masterSheet = ensureSheetWithHeaders_(
+    ss,
+    SHEET_NAMES.MASTER,
+    ['Kategori', 'Kode', 'Nama_Nilai', 'Atribut_Tambahan', 'Is_Thorax', 'Status_Aktif', 'Tarif_Rp', 'Kelompok_Tarif'],
+    '#1E293B'
+  );
+  ensureMasterTarifColumns_(masterSheet);
+  if (masterSheet.getLastRow() <= 1) {
+    seedMasterData_(masterSheet);
+  }
+
+  // 3. MASTER_DOKTER (Dokter DPJP & Spesialis Radiologi)
+  var docSheet = ensureSheetWithHeaders_(
+    ss,
+    SHEET_NAMES.DOCTORS,
+    ['ID_Dokter', 'Nama_Lengkap', 'NIP_SIP', 'Spesialisasi_SMF', 'Kontak_OnCall', 'Jadwal_Shift', 'Status_Aktif'],
+    '#047857'
+  );
+  if (docSheet.getLastRow() <= 1) {
+    var defaultDoctors = [
+      ['DOK-001', 'dr. Hendra Wijaya, Sp.Rad', '503/4110/12/SIP.DS/X/DPMPTSP/2025', 'SMF Radiologi', '081280011223', 'On-Call & Ekspertise 24 Jam', true],
+      ['DOK-002', 'dr. Ratna Kusuma, Sp.Rad', '503/4215/18/SIP.DS/XI/DPMPTSP/2025', 'SMF Radiologi', '081390044556', 'Ekspertise Pagi - Siang', true],
+      ['DOK-003', 'dr. Rury Maharani Adna, Sp.PD', '503/9317/57/SIP.DS/XII/DPMPTSP/2025', 'SMF Penyakit Dalam', '082390767706', 'On-Call Konsulen 24 Jam', true],
+      ['DOK-004', 'dr. Ryan Tresna Putra, Sp.PD', '503/7553/240/SIP.DS/X/DPMPTSP/2025', 'SMF Penyakit Dalam', '081281090024', 'On-Call Konsulen 24 Jam', true],
+      ['DOK-005', 'dr. Erick Kristianto Adityatama, Sp.A', '503/6196/204/SIP.DS/IX/DPMPTSP/2025', 'SMF Anak dan Pediatri', '08112751774', 'On-Call Konsulen 24 Jam', true],
+      ['DOK-006', 'dr. Ditto Rudifar Pribadi, Sp.B', '503/7555/242/SIP.DS/X/DPMPTSP/2025', 'SMF Bedah Umum', '085384476294', 'On-Call Konsulen 24 Jam', true],
+      ['DOK-007', 'dr. Yandi Jayaprana, Sp.OG', '503/8096/271/SIP.DS/XI/DPMPTSP/2025', 'SMF Obstetri dan Ginekologi (Obgyn)', '0811170173', 'On-Call Konsulen 24 Jam', true],
+      ['DOK-008', 'dr. Jeffri Syahputra, M.Ked(OG), Sp.OG', '503/7292/231/SIP.DS/X/DPMPTSP/2025', 'SMF Obstetri dan Ginekologi (Obgyn)', '082161399003', 'On-Call Konsulen 24 Jam', true],
+      ['DOK-009', 'dr. Pasca Alfajra, Sp.OG', '503/5580/199/SIP.DS/VII/DPMPTSP/2026', 'SMF Obstetri dan Ginekologi (Obgyn)', '082390171043', 'On-Call Konsulen 24 Jam', true]
+    ];
+    docSheet.getRange(2, 1, defaultDoctors.length, 7).setValues(defaultDoctors);
+  }
+
+  // 4. MASTER_RADIOGRAFER
+  var radSheet = ensureSheetWithHeaders_(
+    ss,
+    SHEET_NAMES.RADIOGRAFERS,
+    ['ID_Radiografer', 'Nama_Lengkap', 'NIP_STR', 'Jabatan', 'Kontak', 'Jadwal_Shift', 'Status_Aktif'],
+    '#0F766E'
+  );
+  if (radSheet.getLastRow() <= 1) {
+    var defaultRads = [
+      ['RAD-001', 'Ahmad Fauzi, A.Md.Rad', '198804122015031002', 'Kepala Unit Radiologi', '081294401122', 'Shift Pagi / Supervisi', true],
+      ['RAD-002', 'Siti Nurhaliza, A.Md.Rad', '199308212019032008', 'Radiografer Pelaksana', '085711223344', 'Rotasi SIF 1-3', true],
+      ['RAD-003', 'Rizky Pratama, A.Md.Rad', '199501142020121005', 'Radiografer Pelaksana', '082199887766', 'Rotasi SIF 1-3', true],
+      ['RAD-004', 'Dewi Anggraini, A.Md.Rad', '199406102020122009', 'Radiografer Pelaksana', '081344556677', 'Rotasi SIF 1-3', true],
+      ['RAD-005', 'Bagus Setiawan, A.Md.Rad', '199611032022031004', 'Radiografer Pelaksana', '085277889900', 'Rotasi SIF 1-3', true],
+      ['RAD-006', 'Nadia Rahmawati, A.Md.Rad', '199703282022032011', 'Radiografer Pelaksana', '081933445566', 'Rotasi SIF 1-3', true],
+      ['RAD-007', 'Taufik Hidayat, A.Md.Rad', '199209192019031006', 'Radiografer Pelaksana (CT/DR)', '081266778899', 'Rotasi SIF 1-3', true]
+    ];
+    radSheet.getRange(2, 1, defaultRads.length, 7).setValues(defaultRads);
+  }
+
+  // 5. MASTER_MODALITAS
+  var modSheet = ensureSheetWithHeaders_(
+    ss,
+    SHEET_NAMES.MODALITIES,
+    ['Kode_Modalitas', 'Nama_Modalitas', 'Ruangan_Lokasi', 'Status_Aktif'],
+    '#334155'
+  );
+  if (modSheet.getLastRow() <= 1) {
+    var defaultMods = [
+      ['MOD-01', 'Digital Radiografi X-Ray', 'Ruang DR-01 (Instalasi Radiologi)', true],
+      ['MOD-02', 'CT-Scan (Somato)', 'Ruang CT-Scan Lt. 1', true],
+      ['MOD-03', 'USG 2D', 'Ruang USG-01', true],
+      ['MOD-04', 'USG 3D', 'Ruang USG-02 (Obgyn / 3D-4D)', true],
+      ['MOD-05', 'Portable X-Ray', 'Mobile Unit IGD / ICU / PICU / NICU', true]
+    ];
+    modSheet.getRange(2, 1, defaultMods.length, 4).setValues(defaultMods);
+  }
+
+  // 6. USERS_PETUGAS (Password Plain-Text tanpa Hash sesuai permintaan Admin RSUD)
+  var usersSheet = ensureSheetWithHeaders_(
+    ss,
+    SHEET_NAMES.USERS,
+    ['Username', 'Password', 'Nama_Lengkap', 'Jabatan', 'Role', 'Status_Aktif'],
+    '#0F172A'
+  );
+  // Migrasi otomatis bila sebelumnya masih memakai kolom PIN_Hash
+  var currentPassHeader = String(usersSheet.getRange(1, 2).getValue() || '');
+  if (currentPassHeader !== 'Password') {
+    usersSheet.getRange(1, 2).setValue('Password');
+  }
+  if (usersSheet.getLastRow() <= 1) {
+    var defaultUsers = [
+      ['admin', "'123456", 'Ahmad Fauzi, A.Md.Rad', 'Kepala Unit Radiologi', 'ADMIN', true],
+      ['koordinator', "'333333", 'Koordinator Unit Radiologi', 'Koordinator Radiologi', 'KOORDINATOR', true],
+      ['rad1', "'111111", 'Siti Nurhaliza, A.Md.Rad', 'Radiografer Pelaksana', 'RADIOGRAFER', true],
+      ['rad2', "'222222", 'Rizky Pratama, A.Md.Rad', 'Radiografer Pelaksana', 'RADIOGRAFER', true],
+      ['manajemen', "'654321", 'dr. Hendra Wijaya, Sp.Rad', 'Kabid Pelayanan Medis', 'MANAJEMEN', true]
+    ];
+    usersSheet.getRange(2, 1, defaultUsers.length, 6).setValues(defaultUsers);
+  } else {
+    // Jika masih ada hash 64 karakter dari versi lama, kembalikan ke password plain-text agar terbaca
+    var uRows = usersSheet.getRange(2, 1, usersSheet.getLastRow() - 1, 6).getValues();
+    var defaultsMap = { admin: '123456', koordinator: '333333', rad1: '111111', rad2: '222222', manajemen: '654321' };
+    var hasKoordinator = false;
+    for (var ui = 0; ui < uRows.length; ui++) {
+      var uName = String(uRows[ui][0] || '').trim().toLowerCase();
+      var uPass = String(uRows[ui][1] || '').trim();
+      var uRole = String(uRows[ui][4] || '').trim().toUpperCase();
+      if (uRole === 'KOORDINATOR' || uName === 'koordinator') hasKoordinator = true;
+      if (/^[a-f0-9]{64}$/i.test(uPass)) {
+        var restored = defaultsMap[uName] || '123456';
+        usersSheet.getRange(ui + 2, 2).setValue(asSheetText_(restored));
+      }
+    }
+    if (!hasKoordinator) {
+      usersSheet.appendRow(['koordinator', asSheetText_('333333'), 'Koordinator Unit Radiologi', 'Koordinator Radiologi', 'KOORDINATOR', true]);
+    }
+  }
+
+  // 7. HAK_AKSES_ROLE (Non-Destructive Dynamic Checkbox RBAC Matrix — 9 Fitur, 4 Role)
+  ensureRolePermissionsSchema_(ss);
+
+  // 8. LOG_LAPORAN
+  ensureSheetWithHeaders_(
+    ss,
+    SHEET_NAMES.REPORTS,
+    [
+      'ID_Laporan', 'Timestamp', 'Format', 'Periode_Tipe', 'Periode_Label',
+      'Total_Pasien', 'Capaian_Thorax', 'Angka_Reject', 'Pembuat'
+    ],
+    '#334155'
+  );
+
+  // 9. SURVEY_IDENTIFIKASI (INM Kepatuhan Identifikasi Pasien Unit Radiologi)
+  ensureSurveyIdentifikasiSheet_(ss);
+
+  Logger.log(
+    'Inisialisasi Berhasil! 9 Sheet Database + Master Dokter, Radiografer, Modalitas, 260 Pemeriksaan Perda 2025, Survey INM Identifikasi & Password Plain-Text siap. ' +
+    'Login default: admin/123456, koordinator/333333, rad1/111111, manajemen/654321'
+  );
+  try {
+    ss.toast(
+      '9 Sheet Database & Master Data berhasil disiapkan! Login default: admin / 123456, koordinator / 333333',
+      'Inisialisasi Berhasil',
+      8
+    );
+  } catch (e) {
+    // Non-UI context (Web App / trigger)
+  }
+  return { success: true, message: 'Database 9 sheet dan seluruh master data berhasil diinisialisasi.' };
+}
+
+function ensureSheetWithHeaders_(ss, name, headers, headerBg) {
+  var sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+  }
+  if (sheet.getLastRow() === 0) {
+    var headerRange = sheet.getRange(1, 1, 1, headers.length);
+    headerRange.setValues([headers]);
+    headerRange.setBackground(headerBg || '#0F172A');
+    headerRange.setFontColor('#FFFFFF');
+    headerRange.setFontWeight('bold');
+    headerRange.setHorizontalAlignment('center');
+    sheet.setFrozenRows(1);
+    sheet.autoResizeColumns(1, headers.length);
+  }
+  return sheet;
+}
+
+function ensureMasterTarifColumns_(sheet) {
+  if (!sheet) return;
+  if (sheet.getLastRow() < 1) return;
+  var colG = String(sheet.getRange(1, 7).getValue() || '').trim();
+  var colH = String(sheet.getRange(1, 8).getValue() || '').trim();
+  if (colG !== 'Tarif_Rp' || colH !== 'Kelompok_Tarif') {
+    var hdr = sheet.getRange(1, 7, 1, 2);
+    hdr.setValues([['Tarif_Rp', 'Kelompok_Tarif']]);
+    hdr.setBackground('#1E293B');
+    hdr.setFontColor('#FFFFFF');
+    hdr.setFontWeight('bold');
+    hdr.setHorizontalAlignment('center');
+  }
+}
+
+function seedMasterData_(sheet) {
+  var rows = [];
+
+  // 260 Jenis Pemeriksaan & Tarif Resmi Perda Kab. Karawang No. 6 Tahun 2025
+  var exams = getDefaultPerda2025Exams_();
+  for (var i = 0; i < exams.length; i++) {
+    var code = 'EX-' + ('000' + (i + 1)).slice(-3);
+    rows.push(['PEMERIKSAAN', code, exams[i][0], exams[i][1], exams[i][2], true, exams[i][3], exams[i][4]]);
+  }
+
+  // 8 DPJP
+  var dpjpList = [
+    'dr. Hendra Wijaya, Sp.Rad', 'dr. Ratna Kusuma, Sp.Rad', 'dr. Agus Santoso, Sp.PD',
+    'dr. Budi Prasetyo, Sp.B', 'dr. Citra Lestari, Sp.A', 'dr. Dedi Kurniawan, Sp.OG',
+    'dr. Eka Putri, Sp.P', 'dr. Fajar Nugroho, Sp.OT'
+  ];
+  dpjpList.forEach(function(v, idx) {
+    rows.push(['DPJP', 'DPJP-' + (idx + 1), v, '', false, true, 0, '']);
+  });
+
+  // 7 Radiografer
+  var radList = [
+    'Ahmad Fauzi, A.Md.Rad', 'Siti Nurhaliza, A.Md.Rad', 'Rizky Pratama, A.Md.Rad',
+    'Dewi Anggraini, A.Md.Rad', 'Bagus Setiawan, A.Md.Rad', 'Nadia Rahmawati, A.Md.Rad',
+    'Taufik Hidayat, A.Md.Rad'
+  ];
+  radList.forEach(function(v, idx) {
+    rows.push(['RADIOGRAFER', 'RAD-' + (idx + 1), v, '', false, true, 0, '']);
+  });
+
+  // 9 Asal Pasien
+  ['IGD', 'Rawat Inap', 'Rawat Jalan', 'ICU', 'MCU', 'Luar', 'PICU', 'NICU', 'Perina'].forEach(function(v, idx) {
+    rows.push(['ASAL_PASIEN', 'ASL-' + (idx + 1), v, '', false, true, 0, '']);
+  });
+
+  // 7 Jenis Jaminan
+  ['BPJS Kesehatan', 'UHC', 'Umum', 'Global Fund', 'Asuransi', 'Perusahaan', 'Kemenkes RI'].forEach(function(v, idx) {
+    rows.push(['JAMINAN', 'JMN-' + (idx + 1), v, '', false, true, 0, '']);
+  });
+
+  // 5 Modalitas
+  ['Digital Radiografi X-Ray', 'CT-Scan (Somato)', 'USG 2D', 'USG 3D', 'Portable X-Ray'].forEach(function(v, idx) {
+    rows.push(['MODALITAS', 'MOD-' + (idx + 1), v, '', false, true, 0, '']);
+  });
+
+  // 4 Ukuran Film
+  ['Tidak Cetak', '8 x 10', '11 x 14', '14 x 17'].forEach(function(v, idx) {
+    rows.push(['UKURAN_FILM', 'FLM-' + (idx + 1), v, '', false, true, 0, '']);
+  });
+
+  // 5 Alasan Reject
+  ['Posisi', 'Eksposur', 'Pergerakan Pasien', 'Artefak', 'Alat/Printer'].forEach(function(v, idx) {
+    rows.push(['ALASAN_REJECT', 'REJ-' + (idx + 1), v, '', false, true, 0, '']);
+  });
+
+  // Parameter Target Mutu Unit
+  rows.push(['TARGET_MUTU', 'THORAX_MAX_MENIT', '180', 'Batas Maksimal Waktu Tunggu Foto Thorax (Menit)', false, true, 0, '']);
+  rows.push(['TARGET_MUTU', 'THORAX_TARGET_PERSEN', '80', 'Target Capaian Waktu Tunggu Thorax (%)', false, true, 0, '']);
+  rows.push(['TARGET_MUTU', 'REJECT_MAX_PERSEN', '2', 'Batas Maksimal Angka Reject Film (%)', false, true, 0, '']);
+
+  sheet.getRange(2, 1, rows.length, 8).setValues(rows);
+}
+
+var MASTER_KELOMPOK_TARIF = [
+  'Konvensional Kontras',
+  'Konvensional Non Kontras',
+  'CT Scan Non Kontras',
+  'CT Scan Kontras',
+  'USG (Ultrasonography)',
+  'Expertise Foto Dari Luar'
+];
+
+var LEGACY_EXAM_TARIF_ALIASES_ = {
+  'thorax pa': 'thorax ap/pa',
+  'thorax ap': 'thorax ap/pa',
+  'foto thorax': 'thorax ap/pa',
+  'foto thorax pa': 'thorax ap/pa',
+  'foto thorax ap': 'thorax ap/pa',
+  'foto thorax ap/pa': 'thorax ap/pa',
+  'thorax pa + lateral': 'thorax ap dan lateral',
+  'thorax ap supine': 'thorax ap/pa',
+  'thorax top lordotik': 'top lordotik',
+  'thorax anak ap': 'thorax ap/pa',
+  'thorax mcu': 'thorax ap/pa',
+  'thorax neonatus / babygram': 'baby gram / thoracoabdominal neonatus',
+  'portable thorax igd': 'thorax cito bed',
+  'portable thorax icu / hcu': 'thorax cito bed',
+  'portable thorax rawat inap': 'thorax cito bed',
+  'portable thorax nicu / picu / perina': 'thorax cito bed',
+  'abdomen polos / bno 1 posisi': 'bno/abdomen',
+  'abdomen 2 posisi (supine + lld)': 'abdomen 2 posisi',
+  'abdomen 3 posisi (supine + erect + lld)': 'abdomen 3 posisi',
+  'bno - ivp': 'bno-ivp',
+  'cranium / kepala ap + lateral': 'cranium ap lateral',
+  'waters / sinus paranasal (spn)': 'waters',
+  'orbita ap / rhese': 'orbita ap/lateral',
+  'vertebra lumbosacral ap + lateral': 'vert lumbosacral ap lateral',
+  'cruris dextra ap + lateral': 'cruris',
+  'cruris sinistra ap + lateral': 'cruris',
+  'ct-scan kepala polos (non kontras)': 'ct scan brain',
+  'ct-scan kepala + kontras': 'ct scan brain kontras',
+  'usg whole abdomen': 'usg abdomen lengkap',
+  'usg abdomen atas (hepar, gb, lien, pankreas)': 'usg abdomen atas',
+  'usg abdomen bawah / pelvis (ginekologi)': 'usg abdomen bawah',
+  'usg 3d/4d kehamilan trimester ii': 'usg abdomen bawah',
+  'usg 3d/4d kehamilan trimester iii': 'usg abdomen bawah'
+};
+
+function getDefault146Exams_() {
+  return getDefaultPerda2025Exams_();
+}
+
+function getDefaultPerda2025Exams_() {
+  return [
+    // 1. KONVENSIONAL KONTRAS (22)
+    ['APG (Anterograde Pielography)', 'Digital Radiografi X-Ray', false, 450000, 'Konvensional Kontras'],
+    ['Appendicogram', 'Digital Radiografi X-Ray', false, 330000, 'Konvensional Kontras'],
+    ['BNO-IVP', 'Digital Radiografi X-Ray', false, 830000, 'Konvensional Kontras'],
+    ['Cholongiografi', 'Digital Radiografi X-Ray', false, 1260000, 'Konvensional Kontras'],
+    ['Colon In Loop', 'Digital Radiografi X-Ray', false, 620000, 'Konvensional Kontras'],
+    ['Cystografi', 'Digital Radiografi X-Ray', false, 470000, 'Konvensional Kontras'],
+    ['Fistulografi', 'Digital Radiografi X-Ray', false, 720000, 'Konvensional Kontras'],
+    ['Floroskopy', 'Digital Radiografi X-Ray', false, 320000, 'Konvensional Kontras'],
+    ['Follow Through', 'Digital Radiografi X-Ray', false, 420000, 'Konvensional Kontras'],
+    ['HSG (Histerosalfigografi)', 'Digital Radiografi X-Ray', false, 830000, 'Konvensional Kontras'],
+    ['Loopografi', 'Digital Radiografi X-Ray', false, 380000, 'Konvensional Kontras'],
+    ['MD (Maag Duodenum)', 'Digital Radiografi X-Ray', false, 520000, 'Konvensional Kontras'],
+    ['Oesofagografi', 'Digital Radiografi X-Ray', false, 410000, 'Konvensional Kontras'],
+    ['OMD (Oesomaagduodenografi)', 'Digital Radiografi X-Ray', false, 520000, 'Konvensional Kontras'],
+    ['RPG (Retrograde Pielography)', 'Digital Radiografi X-Ray', false, 450000, 'Konvensional Kontras'],
+    ['Uretrocystografi', 'Digital Radiografi X-Ray', false, 520000, 'Konvensional Kontras'],
+    ['Uretrocystografi Bipolar', 'Digital Radiografi X-Ray', false, 850000, 'Konvensional Kontras'],
+    ['Uretrografi', 'Digital Radiografi X-Ray', false, 410000, 'Konvensional Kontras'],
+    ['Sialografi', 'Digital Radiografi X-Ray', false, 1260000, 'Konvensional Kontras'],
+    ['Ductulography', 'Digital Radiografi X-Ray', false, 1350000, 'Konvensional Kontras'],
+    ['VCUG (Voiding Cysto Uretrografi)', 'Digital Radiografi X-Ray', false, 780000, 'Konvensional Kontras'],
+    ['Myelografi', 'Digital Radiografi X-Ray', false, 450000, 'Konvensional Kontras'],
+
+    // 2. KONVENSIONAL NON KONTRAS (79)
+    ['Abdomen 2 Posisi', 'Digital Radiografi X-Ray', false, 310000, 'Konvensional Non Kontras'],
+    ['Abdomen 3 Posisi', 'Digital Radiografi X-Ray', false, 380000, 'Konvensional Non Kontras'],
+    ['Abdomen Lateral', 'Digital Radiografi X-Ray', false, 160000, 'Konvensional Non Kontras'],
+    ['Ankle Joint', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Ankle Joint Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Antebrachi', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Antebrachi Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Artic Cubiti', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Artic Cubiti Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Artic Genu', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Artic Genu Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Artic Humeri', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Artic Humeri Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Baby Gram / Thoracoabdominal Neonatus', 'Digital Radiografi X-Ray', false, 160000, 'Konvensional Non Kontras'],
+    ['BNO/Abdomen', 'Digital Radiografi X-Ray', false, 160000, 'Konvensional Non Kontras'],
+    ['Bone Age', 'Digital Radiografi X-Ray', false, 230000, 'Konvensional Non Kontras'],
+    ['Calcaneus', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Calcaneus Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Clavicula', 'Digital Radiografi X-Ray', false, 130000, 'Konvensional Non Kontras'],
+    ['Clavicula Bilateral', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Cranium AP Lateral', 'Digital Radiografi X-Ray', false, 230000, 'Konvensional Non Kontras'],
+    ['Cruris', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Cruris Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Dental / Gigi Geligi', 'Digital Radiografi X-Ray', false, 130000, 'Konvensional Non Kontras'],
+    ['Femur', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Femur Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Hip Joint', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Hip Joint Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Humerus', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Humerus Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Mammografi 2 Posisi', 'Digital Radiografi X-Ray', false, 430000, 'Konvensional Non Kontras'],
+    ['Mandibula (Eisler)', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Manus', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Manus Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Mastoid Air Cell', 'Digital Radiografi X-Ray', false, 250000, 'Konvensional Non Kontras'],
+    ['Nasal Bone', 'Digital Radiografi X-Ray', false, 130000, 'Konvensional Non Kontras'],
+    ['Panoramic', 'Digital Radiografi X-Ray', false, 160000, 'Konvensional Non Kontras'],
+    ['Pedis', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Pedis Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Pelvis AP', 'Digital Radiografi X-Ray', false, 130000, 'Konvensional Non Kontras'],
+    ['Pelvis Lateral', 'Digital Radiografi X-Ray', false, 130000, 'Konvensional Non Kontras'],
+    ['Penambahan Film Kecil / Sedang', 'Digital Radiografi X-Ray', false, 80000, 'Konvensional Non Kontras'],
+    ['Scapula Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Scoliosis Program', 'Digital Radiografi X-Ray', false, 670000, 'Konvensional Non Kontras'],
+    ['Sinus Paranasal 2 Posisi', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Sinus Paranasal 3 Posisi', 'Digital Radiografi X-Ray', false, 270000, 'Konvensional Non Kontras'],
+    ['Thorax AP Dan Lateral', 'Digital Radiografi X-Ray', true, 190000, 'Konvensional Non Kontras'],
+    ['Thorax AP/PA', 'Digital Radiografi X-Ray', true, 130000, 'Konvensional Non Kontras'],
+    ['Thorax Lateral', 'Digital Radiografi X-Ray', true, 130000, 'Konvensional Non Kontras'],
+    ['TMJ 2 Posisi', 'Digital Radiografi X-Ray', false, 150000, 'Konvensional Non Kontras'],
+    ['TMJ 4 Posisi', 'Digital Radiografi X-Ray', false, 330000, 'Konvensional Non Kontras'],
+    ['Top Lordotik', 'Digital Radiografi X-Ray', true, 100000, 'Konvensional Non Kontras'],
+    ['Vert Cervicalis AP Lateral', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Vert Cervicalis AP Lateral Oblique', 'Digital Radiografi X-Ray', false, 378000, 'Konvensional Non Kontras'],
+    ['Vert Lumbal AP Lateral', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Vert Lumbosacral AP Lateral', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Vert Lumbosacral AP Lateral Oblique', 'Digital Radiografi X-Ray', false, 380000, 'Konvensional Non Kontras'],
+    ['Vert Sacral, Coccyx', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Vert Thoracalis AP Lateral', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Vert Thoracalis AP Lateral Oblique', 'Digital Radiografi X-Ray', false, 380000, 'Konvensional Non Kontras'],
+    ['Vert Thoracolumbal AP Lateral', 'Digital Radiografi X-Ray', false, 380000, 'Konvensional Non Kontras'],
+    ['Waters', 'Digital Radiografi X-Ray', false, 130000, 'Konvensional Non Kontras'],
+    ['Wrist Joint', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Wrist Joint Bilateral', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Invertogram', 'Digital Radiografi X-Ray', false, 140000, 'Konvensional Non Kontras'],
+    ['Mastoid Bilateral', 'Digital Radiografi X-Ray', false, 220000, 'Konvensional Non Kontras'],
+    ['Orbita AP/Lateral', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Scapula', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Shoulder AP Neutral', 'Digital Radiografi X-Ray', false, 130000, 'Konvensional Non Kontras'],
+    ['Shoulder AP Exo Dan Endorotasi', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Shoulder Impingement Series', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Shoulder Instability Series', 'Digital Radiografi X-Ray', false, 290000, 'Konvensional Non Kontras'],
+    ['Soft Tissue Leher', 'Digital Radiografi X-Ray', false, 190000, 'Konvensional Non Kontras'],
+    ['Thoracoabdominal AP Dewasa', 'Digital Radiografi X-Ray', false, 310000, 'Konvensional Non Kontras'],
+    ['Vertebra Lumbal Dinamik', 'Digital Radiografi X-Ray', false, 360000, 'Konvensional Non Kontras'],
+    ['Whole Spine AP Dan Lateral', 'Digital Radiografi X-Ray', false, 400000, 'Konvensional Non Kontras'],
+    ['Thorax Cito Bed', 'Portable X-Ray', true, 160000, 'Konvensional Non Kontras'],
+    ['Bone Survey', 'Digital Radiografi X-Ray', false, 300000, 'Konvensional Non Kontras'],
+    ['Cetak Ulang Foto Non Kontras', 'Digital Radiografi X-Ray', false, 80000, 'Konvensional Non Kontras'],
+
+    // 3. CT SCAN NON KONTRAS (27)
+    ['CT Scan 3D Cervical', 'CT-Scan (Somato)', false, 2100000, 'CT Scan Non Kontras'],
+    ['CT Scan 3D Ektremitas', 'CT-Scan (Somato)', false, 2100000, 'CT Scan Non Kontras'],
+    ['CT Scan 3D Head', 'CT-Scan (Somato)', false, 2100000, 'CT Scan Non Kontras'],
+    ['CT Scan 3D Lumbal', 'CT-Scan (Somato)', false, 2100000, 'CT Scan Non Kontras'],
+    ['CT Scan 3D Pelvis', 'CT-Scan (Somato)', false, 2100000, 'CT Scan Non Kontras'],
+    ['CT Scan 3D Thoracal', 'CT-Scan (Somato)', false, 2100000, 'CT Scan Non Kontras'],
+    ['CT Scan Brain', 'CT-Scan (Somato)', false, 1100000, 'CT Scan Non Kontras'],
+    ['CT Scan Brain Trauma Series', 'CT-Scan (Somato)', false, 1250000, 'CT Scan Non Kontras'],
+    ['CT Scan Cervical', 'CT-Scan (Somato)', false, 1250000, 'CT Scan Non Kontras'],
+    ['CT Scan Ektremitas', 'CT-Scan (Somato)', false, 1250000, 'CT Scan Non Kontras'],
+    ['CT Scan Leher', 'CT-Scan (Somato)', false, 1250000, 'CT Scan Non Kontras'],
+    ['CT Scan Lower Abdomen', 'CT-Scan (Somato)', false, 1440000, 'CT Scan Non Kontras'],
+    ['CT Scan Lumbal', 'CT-Scan (Somato)', false, 1250000, 'CT Scan Non Kontras'],
+    ['CT Scan Mastoid', 'CT-Scan (Somato)', false, 1250000, 'CT Scan Non Kontras'],
+    ['CT Scan Nasopharing', 'CT-Scan (Somato)', false, 1250000, 'CT Scan Non Kontras'],
+    ['CT Scan Orbita', 'CT-Scan (Somato)', false, 1120000, 'CT Scan Non Kontras'],
+    ['CT Scan Pelvis', 'CT-Scan (Somato)', false, 1250000, 'CT Scan Non Kontras'],
+    ['CT Scan SPN', 'CT-Scan (Somato)', false, 1250000, 'CT Scan Non Kontras'],
+    ['CT Scan Thorakal', 'CT-Scan (Somato)', false, 1250000, 'CT Scan Non Kontras'],
+    ['CT Scan Thorax', 'CT-Scan (Somato)', false, 1440000, 'CT Scan Non Kontras'],
+    ['CT Guiding Biopsi / FNAB', 'CT-Scan (Somato)', false, 1360000, 'CT Scan Non Kontras'],
+    ['CT Scan Upper Abdomen', 'CT-Scan (Somato)', false, 1440000, 'CT Scan Non Kontras'],
+    ['CT Scan Whole Abdomen', 'CT-Scan (Somato)', false, 1820000, 'CT Scan Non Kontras'],
+    ['CT Urography', 'CT-Scan (Somato)', false, 1790000, 'CT Scan Non Kontras'],
+    ['CT Calcium Score', 'CT-Scan (Somato)', false, 1378000, 'CT Scan Non Kontras'],
+    ['Cetak Ulang CT Scan Non Kontras', 'CT-Scan (Somato)', false, 300000, 'CT Scan Non Kontras'],
+    ['Extra CD', 'CT-Scan (Somato)', false, 30000, 'CT Scan Non Kontras'],
+
+    // 4. CT SCAN KONTRAS (36)
+    ['Ct Angiography Abdominal', 'CT-Scan (Somato)', false, 3850000, 'CT Scan Kontras'],
+    ['Ct Angiography Cardiac', 'CT-Scan (Somato)', false, 4115000, 'CT Scan Kontras'],
+    ['Ct Angiography Carotis', 'CT-Scan (Somato)', false, 3850000, 'CT Scan Kontras'],
+    ['Ct Angiography Kepala', 'CT-Scan (Somato)', false, 3692000, 'CT Scan Kontras'],
+    ['Ct Angiography Thorakal Abdominal', 'CT-Scan (Somato)', false, 4115000, 'CT Scan Kontras'],
+    ['Ct Angiography Thorax', 'CT-Scan (Somato)', false, 3850000, 'CT Scan Kontras'],
+    ['Ct Angiography Ektremitas 1 Sisi', 'CT-Scan (Somato)', false, 3850000, 'CT Scan Kontras'],
+    ['Ct Pulmonary Angiography', 'CT-Scan (Somato)', false, 3850000, 'CT Scan Kontras'],
+    ['Ct Scan Brain Kontras', 'CT-Scan (Somato)', false, 2000000, 'CT Scan Kontras'],
+    ['Ct Scan Brain Kontras Trauma Series', 'CT-Scan (Somato)', false, 2170000, 'CT Scan Kontras'],
+    ['Ct Scan Cervical Kontras', 'CT-Scan (Somato)', false, 2470000, 'CT Scan Kontras'],
+    ['Ct Scan Ektremitas Kontras 1 Sisi', 'CT-Scan (Somato)', false, 2000000, 'CT Scan Kontras'],
+    ['Ct Scan Leher Kontras', 'CT-Scan (Somato)', false, 2170000, 'CT Scan Kontras'],
+    ['Ct Scan Lower Abdomen Kontras', 'CT-Scan (Somato)', false, 2170000, 'CT Scan Kontras'],
+    ['Ct Scan Lumbal Kontras', 'CT-Scan (Somato)', false, 2470000, 'CT Scan Kontras'],
+    ['Ct Scan Mastoid Kontras', 'CT-Scan (Somato)', false, 2000000, 'CT Scan Kontras'],
+    ['Ct Scan Nasopharing Kontras', 'CT-Scan (Somato)', false, 2470000, 'CT Scan Kontras'],
+    ['Ct Scan Orbita Kontras', 'CT-Scan (Somato)', false, 2470000, 'CT Scan Kontras'],
+    ['Ct Scan Paranasal Kontras', 'CT-Scan (Somato)', false, 2470000, 'CT Scan Kontras'],
+    ['Ct Scan Pelvis Kontras', 'CT-Scan (Somato)', false, 2000000, 'CT Scan Kontras'],
+    ['Ct Scan Thorakal Kontras', 'CT-Scan (Somato)', false, 2340000, 'CT Scan Kontras'],
+    ['Ct Scan Thorax Kontras', 'CT-Scan (Somato)', false, 3114000, 'CT Scan Kontras'],
+    ['Ct Scan Upper Abdomen Kontras', 'CT-Scan (Somato)', false, 2238000, 'CT Scan Kontras'],
+    ['Ct Scan Whole Abdomen Kontras', 'CT-Scan (Somato)', false, 3000000, 'CT Scan Kontras'],
+    ['Ct Urography Kontras', 'CT-Scan (Somato)', false, 3000000, 'CT Scan Kontras'],
+    ['Ct Scan Upper Abdomen Kontras Multifase', 'CT-Scan (Somato)', false, 2865000, 'CT Scan Kontras'],
+    ['CT Scan Angiography Extremitas Atas', 'CT-Scan (Somato)', false, 3114000, 'CT Scan Kontras'],
+    ['CT Scan Angiography Extremitas Bawah', 'CT-Scan (Somato)', false, 3330000, 'CT Scan Kontras'],
+    ['CT Scan Angiography Aorta', 'CT-Scan (Somato)', false, 3668000, 'CT Scan Kontras'],
+    ['CT Scan Angiografi Cerebral (Carotis dan Vertebrobasiler)', 'CT-Scan (Somato)', false, 3460000, 'CT Scan Kontras'],
+    ['CT Scan Angiografi Arteri Pulmonalis', 'CT-Scan (Somato)', false, 3668000, 'CT Scan Kontras'],
+    ['CT Scan Angiografi Aorta Thoracalis', 'CT-Scan (Somato)', false, 3668000, 'CT Scan Kontras'],
+    ['CT Scan Angiografi Aorta Abdominalis', 'CT-Scan (Somato)', false, 3668000, 'CT Scan Kontras'],
+    ['CT-Scan Venografi Vena Porta', 'CT-Scan (Somato)', false, 3668000, 'CT Scan Kontras'],
+    ['CT-Scan Vena Lienalis', 'CT-Scan (Somato)', false, 3668000, 'CT Scan Kontras'],
+    ['CT-Scan Enteroclysis Dengan Kontras', 'CT-Scan (Somato)', false, 3980000, 'CT Scan Kontras'],
+
+    // 5. USG (ULTRASONOGRAPHY) (31)
+    ['USG Abdomen Atas', 'USG 2D', false, 780000, 'USG (Ultrasonography)'],
+    ['USG Abdomen Bawah', 'USG 2D', false, 700000, 'USG (Ultrasonography)'],
+    ['USG Abdomen Lengkap', 'USG 2D', false, 1470000, 'USG (Ultrasonography)'],
+    ['USG Ankle', 'USG 2D', false, 940000, 'USG (Ultrasonography)'],
+    ['USG Ankle Bilateral', 'USG 2D', false, 1600000, 'USG (Ultrasonography)'],
+    ['USG Bahu', 'USG 2D', false, 580000, 'USG (Ultrasonography)'],
+    ['USG Bahu Bilateral', 'USG 2D', false, 1130000, 'USG (Ultrasonography)'],
+    ['USG Bayi', 'USG 2D', false, 1380000, 'USG (Ultrasonography)'],
+    ['USG Doppler Vaskular Abdomen', 'USG 2D', false, 840000, 'USG (Ultrasonography)'],
+    ['USG Doppler Vaskular Carotis', 'USG 2D', false, 850000, 'USG (Ultrasonography)'],
+    ['USG Doppler Vaskular Extremitas Arteri', 'USG 2D', false, 1070000, 'USG (Ultrasonography)'],
+    ['USG Doppler Vaskular Extremitas Arteri Bilateral', 'USG 2D', false, 1935000, 'USG (Ultrasonography)'],
+    ['USG Doppler Vaskular Extremitas Vena', 'USG 2D', false, 1930000, 'USG (Ultrasonography)'],
+    ['USG Doppler Vaskular Extremitas Vena Bilateral', 'USG 2D', false, 1490000, 'USG (Ultrasonography)'],
+    ['USG Doppler Vaskular testis', 'USG 2D', false, 1050000, 'USG (Ultrasonography)'],
+    ['USG Elbow', 'USG 2D', false, 680000, 'USG (Ultrasonography)'],
+    ['USG Elbow Bilateral', 'USG 2D', false, 1140000, 'USG (Ultrasonography)'],
+    ['USG Genu', 'USG 2D', false, 660000, 'USG (Ultrasonography)'],
+    ['USG Genu Bilateral', 'USG 2D', false, 1230000, 'USG (Ultrasonography)'],
+    ['USG Guide / Operasi', 'USG 2D', false, 840000, 'USG (Ultrasonography)'],
+    ['USG Leher Lengkap', 'USG 2D', false, 600000, 'USG (Ultrasonography)'],
+    ['USG Mammae', 'USG 2D', false, 580000, 'USG (Ultrasonography)'],
+    ['USG Muskulosckletal/Superfisial', 'USG 2D', false, 530000, 'USG (Ultrasonography)'],
+    ['USG Sendi Kecil', 'USG 2D', false, 770000, 'USG (Ultrasonography)'],
+    ['USG Testis', 'USG 2D', false, 580000, 'USG (Ultrasonography)'],
+    ['USG Thorax', 'USG 2D', false, 660000, 'USG (Ultrasonography)'],
+    ['USG Thyroid', 'USG 2D', false, 540000, 'USG (Ultrasonography)'],
+    ['USG Traktus Urinarius', 'USG 2D', false, 420000, 'USG (Ultrasonography)'],
+    ['USG Transrectal (Prostat)', 'USG 2D', false, 580000, 'USG (Ultrasonography)'],
+    ['USG Wrist', 'USG 2D', false, 890000, 'USG (Ultrasonography)'],
+    ['USG Wrist Bilateral', 'USG 2D', false, 1560000, 'USG (Ultrasonography)'],
+
+    // 6. EXPERTISE FOTO DARI LUAR (65)
+    ['Expertise Thorax', 'Digital Radiografi X-Ray', true, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise Thorax AP+LAT', 'Digital Radiografi X-Ray', true, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise Thorax CITO BED', 'Portable X-Ray', true, 45000, 'Expertise Foto Dari Luar'],
+    ['Expertise ABDOMEN/BNO', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise PELVIS/COXAE', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise PELVIS/COXAE AP + OBLIQUE', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise ABDOMEN 3 POSISI', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise SCHEDEL (AP + LATERAL)', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise SPN (WATER\'S + LAT)', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise MANDIBULA (AP + LATERAL)', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise ORBITA (CADWEL)', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise MASTOID SATU SISI (ki atau ka)', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise MASTOID DUA SISI (ki atau ka) (perbandingan)', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise V.CERVICALIS AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise V.CERVICALIS AP+LAT + OBLIQUE', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise TMJ (KI+KA) (SELALU DIAMBIL PERBANDINGAN)', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise WATER\'S', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise BASIS KRANII', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise NASAL BONE', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise SCAPULA', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise CLAVICULA', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise V.THORACAL AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise V.THORACOLUMBAL AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise V.LUMBOSACRAL AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise FEMUR AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise OS SACRUM AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise OS COCCYGEUS AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise V.THORACAL AP+LAT+OBLIQUE', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise V.LUMBOSACRAL AP+LAT+OBLIQUE', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise SHOULDER AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise HUMERUS AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise ANTEBRACHI AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise CUBITI/ELBOW AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise WRIST JOINT AP+ LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise MANUS AP+ LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise GENU/PATELLA AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise CRURIS AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise ANKLE JOINT AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise PEDIS AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise DENTAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise BABYGRAM', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise SOFT TISSUE AP+LATERAL', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise BONE SURVEY', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise SCOLIOSIS PROGRAM', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise COR ANALISA', 'Digital Radiografi X-Ray', false, 30000, 'Expertise Foto Dari Luar'],
+    ['Expertise BNO-IVP', 'Digital Radiografi X-Ray', false, 50000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Kepala Tanpa Kontras', 'CT-Scan (Somato)', false, 60000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Kepala Dengan Kontras', 'CT-Scan (Somato)', false, 75000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Whole Abdomen Non Kontras', 'CT-Scan (Somato)', false, 60000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Whole Abdomen Dengan Kontras', 'CT-Scan (Somato)', false, 75000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Naso Pharing (SPN) Non Kontras', 'CT-Scan (Somato)', false, 60000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Naso Pharing (SPN) Dengan Kontras', 'CT-Scan (Somato)', false, 75000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Mata (Orbita) Non Kontras', 'CT-Scan (Somato)', false, 60000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Mata (Orbita) Dengan Kontras', 'CT-Scan (Somato)', false, 75000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Leher (Thyroid) Non Kontras', 'CT-Scan (Somato)', false, 60000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Leher (Thyroid) Dengan Kontras', 'CT-Scan (Somato)', false, 75000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Thorax Non Kontras', 'CT-Scan (Somato)', false, 60000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Thorax Dengan Kontras', 'CT-Scan (Somato)', false, 75000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Pelvis Non Kontras', 'CT-Scan (Somato)', false, 60000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Pelvis Dengan Kontras', 'CT-Scan (Somato)', false, 75000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Ekstremitas Atas/Bawah Non Kontras', 'CT-Scan (Somato)', false, 60000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Ekstremitas Atas/Bawah Dengan kontras', 'CT-Scan (Somato)', false, 75000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Vertebrae Non kontras', 'CT-Scan (Somato)', false, 60000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Vertebrae dengan Kontras', 'CT-Scan (Somato)', false, 75000, 'Expertise Foto Dari Luar'],
+    ['Expertise CT-SCAN Angiografi Dengan Kontras', 'CT-Scan (Somato)', false, 75000, 'Expertise Foto Dari Luar']
+  ];
+}
+
+/**
+ * Mengisi sampel transaksi awal untuk uji coba (UAT).
+ */
+function seedDemoData() {
+  setupDatabase();
+  var ss = getSS_();
+  var trxSheet = ss.getSheetByName(SHEET_NAMES.TRX);
+  if (trxSheet.getLastRow() > 1) {
+    Logger.log('TRX_PEMERIKSAAN sudah berisi data.');
+    try { ss.toast('TRX_PEMERIKSAAN sudah berisi data.', 'Info', 5); } catch (e) {}
+    return;
+  }
+
+  var today = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd');
+  var yestDate = new Date();
+  yestDate.setDate(yestDate.getDate() - 1);
+  var yest = Utilities.formatDate(yestDate, TIMEZONE, 'yyyy-MM-dd');
+
+  var samples = [
+    {
+      tanggalMasuk: today, sif: 'SIF 1', petugasRadiografer: 'Ahmad Fauzi, A.Md.Rad',
+      dpjp: 'dr. Hendra Wijaya, Sp.Rad', noRm: '00-24-88-11', namaPasien: 'H. Dedi Supriyadi',
+      asalPasien: 'IGD', jenisKelamin: 'Laki-laki', tanggalLahir: '1961-04-12',
+      jenisJaminan: 'BPJS Kesehatan', modalitas: 'Digital Radiografi X-Ray',
+      jenisPemeriksaan: 'Thorax AP/PA', isThorax: true, jumlahEkspose: 1, dosisMgy: 0.32,
+      statusFilm: 'Tanpa Film (Digital)', ukuranFilm: 'Tidak Cetak', jmlFilmTerpakai: 0,
+      jmlFilmDitolak: 0, alasanReject: '', waktuDaftar: '08:10', waktuFotoSelesai: '08:25',
+      waktuEkspertise: '09:45'
+    },
+    {
+      tanggalMasuk: today, sif: 'SIF 2', petugasRadiografer: 'Siti Nurhaliza, A.Md.Rad',
+      dpjp: 'dr. Hendra Wijaya, Sp.Rad', noRm: '00-24-88-30', namaPasien: 'Ny. Kartini',
+      asalPasien: 'ICU', jenisKelamin: 'Perempuan', tanggalLahir: '1957-11-18',
+      jenisJaminan: 'BPJS Kesehatan', modalitas: 'Portable X-Ray',
+      jenisPemeriksaan: 'Portable Thorax ICU / HCU', isThorax: true, jumlahEkspose: 1, dosisMgy: 0.35,
+      statusFilm: 'Tanpa Film (Digital)', ukuranFilm: 'Tidak Cetak', jmlFilmTerpakai: 0,
+      jmlFilmDitolak: 0, alasanReject: '', waktuDaftar: '14:20', waktuFotoSelesai: '14:40',
+      waktuEkspertise: ''
+    },
+    {
+      tanggalMasuk: yest, sif: 'SIF 3', petugasRadiografer: 'Nadia Rahmawati, A.Md.Rad',
+      dpjp: 'dr. Ratna Kusuma, Sp.Rad', noRm: '00-24-87-91', namaPasien: 'Agus Salim',
+      asalPasien: 'IGD', jenisKelamin: 'Laki-laki', tanggalLahir: '1982-08-03',
+      jenisJaminan: 'BPJS Kesehatan', modalitas: 'Digital Radiografi X-Ray',
+      jenisPemeriksaan: 'Thorax AP Supine', isThorax: true, jumlahEkspose: 1, dosisMgy: 0.30,
+      statusFilm: 'Tanpa Film (Digital)', ukuranFilm: 'Tidak Cetak', jmlFilmTerpakai: 0,
+      jmlFilmDitolak: 0, alasanReject: '', waktuDaftar: '23:15', waktuFotoSelesai: '23:30',
+      waktuEkspertise: '00:55'
+    }
+  ];
+
+  var targets = readQualityTargets_();
+  for (var i = 0; i < samples.length; i++) {
+    var row = buildTransactionRow_(generateNextTrxId_(trxSheet, samples[i].tanggalMasuk), samples[i], targets);
+    trxSheet.appendRow(row);
+  }
+  Logger.log('3 data sampel demo berhasil ditambahkan!');
+  try { ss.toast('3 data sampel demo berhasil ditambahkan!', 'Berhasil', 6); } catch (e) {}
+}
+
+/* ============================================================================
+ * 2. AUTENTIKASI (PLAIN-TEXT PASSWORD), UBAH PASSWORD & HAK AKSES ROLE
+ * ========================================================================== */
+
+function loginUser(username, password) {
+  var ss = getSS_();
+  var sheet = ss.getSheetByName(SHEET_NAMES.USERS);
+  if (!sheet) {
+    setupDatabase();
+    sheet = ss.getSheetByName(SHEET_NAMES.USERS);
+  }
+
+  var uname = String(username || '').trim().toLowerCase();
+  var rawPass = String(password || '').trim();
+  var data = sheet.getDataRange().getValues();
+
+  for (var i = 1; i < data.length; i++) {
+    var rowUser = String(data[i][0] || '').trim().toLowerCase();
+    var rowPass = String(data[i][1] || '').trim();
+    var isActive = data[i][5] === true || String(data[i][5]).toUpperCase() === 'TRUE';
+
+    if (rowUser === uname && rowPass === rawPass) {
+      if (!isActive) {
+        return { success: false, message: 'Akun petugas dinonaktifkan. Hubungi Kepala Unit.' };
+      }
+      var userObj = {
+        username: String(data[i][0]),
+        namaLengkap: String(data[i][2]),
+        jabatan: String(data[i][3]),
+        role: String(data[i][4]).toUpperCase()
+      };
+      var token = Utilities.getUuid();
+      CacheService.getScriptCache().put('SESSION_' + token, JSON.stringify(userObj), SESSION_TTL_SECONDS);
+      var allPerms = readRolePermissionsMap_();
+      return {
+        success: true,
+        token: token,
+        user: userObj,
+        permissions: allPerms[userObj.role] || {}
+      };
+    }
+  }
+  return { success: false, message: 'Username atau Password tidak sesuai.' };
+}
+
+/**
+ * Ubah password mandiri (dapat dipakai dari halaman Login maupun setelah masuk).
+ * Password disimpan plain-text di USERS_PETUGAS agar mudah dipantau Admin.
+ */
+function changeOwnPassword(username, oldPassword, newPassword) {
+  var uname = String(username || '').trim().toLowerCase();
+  var oldPass = String(oldPassword || '').trim();
+  var newPass = String(newPassword || '').trim();
+  if (!uname || !oldPass || newPass.length < 4) {
+    return { success: false, message: 'Username, Password Lama, dan Password Baru (minimal 4 karakter) wajib diisi.' };
+  }
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) return { success: false, message: 'Server sedang sibuk. Coba lagi sebentar.' };
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.USERS);
+    if (!sheet) return { success: false, message: 'Sheet USERS_PETUGAS belum diinisialisasi.' };
+    var rows = sheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      var rowUser = String(rows[i][0] || '').trim().toLowerCase();
+      var rowPass = String(rows[i][1] || '').trim();
+      if (rowUser === uname) {
+        if (rowPass !== oldPass) {
+          return { success: false, message: 'Password lama tidak sesuai.' };
+        }
+        sheet.getRange(i + 1, 2).setValue(asSheetText_(newPass));
+        return { success: true, message: 'Password berhasil diperbarui. Silakan gunakan password baru Anda.' };
+      }
+    }
+    return { success: false, message: 'Username tidak ditemukan.' };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Reset / Ubah password petugas oleh Admin bila petugas lupa password.
+ */
+function adminResetPassword(token, targetUsername, newPassword) {
+  requirePermission_(token, 'manajemen_user_role');
+  var uname = String(targetUsername || '').trim().toLowerCase();
+  var newPass = String(newPassword || '').trim();
+  if (!uname || newPass.length < 4) {
+    throw new Error('Password baru minimal 4 karakter.');
+  }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.USERS);
+    var rows = sheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0] || '').trim().toLowerCase() === uname) {
+        sheet.getRange(i + 1, 2).setValue(asSheetText_(newPass));
+        return { success: true, data: getUsersAndRoles(token) };
+      }
+    }
+    throw new Error('Akun petugas tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function validateSession(token) {
+  var user = getSessionUser_(token);
+  if (!user) return { valid: false };
+  var allPerms = readRolePermissionsMap_();
+  return {
+    valid: true,
+    user: user,
+    permissions: allPerms[user.role] || {}
+  };
+}
+
+function logoutUser(token) {
+  if (token) {
+    CacheService.getScriptCache().remove('SESSION_' + token);
+  }
+  return { success: true };
+}
+
+function getSessionUser_(token) {
+  if (!token) return null;
+  var raw = CacheService.getScriptCache().get('SESSION_' + token);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    return null;
+  }
+}
+
+function requirePermission_(token, featureKey) {
+  var user = getSessionUser_(token);
+  if (!user) {
+    throw new Error('Sesi berakhir. Silakan login kembali.');
+  }
+  if (featureKey) {
+    var map = readRolePermissionsMap_();
+    var rolePerms = map[user.role] || {};
+    if (!rolePerms[featureKey]) {
+      throw new Error('Akses ditolak: Role ' + user.role + ' tidak memiliki izin untuk fitur "' + featureKey + '".');
+    }
+  }
+  return user;
+}
+
+function ensureRolePermissionsSchema_(ss) {
+  var roleHeaders = ['Role'].concat(FEATURE_KEYS);
+  var rolesSheet = ensureSheetWithHeaders_(ss, SHEET_NAMES.ROLES, roleHeaders, '#0F766E');
+  var allRoles = ['ADMIN', 'KOORDINATOR', 'RADIOGRAFER', 'MANAJEMEN'];
+
+  if (rolesSheet.getLastRow() <= 1) {
+    var initRows = allRoles.map(function(role) {
+      var def = DEFAULT_ROLE_PERMS_[role] || {};
+      var row = [role];
+      for (var k = 0; k < FEATURE_KEYS.length; k++) {
+        row.push(Boolean(def[FEATURE_KEYS[k]]));
+      }
+      return row;
+    });
+    rolesSheet.getRange(2, 1, initRows.length, roleHeaders.length).setValues(initRows);
+    return rolesSheet;
+  }
+
+  // Non-destructive column upgrade: preserve all existing role toggles
+  var lastCol = rolesSheet.getLastColumn();
+  var existingHeaders = rolesSheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function(h) {
+    return String(h || '').trim();
+  });
+  var existingRows = rolesSheet.getRange(2, 1, rolesSheet.getLastRow() - 1, lastCol).getValues();
+  var roleColValues = existingRows.map(function(r) { return String(r[0] || '').trim().toUpperCase(); });
+
+  for (var f = 0; f < FEATURE_KEYS.length; f++) {
+    var fk = FEATURE_KEYS[f];
+    if (existingHeaders.indexOf(fk) === -1) {
+      var newColIdx = existingHeaders.length + 1;
+      existingHeaders.push(fk);
+      var hCell = rolesSheet.getRange(1, newColIdx);
+      hCell.setValue(fk);
+      hCell.setBackground('#0F766E');
+      hCell.setFontColor('#FFFFFF');
+      hCell.setFontWeight('bold');
+      hCell.setHorizontalAlignment('center');
+      var colDefaults = [];
+      for (var rIdx = 0; rIdx < roleColValues.length; rIdx++) {
+        var rName = roleColValues[rIdx];
+        var defForRole = DEFAULT_ROLE_PERMS_[rName] || {};
+        colDefaults.push([Boolean(defForRole[fk])]);
+      }
+      if (colDefaults.length > 0) {
+        rolesSheet.getRange(2, newColIdx, colDefaults.length, 1).setValues(colDefaults);
+      }
+    }
+  }
+
+  // Non-destructive row upgrade: add KOORDINATOR (or any missing role) with default permissions
+  for (var a = 0; a < allRoles.length; a++) {
+    var rCode = allRoles[a];
+    if (roleColValues.indexOf(rCode) === -1) {
+      var defMap = DEFAULT_ROLE_PERMS_[rCode] || {};
+      var newRow = [rCode];
+      for (var c = 1; c < existingHeaders.length; c++) {
+        var colKey = existingHeaders[c];
+        newRow.push(Boolean(defMap[colKey]));
+      }
+      rolesSheet.appendRow(newRow);
+      roleColValues.push(rCode);
+    }
+  }
+  return rolesSheet;
+}
+
+function readRolePermissionsMap_() {
+  var ss = getSS_();
+  var sheet = ss.getSheetByName(SHEET_NAMES.ROLES);
+  if (sheet) {
+    try {
+      ensureRolePermissionsSchema_(ss);
+    } catch (e) {
+      // fallback to in-memory merge below
+    }
+  }
+  var map = {};
+  var baseRoles = ['ADMIN', 'KOORDINATOR', 'RADIOGRAFER', 'MANAJEMEN'];
+  for (var b = 0; b < baseRoles.length; b++) {
+    var br = baseRoles[b];
+    map[br] = {};
+    for (var k = 0; k < FEATURE_KEYS.length; k++) {
+      map[br][FEATURE_KEYS[k]] = Boolean(DEFAULT_ROLE_PERMS_[br][FEATURE_KEYS[k]]);
+    }
+  }
+  if (!sheet || sheet.getLastRow() <= 1) return map;
+
+  var data = sheet.getDataRange().getValues();
+  var headers = data[0];
+  for (var i = 1; i < data.length; i++) {
+    var role = String(data[i][0] || '').trim().toUpperCase();
+    if (!role) continue;
+    if (!map[role]) map[role] = {};
+    for (var c = 1; c < headers.length; c++) {
+      var key = String(headers[c] || '').trim();
+      if (FEATURE_KEYS.indexOf(key) === -1) continue;
+      var val = data[i][c];
+      map[role][key] = (val === true || String(val).toUpperCase() === 'TRUE');
+    }
+  }
+  return map;
+}
+
+/* ============================================================================
+ * 3. HELPER KALKULASI OTOMATIS (USIA, DURASI LINTAS HARI SIF 3, STATUS MUTU)
+ * ========================================================================== */
+
+function calculateAge_(dobStr, refDateStr) {
+  if (!dobStr || !refDateStr) {
+    return { thn: 0, bln: 0, hari: 0, kategori: 'Dewasa' };
+  }
+  var d1 = parseIsoDate_(dobStr);
+  var d2 = parseIsoDate_(refDateStr);
+  if (!d1 || !d2 || d2 < d1) {
+    return { thn: 0, bln: 0, hari: 0, kategori: 'Balita' };
+  }
+  var years = d2.getFullYear() - d1.getFullYear();
+  var months = d2.getMonth() - d1.getMonth();
+  var days = d2.getDate() - d1.getDate();
+
+  if (days < 0) {
+    months--;
+    var prevLast = new Date(d2.getFullYear(), d2.getMonth(), 0).getDate();
+    days += prevLast;
+  }
+  if (months < 0) {
+    years--;
+    months += 12;
+  }
+
+  var kategori = 'Dewasa';
+  if (years <= 5) kategori = 'Balita';
+  else if (years <= 18) kategori = 'Anak';
+  else if (years < 60) kategori = 'Dewasa';
+  else kategori = 'Lansia';
+
+  return { thn: Math.max(0, years), bln: Math.max(0, months), hari: Math.max(0, days), kategori: kategori };
+}
+
+function calculateWaitDuration_(waktuDaftar, waktuEkspertise) {
+  if (!waktuDaftar || !waktuEkspertise) return '';
+  var p1 = String(waktuDaftar).split(':');
+  var p2 = String(waktuEkspertise).split(':');
+  if (p1.length < 2 || p2.length < 2) return '';
+  var start = parseInt(p1[0], 10) * 60 + parseInt(p1[1], 10);
+  var end = parseInt(p2[0], 10) * 60 + parseInt(p2[1], 10);
+  if (isNaN(start) || isNaN(end)) return '';
+  if (end < start) {
+    end += 1440;
+  }
+  return end - start;
+}
+
+function evaluateWaitStatus_(isThorax, waktuEkspertise, durasiMenit, maxMinutes) {
+  if (!waktuEkspertise || durasiMenit === '' || durasiMenit === null) {
+    return 'Menunggu Ekspertise';
+  }
+  if (!isThorax) {
+    return 'Selesai (Non-Thorax)';
+  }
+  return Number(durasiMenit) <= Number(maxMinutes || 180) ? 'Sesuai Standar' : 'Melebihi Standar';
+}
+
+function parseIsoDate_(str) {
+  var s = String(str || '').trim();
+  if (!s) return null;
+  if (s.indexOf('/') !== -1) {
+    var dmy = s.split('/');
+    if (dmy.length === 3) {
+      return new Date(parseInt(dmy[2], 10), parseInt(dmy[1], 10) - 1, parseInt(dmy[0], 10));
+    }
+  }
+  var p = s.split('-');
+  if (p.length !== 3) return null;
+  return new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+}
+
+function normalizeToIsoDate_(str) {
+  var s = String(str || '').trim();
+  if (!s) return '';
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
+    var d = s.split('/');
+    return d[2] + '-' + d[1] + '-' + d[0];
+  }
+  return s.slice(0, 10);
+}
+
+function formatCellDate_(val) {
+  if (!val) return '';
+  if (Object.prototype.toString.call(val) === '[object Date]') {
+    return Utilities.formatDate(val, TIMEZONE, 'yyyy-MM-dd');
+  }
+  return normalizeToIsoDate_(String(val));
+}
+
+function formatPeriodeBulan_(val, fallbackIsoDate) {
+  if (val !== null && val !== undefined && val !== '') {
+    if (Object.prototype.toString.call(val) === '[object Date]' && !isNaN(val.getTime())) {
+      return Utilities.formatDate(val, TIMEZONE, 'yyyy-MM');
+    }
+    var s = String(val).replace(/^'+/, '').trim();
+    var m1 = s.match(/^(\d{4})[-\/](\d{1,2})/);
+    if (m1) return m1[1] + '-' + ('0' + parseInt(m1[2], 10)).slice(-2);
+    var m2 = s.match(/^(\d{1,2})[-\/](\d{4})$/);
+    if (m2) return m2[2] + '-' + ('0' + parseInt(m2[1], 10)).slice(-2);
+    var parsed = new Date(s);
+    if (!isNaN(parsed.getTime()) && parsed.getFullYear() >= 2000 && parsed.getFullYear() <= 2100) {
+      return Utilities.formatDate(parsed, TIMEZONE, 'yyyy-MM');
+    }
+  }
+  var fb = String(fallbackIsoDate || '').trim();
+  if (/^\d{4}-\d{2}/.test(fb)) return fb.slice(0, 7);
+  return '';
+}
+
+function formatCellDateTimeId_(val) {
+  if (!val) return '';
+  if (Object.prototype.toString.call(val) === '[object Date]') {
+    return Utilities.formatDate(val, TIMEZONE, 'dd/MM/yyyy HH:mm') + ' WIB';
+  }
+  var s = String(val).trim();
+  if (/^\d{2}\/\d{2}\/\d{4}\s+\d{2}:\d{2}/.test(s)) {
+    return s.indexOf('WIB') !== -1 ? s : s.slice(0, 16) + ' WIB';
+  }
+  var m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})/);
+  if (m) {
+    return m[3] + '/' + m[2] + '/' + m[1] + ' ' + m[4] + ':' + m[5] + ' WIB';
+  }
+  var parsed = new Date(s);
+  if (!isNaN(parsed.getTime())) {
+    return Utilities.formatDate(parsed, TIMEZONE, 'dd/MM/yyyy HH:mm') + ' WIB';
+  }
+  return s;
+}
+
+function formatCellTime_(val) {
+  if (!val) return '';
+  if (Object.prototype.toString.call(val) === '[object Date]') {
+    return Utilities.formatDate(val, TIMEZONE, 'HH:mm');
+  }
+  return String(val).slice(0, 5);
+}
+
+function detectActiveShift_() {
+  var hour = parseInt(Utilities.formatDate(new Date(), TIMEZONE, 'H'), 10);
+  if (hour >= 7 && hour < 14) return 'SIF 1';
+  if (hour >= 14 && hour < 21) return 'SIF 2';
+  return 'SIF 3';
+}
+
+function getQuarter_(monthNum) {
+  if (monthNum <= 3) return 'Q1';
+  if (monthNum <= 6) return 'Q2';
+  if (monthNum <= 9) return 'Q3';
+  return 'Q4';
+}
+
+function generateNextTrxId_(sheet, tanggalMasuk) {
+  var iso = normalizeToIsoDate_(tanggalMasuk || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd'));
+  var year = String(iso || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy')).slice(0, 4);
+  var lastRow = sheet.getLastRow();
+  var maxSeq = 0;
+  if (lastRow > 1) {
+    var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    var prefix = 'RAD-' + year + '-';
+    for (var i = 0; i < ids.length; i++) {
+      var id = String(ids[i][0] || '');
+      if (id.indexOf(prefix) === 0) {
+        var num = parseInt(id.replace(prefix, ''), 10);
+        if (!isNaN(num) && num > maxSeq) maxSeq = num;
+      }
+    }
+  }
+  return 'RAD-' + year + '-' + ('00000' + (maxSeq + 1)).slice(-5);
+}
+
+function buildTransactionRow_(idTransaksi, p, targets, existingTimestamp) {
+  var nowTs = existingTimestamp
+    ? formatCellDateTimeId_(existingTimestamp)
+    : Utilities.formatDate(new Date(), TIMEZONE, 'dd/MM/yyyy HH:mm') + ' WIB';
+  var tgl = normalizeToIsoDate_(p.tanggalMasuk || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd'));
+  var tglLahir = normalizeToIsoDate_(p.tanggalLahir || '');
+  var parts = tgl.split('-');
+  var tahun = parseInt(parts[0], 10);
+  var bulan = parseInt(parts[1], 10);
+  var periodeBulan = parts[0] + '-' + parts[1];
+  var periodeTriwulan = getQuarter_(bulan);
+
+  var age = calculateAge_(tglLahir, tgl);
+  var isThorax = (p.isThorax === true || String(p.isThorax).toUpperCase() === 'TRUE' ||
+                  String(p.jenisPemeriksaan || '').toLowerCase().indexOf('thorax') !== -1);
+  var statusFilm = String(p.statusFilm || 'Tanpa Film (Digital)');
+  var jmlTerpakai = statusFilm === 'Tanpa Film (Digital)' ? 0 : Math.max(1, Number(p.jmlFilmTerpakai || 1));
+  var jmlDitolak = statusFilm === 'Reject' ? Math.max(1, Number(p.jmlFilmDitolak || 1)) : 0;
+  var alasanReject = statusFilm === 'Reject' ? String(p.alasanReject || 'Posisi') : '';
+  var ukuranFilm = statusFilm === 'Tanpa Film (Digital)' ? 'Tidak Cetak' : String(p.ukuranFilm || '11 x 14');
+
+  var waktuDaftar = String(p.waktuDaftar || '').slice(0, 5);
+  var waktuFoto = String(p.waktuFotoSelesai || '').slice(0, 5);
+  var waktuEksp = String(p.waktuEkspertise || '').slice(0, 5);
+  var durasi = calculateWaitDuration_(waktuDaftar, waktuEksp);
+  var statusWT = evaluateWaitStatus_(isThorax, waktuEksp, durasi, targets.thoraxMaxMinutes);
+
+  var tglDisplay = parts.length === 3 ? parts[2] + '/' + parts[1] + '/' + parts[0] : tgl;
+  var tlParts = tglLahir.split('-');
+  var tglLahirDisplay = tlParts.length === 3 ? tlParts[2] + '/' + tlParts[1] + '/' + tlParts[0] : tglLahir;
+
+  return [
+    idTransaksi, nowTs, tglDisplay, asSheetText_(periodeBulan), periodeTriwulan, tahun,
+    String(p.sif || detectActiveShift_()),
+    String(p.petugasRadiografer || ''),
+    String(p.dpjp || ''),
+    String(p.noRm || '').trim(),
+    String(p.namaPasien || '').trim(),
+    String(p.asalPasien || ''),
+    String(p.jenisKelamin || 'Laki-laki'),
+    tglLahirDisplay,
+    age.thn, age.bln, age.hari, age.kategori,
+    String(p.jenisJaminan || ''),
+    String(p.modalitas || ''),
+    String(p.jenisPemeriksaan || ''),
+    isThorax,
+    Math.max(1, Number(p.jumlahEkspose || 1)),
+    Number(p.dosisMgy || 0),
+    statusFilm,
+    ukuranFilm,
+    jmlTerpakai,
+    jmlDitolak,
+    alasanReject,
+    waktuDaftar,
+    waktuFoto,
+    waktuEksp,
+    durasi,
+    statusWT
+  ];
+}
+
+function mapRowToTransaction_(row) {
+  var tglIso = formatCellDate_(row[2]);
+  var pb = formatPeriodeBulan_(row[3], tglIso);
+  var rawYr = Number(row[5]);
+  var yr = (rawYr >= 2000 && rawYr <= 2100) ? rawYr : (pb ? Number(pb.slice(0, 4)) : 0);
+  var mNum = pb ? parseInt(pb.split('-')[1], 10) : 0;
+  var tw = String(row[4] || '').trim() || (mNum >= 1 && mNum <= 12 ? getQuarter_(mNum) : '');
+
+  return {
+    idTransaksi: String(row[0] || ''),
+    timestampInput: formatCellDateTimeId_(row[1]),
+    tanggalMasuk: tglIso,
+    periodeBulan: pb,
+    periodeTriwulan: tw,
+    tahun: yr,
+    sif: String(row[6] || ''),
+    petugasRadiografer: String(row[7] || ''),
+    dpjp: String(row[8] || ''),
+    noRm: String(row[9] || ''),
+    namaPasien: String(row[10] || ''),
+    asalPasien: String(row[11] || ''),
+    jenisKelamin: String(row[12] || ''),
+    tanggalLahir: formatCellDate_(row[13]),
+    usiaThn: Number(row[14] || 0),
+    usiaBln: Number(row[15] || 0),
+    usiaHari: Number(row[16] || 0),
+    kategoriUsia: String(row[17] || ''),
+    jenisJaminan: String(row[18] || ''),
+    modalitas: String(row[19] || ''),
+    jenisPemeriksaan: String(row[20] || ''),
+    isThorax: row[21] === true || String(row[21]).toUpperCase() === 'TRUE',
+    jumlahEkspose: Number(row[22] || 1),
+    dosisMgy: Number(row[23] || 0),
+    statusFilm: String(row[24] || ''),
+    ukuranFilm: String(row[25] || ''),
+    jmlFilmTerpakai: Number(row[26] || 0),
+    jmlFilmDitolak: Number(row[27] || 0),
+    alasanReject: String(row[28] || ''),
+    waktuDaftar: formatCellTime_(row[29]),
+    waktuFotoSelesai: formatCellTime_(row[30]),
+    waktuEkspertise: formatCellTime_(row[31]),
+    durasiMenit: row[32] === '' || row[32] === null ? null : Number(row[32]),
+    statusWaktuTunggu: String(row[33] || '')
+  };
+}
+
+/* ============================================================================
+ * 4. BOOTSTRAP & CRUD TRANSAKSI PEMERIKSAAN (LOCKSERVICE CONCURRENCY GUARD)
+ * ========================================================================== */
+
+function getInitialAppData(token) {
+  var user = requirePermission_(token, null);
+  var allPerms = readRolePermissionsMap_();
+  return {
+    user: user,
+    permissions: allPerms[user.role] || {},
+    master: readMasterData_(),
+    targets: readQualityTargets_(),
+    activeShift: detectActiveShift_(),
+    transactions: readAllTransactions_()
+  };
+}
+
+function readAllTransactions_() {
+  var sheet = getSS_().getSheetByName(SHEET_NAMES.TRX);
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+  var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, TRX_HEADERS.length).getValues();
+  var list = [];
+  for (var i = data.length - 1; i >= 0; i--) {
+    if (!data[i][0]) continue;
+    list.push(mapRowToTransaction_(data[i]));
+  }
+  return list;
+}
+
+function getTransactions(token, filter) {
+  requirePermission_(token, null);
+  var all = readAllTransactions_();
+  if (!filter) return all;
+
+  var q = String(filter.search || '').trim().toLowerCase();
+  return all.filter(function(t) {
+    if (q) {
+      var hay = (t.noRm + ' ' + t.namaPasien + ' ' + t.idTransaksi + ' ' + t.jenisPemeriksaan).toLowerCase();
+      if (hay.indexOf(q) === -1) return false;
+    }
+    if (filter.sif && t.sif !== filter.sif) return false;
+    if (filter.asalPasien && t.asalPasien !== filter.asalPasien) return false;
+    if (filter.modalitas && t.modalitas !== filter.modalitas) return false;
+    if (filter.statusWaktuTunggu && t.statusWaktuTunggu !== filter.statusWaktuTunggu) return false;
+    if (filter.periodeBulan && t.periodeBulan !== filter.periodeBulan) return false;
+    if (filter.periodeTriwulan && t.periodeTriwulan !== filter.periodeTriwulan) return false;
+    if (filter.tahun && Number(t.tahun) !== Number(filter.tahun)) return false;
+    return true;
+  });
+}
+
+function asSheetText_(val) {
+  var s = String(val === null || val === undefined ? '' : val);
+  if (!s) return '';
+  return s.charAt(0) === "'" ? s : "'" + s;
+}
+
+function writeTrxRowWithTextFormat_(sheet, rowIdx, row) {
+  // Gunakan prefix apostrof (') agar tersimpan sebagai teks murni (menjaga 0 di depan No.RM & format dd/mm/yyyy)
+  // TANPA memanggil setNumberFormat() yang dilarang pada Google Sheets Table (typed column).
+  var textColIndexes = [1, 2, 3, 9, 13, 29, 30, 31];
+  var sheetRow = row.slice();
+  for (var c = 0; c < textColIndexes.length; c++) {
+    var idx = textColIndexes[c];
+    sheetRow[idx] = asSheetText_(sheetRow[idx]);
+  }
+  sheet.getRange(rowIdx, 1, 1, TRX_HEADERS.length).setValues([sheetRow]);
+}
+
+function createTransaction(token, payload) {
+  var user = requirePermission_(token, 'input_pemeriksaan');
+  if (!payload || !payload.noRm || !payload.namaPasien || !payload.jenisPemeriksaan) {
+    throw new Error('No. RM, Nama Pasien, dan Jenis Pemeriksaan wajib diisi.');
+  }
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) {
+    throw new Error('Server sedang sibuk memproses input petugas lain. Silakan coba beberapa detik lagi.');
+  }
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.TRX);
+    var targets = readQualityTargets_();
+    if (!payload.petugasRadiografer) payload.petugasRadiografer = user.namaLengkap;
+    var nextId = generateNextTrxId_(sheet, payload.tanggalMasuk);
+    var row = buildTransactionRow_(nextId, payload, targets);
+    var targetRow = sheet.getLastRow() + 1;
+    writeTrxRowWithTextFormat_(sheet, targetRow, row);
+    return { success: true, data: mapRowToTransaction_(row) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateTransaction(token, idTransaksi, payload) {
+  requirePermission_(token, 'edit_pemeriksaan');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) {
+    throw new Error('Server sedang sibuk. Silakan ulangi sebentar lagi.');
+  }
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.TRX);
+    var lastRow = sheet.getLastRow();
+    if (lastRow <= 1) throw new Error('Data transaksi tidak ditemukan.');
+
+    var ids = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
+    for (var i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]) === String(idTransaksi)) {
+        var targets = readQualityTargets_();
+        var updatedRow = buildTransactionRow_(idTransaksi, payload, targets, ids[i][1]);
+        writeTrxRowWithTextFormat_(sheet, i + 2, updatedRow);
+        return { success: true, data: mapRowToTransaction_(updatedRow) };
+      }
+    }
+    throw new Error('ID Transaksi ' + idTransaksi + ' tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateEkspertise(token, idTransaksi, waktuEkspertise) {
+  requirePermission_(token, 'update_ekspertise');
+  if (!waktuEkspertise) throw new Error('Waktu Ekspertise wajib diisi (HH:MM).');
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) {
+    throw new Error('Server sedang sibuk. Silakan ulangi sebentar lagi.');
+  }
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.TRX);
+    var lastRow = sheet.getLastRow();
+    if (lastRow <= 1) throw new Error('Transaksi tidak ditemukan.');
+
+    var data = sheet.getRange(2, 1, lastRow - 1, TRX_HEADERS.length).getValues();
+    var targets = readQualityTargets_();
+
+    for (var i = 0; i < data.length; i++) {
+      if (String(data[i][0]) === String(idTransaksi)) {
+        var isThorax = data[i][21] === true || String(data[i][21]).toUpperCase() === 'TRUE';
+        var waktuDaftar = formatCellTime_(data[i][29]);
+        var wEksp = String(waktuEkspertise).slice(0, 5);
+        var durasi = calculateWaitDuration_(waktuDaftar, wEksp);
+        var statusWT = evaluateWaitStatus_(isThorax, wEksp, durasi, targets.thoraxMaxMinutes);
+
+        sheet.getRange(i + 2, 32, 1, 3).setValues([[asSheetText_(wEksp), durasi, statusWT]]);
+        data[i][31] = wEksp;
+        data[i][32] = durasi;
+        data[i][33] = statusWT;
+        return { success: true, data: mapRowToTransaction_(data[i]) };
+      }
+    }
+    throw new Error('ID Transaksi tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteTransaction(token, idTransaksi) {
+  requirePermission_(token, 'hapus_pemeriksaan');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.TRX);
+    var lastRow = sheet.getLastRow();
+    if (lastRow <= 1) throw new Error('Data kosong.');
+    var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (var i = 0; i < ids.length; i++) {
+      if (String(ids[i][0]) === String(idTransaksi)) {
+        sheet.deleteRow(i + 2);
+        return { success: true, deletedId: idTransaksi };
+      }
+    }
+    throw new Error('Transaksi tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ============================================================================
+ * 5. MASTER DATA (DOKTER, RADIOGRAFER, PEMERIKSAAN, MODALITAS & TARGET MUTU)
+ * ========================================================================== */
+
+function readMasterData_() {
+  var ss = getSS_();
+  var sheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+  var result = {
+    pemeriksaan: [],
+    dokterList: [],
+    radiograferList: [],
+    modalitasList: [],
+    dpjp: [],
+    radiografer: [],
+    asalPasien: [],
+    jaminan: [],
+    modalitas: [],
+    ukuranFilm: [],
+    alasanReject: []
+  };
+
+  // Baca MASTER_DOKTER
+  var docSheet = ss.getSheetByName(SHEET_NAMES.DOCTORS);
+  if (docSheet && docSheet.getLastRow() > 1) {
+    var dRows = docSheet.getRange(2, 1, docSheet.getLastRow() - 1, 7).getValues();
+    for (var d = 0; d < dRows.length; d++) {
+      if (!dRows[d][0] && !dRows[d][1]) continue;
+      var dActive = dRows[d][6] === true || String(dRows[d][6]).toUpperCase() === 'TRUE';
+      var docObj = {
+        id: String(dRows[d][0] || ''),
+        nama: String(dRows[d][1] || ''),
+        nipSip: String(dRows[d][2] || ''),
+        spesialisasi: String(dRows[d][3] || ''),
+        kontak: String(dRows[d][4] || ''),
+        jadwal: String(dRows[d][5] || ''),
+        statusAktif: dActive
+      };
+      result.dokterList.push(docObj);
+      if (dActive && docObj.nama) result.dpjp.push(docObj.nama);
+    }
+  }
+
+  // Baca MASTER_RADIOGRAFER
+  var radSheet = ss.getSheetByName(SHEET_NAMES.RADIOGRAFERS);
+  if (radSheet && radSheet.getLastRow() > 1) {
+    var rRows = radSheet.getRange(2, 1, radSheet.getLastRow() - 1, 7).getValues();
+    for (var r = 0; r < rRows.length; r++) {
+      if (!rRows[r][0] && !rRows[r][1]) continue;
+      var rActive = rRows[r][6] === true || String(rRows[r][6]).toUpperCase() === 'TRUE';
+      var radObj = {
+        id: String(rRows[r][0] || ''),
+        nama: String(rRows[r][1] || ''),
+        nipStr: String(rRows[r][2] || ''),
+        jabatan: String(rRows[r][3] || ''),
+        kontak: String(rRows[r][4] || ''),
+        jadwal: String(rRows[r][5] || ''),
+        statusAktif: rActive
+      };
+      result.radiograferList.push(radObj);
+      if (rActive && radObj.nama) result.radiografer.push(radObj.nama);
+    }
+  }
+
+  // Baca MASTER_MODALITAS
+  var modSheet = ss.getSheetByName(SHEET_NAMES.MODALITIES);
+  if (modSheet && modSheet.getLastRow() > 1) {
+    var mRows = modSheet.getRange(2, 1, modSheet.getLastRow() - 1, 4).getValues();
+    for (var m = 0; m < mRows.length; m++) {
+      if (!mRows[m][0] && !mRows[m][1]) continue;
+      var mActive = mRows[m][3] === true || String(mRows[m][3]).toUpperCase() === 'TRUE';
+      var modObj = {
+        kode: String(mRows[m][0] || ''),
+        nama: String(mRows[m][1] || ''),
+        ruangan: String(mRows[m][2] || ''),
+        statusAktif: mActive
+      };
+      result.modalitasList.push(modObj);
+      if (mActive && modObj.nama) result.modalitas.push(modObj.nama);
+    }
+  }
+
+  // Baca MASTER_REFERENSI (mendukung 6 kolom lama maupun 8 kolom dengan Tarif_Rp & Kelompok_Tarif)
+  result.kelompokTarif = MASTER_KELOMPOK_TARIF.slice();
+  if (sheet && sheet.getLastRow() > 1) {
+    var numCols = Math.max(6, Math.min(8, sheet.getLastColumn()));
+    var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, numCols).getValues();
+    for (var i = 0; i < rows.length; i++) {
+      var active = rows[i][5] === true || String(rows[i][5]).toUpperCase() === 'TRUE';
+      if (!active) continue;
+      var cat = String(rows[i][0] || '').trim().toUpperCase();
+      var code = String(rows[i][1] || '');
+      var name = String(rows[i][2] || '');
+      var extra = String(rows[i][3] || '');
+      var isThorax = rows[i][4] === true || String(rows[i][4]).toUpperCase() === 'TRUE';
+      var tarif = numCols >= 7 ? (Number(rows[i][6]) || 0) : 0;
+      var kelompok = numCols >= 8 ? String(rows[i][7] || '') : '';
+
+      if (cat === 'PEMERIKSAAN') result.pemeriksaan.push({ kode: code, nama: name, modalitas: extra, isThorax: isThorax, tarif: tarif, kelompok: kelompok });
+      else if (cat === 'DPJP' && result.dokterList.length === 0) result.dpjp.push(name);
+      else if (cat === 'RADIOGRAFER' && result.radiograferList.length === 0) result.radiografer.push(name);
+      else if (cat === 'ASAL_PASIEN') result.asalPasien.push(name);
+      else if (cat === 'JAMINAN') result.jaminan.push(name);
+      else if (cat === 'MODALITAS' && result.modalitasList.length === 0) result.modalitas.push(name);
+      else if (cat === 'UKURAN_FILM') result.ukuranFilm.push(name);
+      else if (cat === 'ALASAN_REJECT') result.alasanReject.push(name);
+    }
+  }
+  return result;
+}
+
+function readQualityTargets_() {
+  var targets = { thoraxMaxMinutes: 180, thoraxTargetPercent: 80, rejectMaxPercent: 2 };
+  var sheet = getSS_().getSheetByName(SHEET_NAMES.MASTER);
+  if (!sheet || sheet.getLastRow() <= 1) return targets;
+
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 4).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i][0]).toUpperCase() !== 'TARGET_MUTU') continue;
+    var k = String(rows[i][1]).toUpperCase();
+    var v = Number(rows[i][2]);
+    if (k === 'THORAX_MAX_MENIT' && !isNaN(v)) targets.thoraxMaxMinutes = v;
+    if (k === 'THORAX_TARGET_PERSEN' && !isNaN(v)) targets.thoraxTargetPercent = v;
+    if (k === 'REJECT_MAX_PERSEN' && !isNaN(v)) targets.rejectMaxPercent = v;
+  }
+  return targets;
+}
+
+function saveDoctor(token, payload) {
+  requirePermission_(token, 'master_data');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var ss = getSS_();
+    var sheet = ss.getSheetByName(SHEET_NAMES.DOCTORS);
+    if (!sheet) { setupDatabase(); sheet = ss.getSheetByName(SHEET_NAMES.DOCTORS); }
+    var nama = String(payload.nama || '').trim();
+    if (!nama) throw new Error('Nama Dokter wajib diisi.');
+    var rows = sheet.getDataRange().getValues();
+    var id = String(payload.id || '').trim();
+    if (id) {
+      for (var i = 1; i < rows.length; i++) {
+        if (String(rows[i][0]) === id) {
+          sheet.getRange(i + 1, 1, 1, 7).setValues([[
+            id, nama, String(payload.nipSip || ''), String(payload.spesialisasi || ''),
+            String(payload.kontak || ''), String(payload.jadwal || ''), payload.statusAktif !== false
+          ]]);
+          return { success: true, master: readMasterData_() };
+        }
+      }
+    }
+    var newId = 'DOK-' + ('000' + sheet.getLastRow()).slice(-3);
+    sheet.appendRow([
+      newId, nama, String(payload.nipSip || ''), String(payload.spesialisasi || 'SMF Radiologi'),
+      String(payload.kontak || ''), String(payload.jadwal || 'On-Call Konsulen 24 Jam'), payload.statusAktif !== false
+    ]);
+    return { success: true, master: readMasterData_() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteDoctor(token, id) {
+  requirePermission_(token, 'master_data');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.DOCTORS);
+    if (!sheet) throw new Error('Sheet MASTER_DOKTER belum ada.');
+    var rows = sheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === String(id)) {
+        sheet.deleteRow(i + 1);
+        return { success: true, master: readMasterData_() };
+      }
+    }
+    throw new Error('Data dokter tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function saveRadiografer(token, payload) {
+  requirePermission_(token, 'master_data');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var ss = getSS_();
+    var sheet = ss.getSheetByName(SHEET_NAMES.RADIOGRAFERS);
+    if (!sheet) { setupDatabase(); sheet = ss.getSheetByName(SHEET_NAMES.RADIOGRAFERS); }
+    var nama = String(payload.nama || '').trim();
+    if (!nama) throw new Error('Nama Radiografer wajib diisi.');
+    var rows = sheet.getDataRange().getValues();
+    var id = String(payload.id || '').trim();
+    if (id) {
+      for (var i = 1; i < rows.length; i++) {
+        if (String(rows[i][0]) === id) {
+          sheet.getRange(i + 1, 1, 1, 7).setValues([[
+            id, nama, String(payload.nipStr || ''), String(payload.jabatan || ''),
+            String(payload.kontak || ''), String(payload.jadwal || ''), payload.statusAktif !== false
+          ]]);
+          return { success: true, master: readMasterData_() };
+        }
+      }
+    }
+    var newId = 'RAD-' + ('000' + sheet.getLastRow()).slice(-3);
+    sheet.appendRow([
+      newId, nama, String(payload.nipStr || ''), String(payload.jabatan || 'Radiografer Pelaksana'),
+      String(payload.kontak || ''), String(payload.jadwal || 'Rotasi SIF 1-3'), payload.statusAktif !== false
+    ]);
+    return { success: true, master: readMasterData_() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteRadiografer(token, id) {
+  requirePermission_(token, 'master_data');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.RADIOGRAFERS);
+    if (!sheet) throw new Error('Sheet MASTER_RADIOGRAFER belum ada.');
+    var rows = sheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === String(id)) {
+        sheet.deleteRow(i + 1);
+        return { success: true, master: readMasterData_() };
+      }
+    }
+    throw new Error('Data radiografer tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function saveModality(token, payload) {
+  requirePermission_(token, 'master_data');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var ss = getSS_();
+    var sheet = ss.getSheetByName(SHEET_NAMES.MODALITIES);
+    if (!sheet) { setupDatabase(); sheet = ss.getSheetByName(SHEET_NAMES.MODALITIES); }
+    var nama = String(payload.nama || '').trim();
+    if (!nama) throw new Error('Nama Modalitas wajib diisi.');
+    var rows = sheet.getDataRange().getValues();
+    var kode = String(payload.kode || '').trim();
+    if (kode) {
+      for (var i = 1; i < rows.length; i++) {
+        if (String(rows[i][0]) === kode) {
+          sheet.getRange(i + 1, 1, 1, 4).setValues([[
+            kode, nama, String(payload.ruangan || ''), payload.statusAktif !== false
+          ]]);
+          return { success: true, master: readMasterData_() };
+        }
+      }
+    }
+    var newKode = 'MOD-' + ('00' + sheet.getLastRow()).slice(-2);
+    sheet.appendRow([newKode, nama, String(payload.ruangan || 'Instalasi Radiologi'), payload.statusAktif !== false]);
+    return { success: true, master: readMasterData_() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteModality(token, kode) {
+  requirePermission_(token, 'master_data');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.MODALITIES);
+    if (!sheet) throw new Error('Sheet MASTER_MODALITAS belum ada.');
+    var rows = sheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === String(kode)) {
+        sheet.deleteRow(i + 1);
+        return { success: true, master: readMasterData_() };
+      }
+    }
+    throw new Error('Data modalitas tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function saveMasterItem(token, payload) {
+  requirePermission_(token, 'master_data');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.MASTER);
+    ensureMasterTarifColumns_(sheet);
+    var cat = String(payload.kategori || 'PEMERIKSAAN').toUpperCase();
+    var nama = String(payload.nama || '').trim();
+    if (!cat || !nama) throw new Error('Kategori dan Nama wajib diisi.');
+
+    var extra = String(payload.atributTambahan || '');
+    var isThorax = payload.isThorax === true;
+    var tarif = Math.max(0, Math.round(Number(payload.tarif || 0)));
+    var kelompok = String(payload.kelompok || '');
+    var kode = String(payload.kode || '').trim();
+
+    if (kode) {
+      var rows = sheet.getDataRange().getValues();
+      for (var i = 1; i < rows.length; i++) {
+        if (String(rows[i][0]).toUpperCase() === cat && String(rows[i][1]) === kode) {
+          sheet.getRange(i + 1, 1, 1, 8).setValues([[cat, kode, nama, extra, isThorax, true, tarif, kelompok]]);
+          return { success: true, master: readMasterData_() };
+        }
+      }
+    }
+
+    var maxSeq = 0;
+    var allRows = sheet.getDataRange().getValues();
+    for (var j = 1; j < allRows.length; j++) {
+      var m = String(allRows[j][1] || '').match(/^EX-(\d+)$/i);
+      if (m) {
+        var n = parseInt(m[1], 10);
+        if (n > maxSeq) maxSeq = n;
+      }
+    }
+    var newKode = kode || ('EX-' + ('000' + (maxSeq + 1)).slice(-3));
+    sheet.appendRow([cat, newKode, nama, extra, isThorax, true, tarif, kelompok]);
+    return { success: true, master: readMasterData_() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Sinkronisasi aman 260 tindakan & tarif resmi Perda Kab. Karawang No. 6 Tahun 2025
+ * ke sheet MASTER_REFERENSI (upsert tanpa menghapus transaksi atau pemeriksaan kustom).
+ * Dapat dijalankan dari tombol Web App maupun langsung dari editor Apps Script.
+ */
+function syncMasterTarifPerda2025(token, replaceLegacy) {
+  if (token) {
+    requirePermission_(token, 'master_data');
+  }
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) throw new Error('Server sedang sibuk. Coba lagi beberapa saat.');
+  try {
+    var ss = getSS_();
+    var sheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+    if (!sheet) {
+      setupDatabase();
+      sheet = ss.getSheetByName(SHEET_NAMES.MASTER);
+    }
+    ensureMasterTarifColumns_(sheet);
+
+    var official = getDefaultPerda2025Exams_();
+    var lastRow = sheet.getLastRow();
+    var existing = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, 8).getValues() : [];
+
+    // Mode Rapikan: ganti HANYA baris PEMERIKSAAN di MASTER_REFERENSI menjadi 260 daftar resmi Perda 2025.
+    // Baris non-PEMERIKSAAN (ASAL_PASIEN, JAMINAN, UKURAN_FILM, ALASAN_REJECT, TARGET_MUTU)
+    // serta sheet MASTER_DOKTER, MASTER_RADIOGRAFER, MASTER_MODALITAS, TRX_PEMERIKSAAN tetap aman.
+    if (replaceLegacy === true) {
+      var keptOther = [];
+      var removedCount = 0;
+      for (var r = 0; r < existing.length; r++) {
+        var rCat = String(existing[r][0] || '').trim().toUpperCase();
+        if (rCat === 'PEMERIKSAAN') {
+          removedCount++;
+        } else if (rCat) {
+          keptOther.push(existing[r]);
+        }
+      }
+      var cleanRows = [];
+      for (var o = 0; o < official.length; o++) {
+        var oCode = 'EX-' + ('000' + (o + 1)).slice(-3);
+        cleanRows.push(['PEMERIKSAAN', oCode, official[o][0], official[o][1], official[o][2], true, official[o][3], official[o][4]]);
+      }
+      var finalRows = cleanRows.concat(keptOther);
+      if (lastRow > 1) {
+        sheet.getRange(2, 1, lastRow - 1, 8).clearContent();
+      }
+      if (finalRows.length > 0) {
+        sheet.getRange(2, 1, finalRows.length, 8).setValues(finalRows);
+      }
+      return {
+        success: true,
+        mode: 'replace',
+        removed: removedCount,
+        updated: 0,
+        added: official.length,
+        total: official.length,
+        master: readMasterData_()
+      };
+    }
+
+    var nameToIdx = {};
+    var officialMap = {};
+    var maxExSeq = 0;
+    for (var i = 0; i < existing.length; i++) {
+      var cat = String(existing[i][0] || '').trim().toUpperCase();
+      var codeStr = String(existing[i][1] || '').trim();
+      var m = codeStr.match(/^EX-(\d+)$/i);
+      if (m) {
+        var seq = parseInt(m[1], 10);
+        if (seq > maxExSeq) maxExSeq = seq;
+      }
+      if (cat === 'PEMERIKSAAN') {
+        var key = String(existing[i][2] || '').trim().toLowerCase();
+        if (key) nameToIdx[key] = i;
+      }
+    }
+
+    var updated = 0;
+    var toAppend = [];
+    for (var k = 0; k < official.length; k++) {
+      var item = official[k];
+      var keyName = String(item[0] || '').trim().toLowerCase();
+      officialMap[keyName] = item;
+      if (nameToIdx[keyName] !== undefined) {
+        var rIdx = nameToIdx[keyName];
+        existing[rIdx][3] = item[1];
+        existing[rIdx][4] = item[2];
+        existing[rIdx][5] = true;
+        existing[rIdx][6] = item[3];
+        existing[rIdx][7] = item[4];
+        updated++;
+      } else {
+        maxExSeq++;
+        var newCode = 'EX-' + ('000' + maxExSeq).slice(-3);
+        toAppend.push(['PEMERIKSAAN', newCode, item[0], item[1], item[2], true, item[3], item[4]]);
+      }
+    }
+
+    // Backfill tarif & kelompok pada baris lama (nama alias) yang masih Rp 0 agar tidak kosong
+    var aliasUpdated = 0;
+    for (var j = 0; j < existing.length; j++) {
+      var jCat = String(existing[j][0] || '').trim().toUpperCase();
+      if (jCat !== 'PEMERIKSAAN') continue;
+      var curTarif = Number(existing[j][6]) || 0;
+      if (curTarif > 0) continue;
+      var jName = String(existing[j][2] || '').trim().toLowerCase();
+      var aliasTarget = LEGACY_EXAM_TARIF_ALIASES_[jName];
+      var matched = aliasTarget ? officialMap[aliasTarget] : null;
+      if (matched) {
+        existing[j][6] = matched[3];
+        if (!String(existing[j][7] || '').trim()) existing[j][7] = matched[4];
+        aliasUpdated++;
+      }
+    }
+
+    if ((updated > 0 || aliasUpdated > 0) && existing.length > 0) {
+      sheet.getRange(2, 1, existing.length, 8).setValues(existing);
+    }
+    if (toAppend.length > 0) {
+      sheet.getRange(lastRow + 1, 1, toAppend.length, 8).setValues(toAppend);
+    }
+
+    return {
+      success: true,
+      mode: 'upsert',
+      updated: updated + aliasUpdated,
+      added: toAppend.length,
+      total: official.length,
+      master: readMasterData_()
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteMasterItem(token, kategori, kodeOrNama) {
+  requirePermission_(token, 'master_data');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.MASTER);
+    var rows = sheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]).toUpperCase() === String(kategori).toUpperCase() &&
+          (String(rows[i][1]) === String(kodeOrNama) || String(rows[i][2]) === String(kodeOrNama))) {
+        sheet.deleteRow(i + 1);
+        return { success: true, master: readMasterData_() };
+      }
+    }
+    throw new Error('Item master tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateQualityTargets(token, targets) {
+  requirePermission_(token, 'master_data');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.MASTER);
+    var rows = sheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]).toUpperCase() !== 'TARGET_MUTU') continue;
+      var k = String(rows[i][1]).toUpperCase();
+      if (k === 'THORAX_MAX_MENIT') sheet.getRange(i + 1, 3).setValue(Number(targets.thoraxMaxMinutes));
+      if (k === 'THORAX_TARGET_PERSEN') sheet.getRange(i + 1, 3).setValue(Number(targets.thoraxTargetPercent));
+      if (k === 'REJECT_MAX_PERSEN') sheet.getRange(i + 1, 3).setValue(Number(targets.rejectMaxPercent));
+    }
+    return { success: true, targets: readQualityTargets_() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ============================================================================
+ * 6. MANAJEMEN USER (PLAIN-TEXT PASSWORD) & MATRIKS HAK AKSES ROLE
+ * ========================================================================== */
+
+function getUsersAndRoles(token) {
+  requirePermission_(token, 'manajemen_user_role');
+  var usersSheet = getSS_().getSheetByName(SHEET_NAMES.USERS);
+  var users = [];
+  if (usersSheet && usersSheet.getLastRow() > 1) {
+    var rows = usersSheet.getRange(2, 1, usersSheet.getLastRow() - 1, 6).getValues();
+    for (var i = 0; i < rows.length; i++) {
+      users.push({
+        username: String(rows[i][0]),
+        password: String(rows[i][1] || ''),
+        namaLengkap: String(rows[i][2]),
+        jabatan: String(rows[i][3]),
+        role: String(rows[i][4]).toUpperCase(),
+        statusAktif: rows[i][5] === true || String(rows[i][5]).toUpperCase() === 'TRUE'
+      });
+    }
+  }
+  return {
+    users: users,
+    rolePermissions: readRolePermissionsMap_()
+  };
+}
+
+function saveUser(token, payload) {
+  requirePermission_(token, 'manajemen_user_role');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.USERS);
+    var uname = String(payload.username || '').trim().toLowerCase();
+    var rawPass = String(payload.password || payload.pin || '').trim();
+    if (!uname || !payload.namaLengkap) throw new Error('Username dan Nama Lengkap wajib diisi.');
+
+    var rows = sheet.getDataRange().getValues();
+    for (var i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]).trim().toLowerCase() === uname) {
+        var finalPass = rawPass ? rawPass : String(rows[i][1]);
+        sheet.getRange(i + 1, 1, 1, 6).setValues([[
+          uname, asSheetText_(finalPass), String(payload.namaLengkap), String(payload.jabatan || ''),
+          String(payload.role || 'RADIOGRAFER').toUpperCase(), payload.statusAktif !== false
+        ]]);
+        return { success: true, data: getUsersAndRoles(token) };
+      }
+    }
+
+    if (rawPass.length < 4) {
+      throw new Error('Password minimal 4 karakter untuk akun baru.');
+    }
+    sheet.appendRow([
+      uname, asSheetText_(rawPass), String(payload.namaLengkap), String(payload.jabatan || ''),
+      String(payload.role || 'RADIOGRAFER').toUpperCase(), payload.statusAktif !== false
+    ]);
+    return { success: true, data: getUsersAndRoles(token) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteUser(token, username) {
+  requirePermission_(token, 'manajemen_user_role');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.USERS);
+    var rows = sheet.getDataRange().getValues();
+    var target = String(username || '').trim().toLowerCase();
+    var activeAdmins = 0;
+    var targetIndex = -1;
+
+    for (var i = 1; i < rows.length; i++) {
+      var u = String(rows[i][0]).trim().toLowerCase();
+      var r = String(rows[i][4]).toUpperCase();
+      var active = rows[i][5] === true || String(rows[i][5]).toUpperCase() === 'TRUE';
+      if (r === 'ADMIN' && active) activeAdmins++;
+      if (u === target) targetIndex = i;
+    }
+    if (targetIndex === -1) throw new Error('Akun tidak ditemukan.');
+    if (String(rows[targetIndex][4]).toUpperCase() === 'ADMIN' && activeAdmins <= 1) {
+      throw new Error('Tidak dapat menghapus satu-satunya akun ADMIN yang aktif.');
+    }
+    sheet.deleteRow(targetIndex + 1);
+    return { success: true, data: getUsersAndRoles(token) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function saveRolePermissions(token, permissionsMatrix) {
+  requirePermission_(token, 'manajemen_user_role');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.ROLES);
+    var roleHeaders = ['Role'].concat(FEATURE_KEYS);
+    sheet.clear();
+    var hRange = sheet.getRange(1, 1, 1, roleHeaders.length);
+    hRange.setValues([roleHeaders]);
+    hRange.setBackground('#0F766E');
+    hRange.setFontColor('#FFFFFF');
+    hRange.setFontWeight('bold');
+    hRange.setHorizontalAlignment('center');
+
+    var roles = ['ADMIN', 'KOORDINATOR', 'RADIOGRAFER', 'MANAJEMEN'];
+    var output = [];
+    roles.forEach(function(role) {
+      var rp = permissionsMatrix[role] || DEFAULT_ROLE_PERMS_[role] || {};
+      var row = [role];
+      FEATURE_KEYS.forEach(function(fk) {
+        if (role === 'ADMIN' && fk === 'manajemen_user_role') {
+          row.push(true);
+        } else {
+          row.push(Boolean(rp[fk]));
+        }
+      });
+      output.push(row);
+    });
+
+    sheet.getRange(2, 1, output.length, roleHeaders.length).setValues(output);
+    return { success: true, rolePermissions: readRolePermissionsMap_() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ============================================================================
+ * 7. ENGINE ANALITIK & GENERATOR DATA LAPORAN (BULANAN / TRIWULAN / TAHUNAN)
+ * ========================================================================== */
+
+function buildTarifLookup_(examList) {
+  var exactMap = {};
+  var normMap = {};
+  function norm_(s) {
+    return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+  // 1. Seed fallback from official Perda 2025 table so revenue works even before user clicks Sync
+  var defaults = getDefaultPerda2025Exams_();
+  for (var d = 0; d < defaults.length; d++) {
+    var dk = String(defaults[d][0] || '').trim().toLowerCase();
+    var dt = Number(defaults[d][3] || 0);
+    if (dk && dt > 0) {
+      exactMap[dk] = dt;
+      normMap[norm_(dk)] = dt;
+    }
+  }
+  // 2. Override with active MASTER_REFERENSI tariffs (respects admin edits)
+  var list = examList || [];
+  for (var i = 0; i < list.length; i++) {
+    var ek = String(list[i].nama || '').trim().toLowerCase();
+    var et = Number(list[i].tarif || 0);
+    if (ek && et > 0) {
+      exactMap[ek] = et;
+      normMap[norm_(ek)] = et;
+    }
+  }
+  return function(examName) {
+    var clean = String(examName || '').trim().toLowerCase();
+    if (!clean) return 0;
+    if (exactMap[clean]) return exactMap[clean];
+    var alias = LEGACY_EXAM_TARIF_ALIASES_[clean];
+    if (alias && exactMap[alias]) return exactMap[alias];
+    var nk = norm_(clean);
+    if (normMap[nk]) return normMap[nk];
+    return 0;
+  };
+}
+
+function resolveTxYearMonth_(t) {
+  if (t.periodeBulan instanceof Date && !isNaN(t.periodeBulan.getTime())) {
+    var pbDate = Utilities.formatDate(t.periodeBulan, TIMEZONE, 'yyyy-MM');
+    var mPbDate = pbDate.match(/^(\d{4})-(\d{2})/);
+    if (mPbDate) return { year: parseInt(mPbDate[1], 10), month: parseInt(mPbDate[2], 10) };
+  }
+  var pb = String(t.periodeBulan || '').trim();
+  var mPb = pb.match(/^(\d{4})-(\d{2})/);
+  if (mPb) return { year: parseInt(mPb[1], 10), month: parseInt(mPb[2], 10) };
+  var tm = String(t.tanggalMasuk || '').trim();
+  var mTm = tm.match(/^(\d{4})-(\d{2})/);
+  if (mTm) return { year: parseInt(mTm[1], 10), month: parseInt(mTm[2], 10) };
+  return { year: Number(t.tahun) || 0, month: 0 };
+}
+
+function getAnalyticsData(token, filter) {
+  requirePermission_(token, 'dashboard');
+  var all = readAllTransactions_();
+  var targets = readQualityTargets_();
+  var masterData = readMasterData_();
+  var getTarif_ = buildTarifLookup_(masterData.pemeriksaan);
+  var f = filter || { periodeTipe: 'Tahunan', tahun: new Date().getFullYear() };
+
+  var annualYear = Number(f.tahun) || new Date().getFullYear();
+  if (f.periodeTipe === 'Bulanan' && f.periodeBulan) {
+    annualYear = Number(String(f.periodeBulan).slice(0, 4)) || annualYear;
+  } else if (f.periodeTipe === 'Kustom' && f.endDate) {
+    annualYear = Number(String(f.endDate).slice(0, 4)) || annualYear;
+  }
+
+  var filtered = all.filter(function(t) {
+    var ym = resolveTxYearMonth_(t);
+    var txBulan = (ym.year && ym.month) ? (ym.year + '-' + ('0' + ym.month).slice(-2)) : t.periodeBulan;
+    var txYear = ym.year || Number(t.tahun);
+    var txTriwulan = t.periodeTriwulan || (ym.month >= 1 && ym.month <= 12 ? getQuarter_(ym.month) : '');
+
+    if (f.periodeTipe === 'Bulanan' && f.periodeBulan) {
+      return txBulan === f.periodeBulan;
+    }
+    if (f.periodeTipe === 'Triwulan' && f.tahun && f.triwulan) {
+      return txYear === Number(f.tahun) && txTriwulan === f.triwulan;
+    }
+    if (f.periodeTipe === 'Tahunan' && f.tahun) {
+      return txYear === Number(f.tahun);
+    }
+    if (f.periodeTipe === 'Kustom' && f.startDate && f.endDate) {
+      return t.tanggalMasuk >= f.startDate && t.tanggalMasuk <= f.endDate;
+    }
+    return true;
+  });
+
+  // 12-Month Breakdown (JANUARI - DESEMBER) untuk 5 Grafik, Pendapatan & 2 Tabel Indikator Mutu
+  var monthNames = ['JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI', 'JULI', 'AGUSTUS', 'SEPTEMBER', 'OKTOBER', 'NOVEMBER', 'DESEMBER'];
+  var monthShorts = ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES'];
+  var jaminanKeys = ['BPJS Kesehatan', 'UHC', 'Umum', 'Global Fund', 'Asuransi', 'Perusahaan', 'Kemenkes RI'];
+  var asalKeys = ['IGD', 'Rawat Inap', 'Rawat Jalan', 'ICU', 'MCU', 'Luar', 'PICU', 'NICU', 'Perina'];
+
+  var monthlyBreakdown = monthNames.map(function(lbl, idx) {
+    var bj = {}; jaminanKeys.forEach(function(k) { bj[k] = 0; });
+    var ba = {}; asalKeys.forEach(function(k) { ba[k] = 0; });
+    return {
+      monthIndex: idx + 1,
+      bulanKey: annualYear + '-' + ('0' + (idx + 1)).slice(-2),
+      label: lbl,
+      shortLabel: monthShorts[idx],
+      total: 0,
+      pendapatan: 0,
+      byShift: { 'SIF 1': 0, 'SIF 2': 0, 'SIF 3': 0 },
+      byUsia: { Balita: 0, Anak: 0, Dewasa: 0, Lansia: 0 },
+      byGender: { 'Laki-laki': 0, Perempuan: 0 },
+      byJaminan: bj,
+      byAsal: ba,
+      thoraxTotal: 0,
+      thoraxSesuai: 0,
+      capaianThorax: 0,
+      thoraxStatus: 'EVALUASI',
+      filmTotal: 0,
+      filmReject: 0,
+      angkaReject: 0,
+      rejectStatus: 'TERCAPAI'
+    };
+  });
+
+  var annThoraxTotal = 0, annThoraxSesuai = 0, annFilmTotal = 0, annFilmReject = 0, annPendapatan = 0;
+  all.forEach(function(t) {
+    var ym = resolveTxYearMonth_(t);
+    if (ym.year !== annualYear) return;
+    var mp = ym.month;
+    if (!mp || mp < 1 || mp > 12) return;
+    var row = monthlyBreakdown[mp - 1];
+    var txTarif = getTarif_(t.jenisPemeriksaan);
+    row.total++;
+    row.pendapatan += txTarif;
+    annPendapatan += txTarif;
+    if (row.byShift[t.sif] !== undefined) row.byShift[t.sif]++;
+    if (row.byUsia[t.kategoriUsia] !== undefined) row.byUsia[t.kategoriUsia]++;
+    if (row.byGender[t.jenisKelamin] !== undefined) row.byGender[t.jenisKelamin]++;
+    row.byJaminan[t.jenisJaminan] = (row.byJaminan[t.jenisJaminan] || 0) + 1;
+    row.byAsal[t.asalPasien] = (row.byAsal[t.asalPasien] || 0) + 1;
+
+    var fTot = Number(t.jmlFilmTerpakai || 0) + Number(t.jmlFilmDitolak || 0);
+    var fRej = Number(t.jmlFilmDitolak || 0);
+    row.filmTotal += fTot; row.filmReject += fRej;
+    annFilmTotal += fTot; annFilmReject += fRej;
+
+    if (t.isThorax && t.statusWaktuTunggu !== 'Menunggu Ekspertise') {
+      row.thoraxTotal++; annThoraxTotal++;
+      if (t.statusWaktuTunggu === 'Sesuai Standar') { row.thoraxSesuai++; annThoraxSesuai++; }
+    }
+  });
+
+  monthlyBreakdown.forEach(function(row) {
+    row.capaianThorax = row.thoraxTotal > 0 ? Math.round((row.thoraxSesuai / row.thoraxTotal) * 10000) / 100 : 0;
+    row.thoraxStatus = (row.thoraxTotal > 0 && row.capaianThorax >= targets.thoraxTargetPercent) ? 'TERCAPAI' : 'EVALUASI';
+    row.angkaReject = row.filmTotal > 0 ? Math.round((row.filmReject / row.filmTotal) * 10000) / 100 : 0;
+    row.rejectStatus = row.angkaReject <= targets.rejectMaxPercent ? 'TERCAPAI' : 'EVALUASI';
+  });
+
+  var annCapaianThorax = annThoraxTotal > 0 ? Math.round((annThoraxSesuai / annThoraxTotal) * 10000) / 100 : 0;
+  var annAngkaReject = annFilmTotal > 0 ? Math.round((annFilmReject / annFilmTotal) * 10000) / 100 : 0;
+
+  var totalKunjungan = filtered.length;
+  var thoraxSelesai = filtered.filter(function(t) {
+    return t.isThorax && t.statusWaktuTunggu !== 'Menunggu Ekspertise';
+  });
+  var thoraxSesuai = thoraxSelesai.filter(function(t) {
+    return t.statusWaktuTunggu === 'Sesuai Standar';
+  });
+  var capaianThorax = thoraxSelesai.length > 0
+    ? Math.round((thoraxSesuai.length / thoraxSelesai.length) * 10000) / 100
+    : 0;
+
+  var totalFilmTerpakai = 0;
+  var totalFilmReject = 0;
+  var totalPendapatan = 0;
+  var byMonth = {};
+  var byAsal = {};
+  var byJaminan = {};
+  var byUsia = { Balita: 0, Anak: 0, Dewasa: 0, Lansia: 0 };
+  var byGender = { 'Laki-laki': 0, 'Perempuan': 0 };
+  var byShift = { 'SIF 1': 0, 'SIF 2': 0, 'SIF 3': 0 };
+  var byModalitas = {};
+  var byPemeriksaan = {};
+  var byAlasanReject = {};
+  var pendapatanByModalitas = {};
+  var pendapatanByJaminan = {};
+
+  filtered.forEach(function(t) {
+    var txTarif = getTarif_(t.jenisPemeriksaan);
+    totalPendapatan += txTarif;
+    totalFilmTerpakai += Number(t.jmlFilmTerpakai || 0);
+    totalFilmReject += Number(t.jmlFilmDitolak || 0);
+
+    var ym = resolveTxYearMonth_(t);
+    var mKey = (ym.year && ym.month) ? (ym.year + '-' + ('0' + ym.month).slice(-2)) : (t.periodeBulan || 'Lainnya');
+    if (!byMonth[mKey]) byMonth[mKey] = { total: 0, pendapatan: 0, thoraxTotal: 0, thoraxSesuai: 0, filmTotal: 0, filmReject: 0 };
+    byMonth[mKey].total++;
+    byMonth[mKey].pendapatan += txTarif;
+    byMonth[mKey].filmTotal += Number(t.jmlFilmTerpakai || 0) + Number(t.jmlFilmDitolak || 0);
+    byMonth[mKey].filmReject += Number(t.jmlFilmDitolak || 0);
+    if (t.isThorax && t.statusWaktuTunggu !== 'Menunggu Ekspertise') {
+      byMonth[mKey].thoraxTotal++;
+      if (t.statusWaktuTunggu === 'Sesuai Standar') byMonth[mKey].thoraxSesuai++;
+    }
+
+    byAsal[t.asalPasien] = (byAsal[t.asalPasien] || 0) + 1;
+    byJaminan[t.jenisJaminan] = (byJaminan[t.jenisJaminan] || 0) + 1;
+    if (byUsia[t.kategoriUsia] !== undefined) byUsia[t.kategoriUsia]++;
+    if (byGender[t.jenisKelamin] !== undefined) byGender[t.jenisKelamin]++;
+    if (byShift[t.sif] !== undefined) byShift[t.sif]++;
+    byModalitas[t.modalitas] = (byModalitas[t.modalitas] || 0) + 1;
+    byPemeriksaan[t.jenisPemeriksaan] = (byPemeriksaan[t.jenisPemeriksaan] || 0) + 1;
+    pendapatanByModalitas[t.modalitas || 'Lainnya'] = (pendapatanByModalitas[t.modalitas || 'Lainnya'] || 0) + txTarif;
+    pendapatanByJaminan[t.jenisJaminan || 'Lainnya'] = (pendapatanByJaminan[t.jenisJaminan || 'Lainnya'] || 0) + txTarif;
+    if (t.statusFilm === 'Reject' && t.alasanReject) {
+      byAlasanReject[t.alasanReject] = (byAlasanReject[t.alasanReject] || 0) + Number(t.jmlFilmDitolak || 1);
+    }
+  });
+
+  var byDay = {};
+  filtered.forEach(function(t) {
+    var dKey = String(t.tanggalMasuk || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dKey)) return;
+    if (!byDay[dKey]) byDay[dKey] = { total: 0, sif1: 0, sif2: 0, sif3: 0, thorax: 0, reject: 0 };
+    byDay[dKey].total++;
+    if (t.sif === 'SIF 1') byDay[dKey].sif1++;
+    else if (t.sif === 'SIF 2') byDay[dKey].sif2++;
+    else if (t.sif === 'SIF 3') byDay[dKey].sif3++;
+    if (t.isThorax) byDay[dKey].thorax++;
+    if (t.statusFilm === 'Reject') byDay[dKey].reject += Math.max(1, Number(t.jmlFilmDitolak || 1));
+  });
+
+  function buildDayPoint_(iso) {
+    var it = byDay[iso] || { total: 0, sif1: 0, sif2: 0, sif3: 0, thorax: 0, reject: 0 };
+    var p = iso.split('-');
+    var fullDate = p.length === 3 ? (p[2] + '/' + p[1] + '/' + p[0]) : iso;
+    return {
+      tanggal: iso,
+      label: fullDate.slice(0, 5),
+      fullDate: fullDate,
+      total: it.total,
+      sif1: it.sif1,
+      sif2: it.sif2,
+      sif3: it.sif3,
+      thorax: it.thorax,
+      reject: it.reject
+    };
+  }
+
+  var dailyTrend = [];
+  var rStart = '', rEnd = '';
+  if (f.periodeTipe === 'Bulanan' && /^\d{4}-\d{2}$/.test(String(f.periodeBulan || ''))) {
+    var bp = String(f.periodeBulan).split('-');
+    var lastD = new Date(Number(bp[0]), Number(bp[1]), 0).getDate();
+    rStart = f.periodeBulan + '-01';
+    rEnd = f.periodeBulan + '-' + ('0' + lastD).slice(-2);
+  } else if (f.periodeTipe === 'Kustom' && f.startDate && f.endDate && f.startDate <= f.endDate) {
+    rStart = String(f.startDate).slice(0, 10);
+    rEnd = String(f.endDate).slice(0, 10);
+  }
+  if (rStart && rEnd) {
+    var sDt = new Date(rStart + 'T00:00:00');
+    var eDt = new Date(rEnd + 'T00:00:00');
+    var span = Math.round((eDt.getTime() - sDt.getTime()) / 86400000);
+    if (!isNaN(span) && span >= 0 && span <= 62) {
+      for (var di = 0; di <= span; di++) {
+        var cur = new Date(sDt.getFullYear(), sDt.getMonth(), sDt.getDate() + di);
+        var cIso = cur.getFullYear() + '-' + ('0' + (cur.getMonth() + 1)).slice(-2) + '-' + ('0' + cur.getDate()).slice(-2);
+        dailyTrend.push(buildDayPoint_(cIso));
+      }
+    }
+  }
+  if (!dailyTrend.length) {
+    dailyTrend = Object.keys(byDay).sort().map(buildDayPoint_);
+  }
+
+  var denomFilm = totalFilmTerpakai + totalFilmReject;
+  var angkaReject = denomFilm > 0 ? Math.round((totalFilmReject / denomFilm) * 10000) / 100 : 0;
+  var rataRataTarif = totalKunjungan > 0 ? Math.round(totalPendapatan / totalKunjungan) : 0;
+
+  var sortedMonths = Object.keys(byMonth).sort();
+  var monthlyTrend = sortedMonths.map(function(m) {
+    var b = byMonth[m];
+    return {
+      bulan: m,
+      total: b.total,
+      pendapatan: b.pendapatan,
+      thoraxTotal: b.thoraxTotal,
+      thoraxSesuai: b.thoraxSesuai,
+      capaianThorax: b.thoraxTotal > 0 ? Math.round((b.thoraxSesuai / b.thoraxTotal) * 10000) / 100 : 0,
+      angkaReject: b.filmTotal > 0 ? Math.round((b.filmReject / b.filmTotal) * 10000) / 100 : 0
+    };
+  });
+
+  var examList = Object.keys(byPemeriksaan).map(function(k) {
+    var tarif = getTarif_(k);
+    var qty = byPemeriksaan[k];
+    return { nama: k, jumlah: qty, tarif: tarif, pendapatan: tarif * qty };
+  }).sort(function(a, b) { return b.jumlah - a.jumlah; });
+
+  var thoraxStatus = (thoraxSelesai.length > 0 && capaianThorax >= targets.thoraxTargetPercent) ? 'TERCAPAI' : 'EVALUASI';
+  var rejectStatus = angkaReject <= targets.rejectMaxPercent ? 'TERCAPAI' : 'EVALUASI';
+
+  var narasi = [];
+  if (thoraxStatus === 'TERCAPAI') {
+    narasi.push('Indikator Waktu Tunggu Foto Thorax mencapai ' + capaianThorax.toFixed(2) + '% (TERCAPAI, melampaui standar >=' + targets.thoraxTargetPercent + '% dengan batas <=' + targets.thoraxMaxMinutes + ' menit).');
+  } else {
+    var gap = Math.max(0, Math.round((targets.thoraxTargetPercent - capaianThorax) * 100) / 100);
+    narasi.push('PERLU EVALUASI: Capaian Waktu Tunggu Foto Thorax sebesar ' + capaianThorax.toFixed(2) + '%, masih kurang ' + gap.toFixed(2) + '% dari standar >=' + targets.thoraxTargetPercent + '%. Direkomendasikan optimalisasi antrean ekspertise dokter radiologi.');
+  }
+  if (rejectStatus === 'TERCAPAI') {
+    narasi.push('Indikator Angka Reject Film terkendali pada ' + angkaReject.toFixed(2) + '% (TERCAPAI, di bawah ambang batas maksimal <=' + targets.rejectMaxPercent + '%).');
+  } else {
+    narasi.push('PERLU EVALUASI: Angka Reject Film sebesar ' + angkaReject.toFixed(2) + '% melebihi ambang batas <=' + targets.rejectMaxPercent + '%. Direkomendasikan supervisi teknik posisi & kalibrasi printer/eksposur.');
+  }
+
+  return {
+    targets: targets,
+    annualYear: annualYear,
+    kpi: {
+      totalKunjungan: totalKunjungan,
+      totalPendapatan: totalPendapatan,
+      rataRataTarif: rataRataTarif,
+      menungguEkspertise: filtered.filter(function(t) { return t.statusWaktuTunggu === 'Menunggu Ekspertise'; }).length,
+      thoraxTotal: thoraxSelesai.length,
+      thoraxSesuai: thoraxSesuai.length,
+      capaianThorax: capaianThorax,
+      thoraxStatus: thoraxStatus,
+      totalFilmTerpakai: totalFilmTerpakai,
+      totalFilmReject: totalFilmReject,
+      angkaReject: angkaReject,
+      rejectStatus: rejectStatus
+    },
+    dailyTrend: dailyTrend,
+    monthlyTrend: monthlyTrend,
+    monthlyBreakdown: monthlyBreakdown,
+    annualQualitySummary: {
+      thoraxTotal: annThoraxTotal,
+      thoraxSesuai: annThoraxSesuai,
+      capaianThorax: annCapaianThorax,
+      thoraxStatus: (annThoraxTotal > 0 && annCapaianThorax >= targets.thoraxTargetPercent) ? 'TERCAPAI' : 'EVALUASI',
+      filmTotal: annFilmTotal,
+      filmReject: annFilmReject,
+      angkaReject: annAngkaReject,
+      rejectStatus: annAngkaReject <= targets.rejectMaxPercent ? 'TERCAPAI' : 'EVALUASI',
+      annualPendapatan: annPendapatan
+    },
+    byAsal: byAsal,
+    byJaminan: byJaminan,
+    byUsia: byUsia,
+    byGender: byGender,
+    byShift: byShift,
+    byModalitas: byModalitas,
+    pendapatanByModalitas: pendapatanByModalitas,
+    pendapatanByJaminan: pendapatanByJaminan,
+    byAlasanReject: byAlasanReject,
+    top10Exams: examList.slice(0, 10),
+    allActiveExams: examList,
+    narasi: narasi
+  };
+}
+
+function logReportGeneration(token, payload) {
+  var user = requirePermission_(token, 'generate_laporan');
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) throw new Error('Server sedang sibuk.');
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.REPORTS);
+    var ts = Utilities.formatDate(new Date(), TIMEZONE, 'dd/MM/yyyy HH:mm') + ' WIB';
+    var idLap = 'LAP-' + Utilities.formatDate(new Date(), TIMEZONE, 'yyyyMMdd-HHmmss');
+    sheet.appendRow([
+      idLap, asSheetText_(ts), String(payload.format || 'PDF'),
+      String(payload.periodeTipe || 'Bulanan'),
+      String(payload.periodeLabel || ''),
+      Number(payload.totalPasien || 0),
+      Number(payload.capaianThorax || 0),
+      Number(payload.angkaReject || 0),
+      user.namaLengkap
+    ]);
+    return { success: true, logs: getReportLogs(token) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getReportLogs(token) {
+  requirePermission_(token, 'generate_laporan');
+  var sheet = getSS_().getSheetByName(SHEET_NAMES.REPORTS);
+  if (!sheet || sheet.getLastRow() <= 1) return [];
+  var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 9).getValues();
+  var out = [];
+  for (var i = rows.length - 1; i >= 0; i--) {
+    out.push({
+      idLaporan: String(rows[i][0]),
+      timestamp: formatCellDateTimeId_(rows[i][1]),
+      format: String(rows[i][2]),
+      periodeTipe: String(rows[i][3]),
+      periodeLabel: String(rows[i][4]),
+      totalPasien: Number(rows[i][5] || 0),
+      capaianThorax: Number(rows[i][6] || 0),
+      angkaReject: Number(rows[i][7] || 0),
+      pembuat: String(rows[i][8])
+    });
+  }
+  return out;
+}
+
+/* ============================================================================
+ * 8. SURVEY INM KEPATUHAN IDENTIFIKASI PASIEN (KHUSUS KOORDINATOR & ADMIN)
+ * ========================================================================== */
+
+function ensureSurveyIdentifikasiSheet_(ss) {
+  return ensureSheetWithHeaders_(ss, SHEET_NAMES.SURVEY_ID, SURVEY_ID_HEADERS, '#0F766E');
+}
+
+function evaluateSurveyIdentifikasiStatus_(tanyaNama, tanyaTglLahir, metodeVerbal, metodeVisual) {
+  var okNama = Boolean(tanyaNama);
+  var okTgl = Boolean(tanyaTglLahir);
+  var okVerbal = Boolean(metodeVerbal);
+  var okVisual = Boolean(metodeVisual);
+  var catatan = 'Tidak Dilakukan';
+  if (okVerbal && okVisual) catatan = 'Verbal & Visual';
+  else if (okVerbal) catatan = 'Verbal';
+  else if (okVisual) catatan = 'Visual';
+  var status = (okNama && okTgl && okVerbal && okVisual) ? 'Patuh' : 'Tidak Patuh';
+  return { catatanVerbalVisual: catatan, statusKepatuhan: status };
+}
+
+function mapRowToSurveyIdentifikasi_(row) {
+  var tglIso = formatCellDate_(row[1]);
+  var pb = formatPeriodeBulan_(row[3], tglIso);
+  var yr = Number(row[4] || 0) || (pb ? Number(pb.slice(0, 4)) : 0);
+  var tanyaNama = String(row[11] || '').toLowerCase() === 'ya' || row[11] === true;
+  var tanyaTglLahir = String(row[12] || '').toLowerCase() === 'ya' || row[12] === true;
+  var metodeVerbal = String(row[13] || '').toLowerCase() === 'ya' || row[13] === true;
+  var metodeVisual = String(row[14] || '').toLowerCase() === 'ya' || row[14] === true;
+  var evalRes = evaluateSurveyIdentifikasiStatus_(tanyaNama, tanyaTglLahir, metodeVerbal, metodeVisual);
+  return {
+    idObservasi: String(row[0] || ''),
+    tanggalObservasi: tglIso,
+    jamObservasi: formatCellTime_(row[2]),
+    periodeBulan: pb,
+    tahun: yr,
+    noRm: String(row[5] || '').replace(/^'+/, ''),
+    namaPasien: String(row[6] || ''),
+    namaPetugas: String(row[7] || ''),
+    profesiPetugas: String(row[8] || 'Petugas Radiologi'),
+    unitRuangan: String(row[9] || 'Radiologi'),
+    momenIdentifikasi: String(row[10] || 'Sebelum Pemeriksaan Pasien'),
+    tanyaNama: tanyaNama,
+    tanyaTglLahir: tanyaTglLahir,
+    metodeVerbal: metodeVerbal,
+    metodeVisual: metodeVisual,
+    catatanVerbalVisual: String(row[15] || '') || evalRes.catatanVerbalVisual,
+    statusKepatuhan: String(row[16] || '') || evalRes.statusKepatuhan,
+    keteranganTambahan: String(row[17] || ''),
+    observerName: String(row[18] || ''),
+    createdAt: formatCellDateTimeId_(row[19])
+  };
+}
+
+function generateNextSurveyId_(sheet, periodeBulan) {
+  var ymClean = String(periodeBulan || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM')).replace(/[^0-9]/g, '').slice(0, 6);
+  var prefix = 'SID-' + ymClean + '-';
+  var maxSeq = 0;
+  var lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (var i = 0; i < ids.length; i++) {
+      var id = String(ids[i][0] || '');
+      if (id.indexOf(prefix) === 0) {
+        var n = parseInt(id.replace(prefix, ''), 10);
+        if (!isNaN(n) && n > maxSeq) maxSeq = n;
+      }
+    }
+  }
+  return maxSeq;
+}
+
+function getSurveyIdentifikasiData(token, filter) {
+  requirePermission_(token, 'survey_identifikasi');
+  var ss = getSS_();
+  var sheet = ensureSurveyIdentifikasiSheet_(ss);
+  var f = filter || {};
+  var targetPeriode = String(f.periodeBulan || '').trim();
+  var startDate = normalizeToIsoDate_(f.startDate || '');
+  var endDate = normalizeToIsoDate_(f.endDate || '');
+
+  var records = [];
+  if (sheet.getLastRow() > 1) {
+    var rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, SURVEY_ID_HEADERS.length).getValues();
+    for (var i = rows.length - 1; i >= 0; i--) {
+      if (!rows[i][0]) continue;
+      var item = mapRowToSurveyIdentifikasi_(rows[i]);
+      var itemDate = String(item.tanggalObservasi || '').slice(0, 10);
+      if (startDate || endDate) {
+        if (!itemDate) continue;
+        if (startDate && itemDate < startDate) continue;
+        if (endDate && itemDate > endDate) continue;
+      } else if (targetPeriode && item.periodeBulan !== targetPeriode) {
+        continue;
+      }
+      records.push(item);
+    }
+  }
+
+  return {
+    records: records,
+    startDate: startDate,
+    endDate: endDate,
+    periodeBulan: targetPeriode
+  };
+}
+
+function saveSurveyIdentifikasiBatch(token, payload) {
+  var user = requirePermission_(token, 'survey_identifikasi');
+  if (!payload) throw new Error('Data observasi tidak valid.');
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk. Silakan coba lagi.');
+
+  try {
+    var ss = getSS_();
+    var sheet = ensureSurveyIdentifikasiSheet_(ss);
+
+    var tglIso = normalizeToIsoDate_(payload.tanggalObservasi || Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd'));
+    if (!tglIso) throw new Error('Tanggal observasi wajib diisi (format dd/mm/yyyy).');
+    var tParts = tglIso.split('-');
+    var tahun = parseInt(tParts[0], 10) || new Date().getFullYear();
+    var periodeBulan = tParts[0] + '-' + tParts[1];
+    var tglDisplay = tParts.length === 3 ? (tParts[2] + '/' + tParts[1] + '/' + tParts[0]) : tglIso;
+    var jamObs = String(payload.jamObservasi || Utilities.formatDate(new Date(), TIMEZONE, 'HH:mm')).slice(0, 5);
+
+    var namaPetugas = String(payload.namaPetugas || '').trim();
+    if (!namaPetugas) throw new Error('Nama Petugas yang diobservasi wajib diisi.');
+
+    var profesiPetugas = String(payload.profesiPetugas || 'Petugas Radiologi').trim();
+    var unitRuangan = String(payload.unitRuangan || 'Radiologi').trim();
+    var noRm = String(payload.noRm || '').trim();
+    var namaPasien = String(payload.namaPasien || '').trim();
+    var tanyaNama = Boolean(payload.tanyaNama);
+    var tanyaTglLahir = Boolean(payload.tanyaTglLahir);
+    var metodeVerbal = Boolean(payload.metodeVerbal);
+    var metodeVisual = Boolean(payload.metodeVisual);
+    var evalRes = evaluateSurveyIdentifikasiStatus_(tanyaNama, tanyaTglLahir, metodeVerbal, metodeVisual);
+    var ketTambahan = String(payload.keteranganTambahan || '').trim();
+    var observerName = String(payload.observerName || user.namaLengkap || user.username).trim();
+    var nowTs = Utilities.formatDate(new Date(), TIMEZONE, 'dd/MM/yyyy HH:mm') + ' WIB';
+
+    var editId = String(payload.idObservasi || '').trim();
+    if (editId) {
+      var momentsEdit = Array.isArray(payload.moments) && payload.moments.length ? payload.moments : [payload.momenIdentifikasi || 'Sebelum Pemeriksaan Pasien'];
+      var momenVal = String(momentsEdit[0] || 'Sebelum Pemeriksaan Pasien').trim();
+      var lastRow = sheet.getLastRow();
+      if (lastRow > 1) {
+        var ids = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+        for (var r = 0; r < ids.length; r++) {
+          if (String(ids[r][0] || '') === editId) {
+            var existingCreated = sheet.getRange(r + 2, 20).getValue();
+            var createdStr = existingCreated ? formatCellDateTimeId_(existingCreated) : nowTs;
+            var updatedRow = [
+              editId,
+              asSheetText_(tglDisplay),
+              asSheetText_(jamObs),
+              asSheetText_(periodeBulan),
+              tahun,
+              asSheetText_(noRm),
+              namaPasien,
+              namaPetugas,
+              profesiPetugas,
+              unitRuangan,
+              momenVal,
+              tanyaNama ? 'Ya' : 'Tidak',
+              tanyaTglLahir ? 'Ya' : 'Tidak',
+              metodeVerbal ? 'Ya' : 'Tidak',
+              metodeVisual ? 'Ya' : 'Tidak',
+              evalRes.catatanVerbalVisual,
+              evalRes.statusKepatuhan,
+              ketTambahan,
+              observerName,
+              asSheetText_(createdStr)
+            ];
+            sheet.getRange(r + 2, 1, 1, SURVEY_ID_HEADERS.length).setValues([updatedRow]);
+            return { success: true, count: 1, updatedId: editId };
+          }
+        }
+      }
+      throw new Error('Data observasi tidak ditemukan untuk diperbarui.');
+    }
+
+    var moments = Array.isArray(payload.moments) ? payload.moments.filter(function(m) { return String(m || '').trim() !== ''; }) : [];
+    if (!moments.length) {
+      throw new Error('Pilih minimal 1 Momen Identifikasi Pasien.');
+    }
+
+    var ymClean = periodeBulan.replace(/[^0-9]/g, '').slice(0, 6);
+    var seq = generateNextSurveyId_(sheet, periodeBulan);
+    var newRows = [];
+    for (var mi = 0; mi < moments.length; mi++) {
+      seq++;
+      var newId = 'SID-' + ymClean + '-' + ('0000' + seq).slice(-4);
+      newRows.push([
+        newId,
+        asSheetText_(tglDisplay),
+        asSheetText_(jamObs),
+        asSheetText_(periodeBulan),
+        tahun,
+        asSheetText_(noRm),
+        namaPasien,
+        namaPetugas,
+        profesiPetugas,
+        unitRuangan,
+        String(moments[mi]).trim(),
+        tanyaNama ? 'Ya' : 'Tidak',
+        tanyaTglLahir ? 'Ya' : 'Tidak',
+        metodeVerbal ? 'Ya' : 'Tidak',
+        metodeVisual ? 'Ya' : 'Tidak',
+        evalRes.catatanVerbalVisual,
+        evalRes.statusKepatuhan,
+        ketTambahan,
+        observerName,
+        asSheetText_(nowTs)
+      ]);
+    }
+    var startRow = sheet.getLastRow() + 1;
+    sheet.getRange(startRow, 1, newRows.length, SURVEY_ID_HEADERS.length).setValues(newRows);
+    return { success: true, count: newRows.length };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteSurveyIdentifikasi(token, idObservasi) {
+  requirePermission_(token, 'survey_identifikasi');
+  var targetId = String(idObservasi || '').trim();
+  if (!targetId) throw new Error('ID Observasi tidak valid.');
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(15000)) throw new Error('Server sedang sibuk. Silakan coba lagi.');
+
+  try {
+    var sheet = getSS_().getSheetByName(SHEET_NAMES.SURVEY_ID);
+    if (!sheet || sheet.getLastRow() <= 1) throw new Error('Data observasi tidak ditemukan.');
+    var ids = sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues();
+    for (var i = 0; i < ids.length; i++) {
+      if (String(ids[i][0] || '') === targetId) {
+        sheet.deleteRow(i + 2);
+        return { success: true, deletedId: targetId };
+      }
+    }
+    throw new Error('Data observasi tidak ditemukan.');
+  } finally {
+    lock.releaseLock();
+  }
+}

@@ -1421,6 +1421,7 @@ export function buildRanapReportDataset(
       ['Turn Over Interval (TOI)', `${eff.toi} Hari`, `${s.toiMin} – ${s.toiMax} Hari`, 'Rata-rata jeda tempat tidur kosong'],
       ['Bed Turn Over (BTO Setahunkan)', `${eff.btoAnnualized}x / Tahun`, `${s.btoMinThn} – ${s.btoMaxThn}x`, `Admisi: ${eff.pasienMasuk} · Pulang: ${eff.pasienKeluarTotal}`],
       ['Net Death Rate (NDR) / Gross Death Rate (GDR)', `${eff.ndr}‰ / ${eff.gdr}‰`, `<= ${s.ndrMaxPermil}‰ / <= ${s.gdrMaxPermil}‰`, 'Pemantauan keselamatan klinis'],
+      ['Kepatuhan Sensus Harian 3 Shift (SHRI)', `${analytics.sensusCompliance.pct}% (${analytics.sensusCompliance.filled}/${analytics.sensusCompliance.expected})`, '>= 95% (3 Shift/Hari)', `Basis Hari Perawatan: ${analytics.sensusCompliance.hpSource}`],
       ['Bayi Rawat Gabung (Non-BOR Kemenkes)', `${bayi.totalPeriode} Bayi`, 'Terpisah dari Bed Dewasa', `Normal: ${bayi.normalPeriode} · SC: ${bayi.scPeriode} · Aktif: ${bayi.aktifSaatIni}`],
       ['Asuhan & 5 Kinerja Zona Fatmawati (Z01)', `${fatmawatiKinerja.totalAsuhan} Asuhan / ${fatmawatiKinerja.totalKinerja} Poin`, 'Bebas PII (terdeduplikasi)', `Checklist: ${fmtFtmPct(fatmawatiKinerja.avgChecklistPct)} · SOAP: ${fmtFtmPct(fatmawatiKinerja.soapLengkapPct)}`],
     ],
@@ -1489,8 +1490,9 @@ export function buildRanapReportDataset(
     columns: ['No', 'Parameter Keselamatan & Kepatuhan Klinis', 'Capaian', 'Target', 'Status'],
     rows: [
       ['1', 'Kelengkapan Asesmen Awal Medis <= 24 Jam', `${analytics.asesmenAwalTotal.pct}% (${analytics.asesmenAwalTotal.num}/${analytics.asesmenAwalTotal.denum})`, '>= 95%', analytics.asesmenAwalTotal.pct >= 95 ? 'TERCAPAI' : 'EVALUASI'],
-      ['2', 'Bayi Rawat Gabung Pulang Bersama Ibu / Rujuk Intensif', `Pulang: ${bayi.pulangBersamaIbu} · Perina/NICU: ${bayi.pindahPerina}/${bayi.pindahNicu}`, 'Terpantau 100%', 'TERPANTAU'],
-      ['3', 'Kejadian Tidak Diharapkan (KTD) / Sentinel Rawat Inap', '0 Kejadian', '0 Kejadian', 'NIHIL'],
+      ['2', 'Kepatuhan Konfirmasi Sensus 3 Shift Harian (SHRI)', `${analytics.sensusCompliance.pct}% (${analytics.sensusCompliance.filled}/${analytics.sensusCompliance.expected} shift)`, '>= 95%', analytics.sensusCompliance.pct >= 95 ? 'TERCAPAI' : 'EVALUASI'],
+      ['3', 'Bayi Rawat Gabung Pulang Bersama Ibu / Rujuk Intensif', `Pulang: ${bayi.pulangBersamaIbu} · Perina/NICU: ${bayi.pindahPerina}/${bayi.pindahNicu}`, 'Terpantau 100%', 'TERPANTAU'],
+      ['4', 'Kejadian Tidak Diharapkan (KTD) / Sentinel Rawat Inap', '0 Kejadian', '0 Kejadian', 'NIHIL'],
     ],
     centerAlignCols: [0, 2, 3, 4],
   };

@@ -177,15 +177,34 @@ export function RadiologiDashboardPanel({
     [monthlyBreakdown]
   );
 
+  const toRevEntries = (src: unknown): Array<[string, number]> => {
+    if (!src) return [];
+    if (Array.isArray(src)) {
+      return src
+        .map((item) => {
+          if (item && typeof item === 'object' && 'name' in item && 'value' in item) {
+            return [String((item as { name: unknown }).name), Number((item as { value: unknown }).value) || 0] as [string, number];
+          }
+          return null;
+        })
+        .filter((x): x is [string, number] => Boolean(x))
+        .sort((a, b) => b[1] - a[1]);
+    }
+    if (typeof src === 'object') {
+      return Object.entries(src as Record<string, unknown>)
+        .map(([k, v]) => [k, Number(v) || 0] as [string, number])
+        .sort((a, b) => b[1] - a[1]);
+    }
+    return [];
+  };
+
   const revenueByModEntries = useMemo(
-    () =>
-      Object.entries(analytics.pendapatanByModalitas || {}).sort((a, b) => b[1] - a[1]),
+    () => toRevEntries(analytics.pendapatanByModalitas),
     [analytics.pendapatanByModalitas]
   );
 
   const revenueByJaminanEntries = useMemo(
-    () =>
-      Object.entries(analytics.pendapatanByJaminan || {}).sort((a, b) => b[1] - a[1]),
+    () => toRevEntries(analytics.pendapatanByJaminan),
     [analytics.pendapatanByJaminan]
   );
 

@@ -39,6 +39,7 @@ DECLARE
     'ranap_bayi_rawat_gabung',
     'ranap_quality_logs',
     'ranap_shift_census',
+    'ranap_sensus_shift',
     'ranap_episodes',
     'ipi_skp_logs',
     'ipi_logs',

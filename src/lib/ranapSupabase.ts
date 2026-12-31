@@ -13,6 +13,7 @@ import type {
   RanapEpisode,
   RanapPublicTvSummary,
   RanapQualityLog,
+  RanapSensusShift,
   RanapSettings,
   RanapZoneCode,
   ShiftCode,
@@ -289,17 +290,51 @@ function mapSettings(row?: Record<string, unknown> | null): RanapSettings {
   };
 }
 
+function mapSensusShift(row: Record<string, unknown>): RanapSensusShift {
+  const kodeZona = String(row.kode_zona || 'Z01') as RanapZoneCode;
+  const tanggal = String(row.tanggal || '').slice(0, 10);
+  return {
+    id: String(row.id || ''),
+    tanggal,
+    periodeBulan: String(row.periode_bulan || tanggal.slice(0, 7)),
+    periodeTriwulan: String(row.periode_triwulan || getQuarterFromIso(tanggal)),
+    tahun: Number(row.tahun || Number(tanggal.slice(0, 4)) || new Date().getFullYear()),
+    kodeZona,
+    namaZona: String(row.nama_zona || RANAP_ZONE_MAP[kodeZona]?.nama || kodeZona),
+    sif: (String(row.sif || 'SIF 1') as ShiftCode),
+    petugasPj: String(row.petugas_pj || ''),
+    pasienAwal: Number(row.pasien_awal || 0),
+    pasienMasuk: Number(row.pasien_masuk || 0),
+    pindahMasuk: Number(row.pindah_masuk || 0),
+    pulangHidup: Number(row.pulang_hidup || 0),
+    pulangAps: Number(row.pulang_aps || 0),
+    dirujuk: Number(row.dirujuk || 0),
+    meninggalKurang48: Number(row.meninggal_kurang_48 || 0),
+    meninggalLebih48: Number(row.meninggal_lebih_48 || 0),
+    pindahKeluar: Number(row.pindah_keluar || 0),
+    pasienSisaAkhir: Number(row.pasien_sisa_akhir || 0),
+    statusKonfirmasi: String(row.status_konfirmasi || '').toLowerCase().includes('nihil')
+      ? 'Nihil - Tidak Ada Mutasi'
+      : 'Terkonfirmasi - Ada Pasien/Mutasi',
+    catatanOperan: String(row.catatan_operan || ''),
+    timestampKonfirmasi: String(row.timestamp_konfirmasi || row.updated_at || new Date().toISOString()),
+  };
+}
+
 export async function fetchPublicRanapTvSupabase(): Promise<RanapPublicTvSummary> {
   const sb = requireClient();
-  const { data, error } = await sb.rpc('get_public_ranap_tv_summary');
-  if (error) {
+  const [bedsRpc, extrasRpc] = await Promise.all([
+    sb.rpc('get_public_ranap_tv_summary'),
+    sb.rpc('get_public_ranap_tv_extras'),
+  ]);
+  if (bedsRpc.error) {
     throw new Error(
-      error.message.includes('get_public_ranap_tv_summary')
+      bedsRpc.error.message.includes('get_public_ranap_tv_summary')
         ? 'Layar TV publik belum aktif di Supabase. Jalankan file supabase_seed_ranap.sql di SQL Editor Supabase.'
-        : error.message
+        : bedsRpc.error.message
     );
   }
-  const rows = (data || []) as Record<string, unknown>[];
+  const rows = (bedsRpc.data || []) as Record<string, unknown>[];
   const beds: RanapBed[] =
     rows.length > 0
       ? rows.map((r) => ({
@@ -317,17 +352,44 @@ export async function fetchPublicRanapTvSupabase(): Promise<RanapPublicTvSummary
           updatedAt: String(r.updated_at || new Date().toISOString()),
         }))
       : buildInitialRanapBeds();
-  return buildPublicTvSummary(beds);
+
+  const summary = buildPublicTvSummary(beds);
+  if (!extrasRpc.error && Array.isArray(extrasRpc.data)) {
+    const extRows = extrasRpc.data as Array<{
+      kode_zona?: string;
+      rencana_pulang?: number;
+      bayi_rawat_gabung?: number;
+    }>;
+    let totRp = 0;
+    let totBayi = 0;
+    const mapExt = new Map<string, { rp: number; bayi: number }>();
+    for (const r of extRows) {
+      const k = String(r.kode_zona || '');
+      const rp = Number(r.rencana_pulang || 0);
+      const bayi = Number(r.bayi_rawat_gabung || 0);
+      mapExt.set(k, { rp, bayi });
+      totRp += rp;
+      totBayi += bayi;
+    }
+    summary.totals.rencanaPulang = totRp;
+    summary.totals.bayiRawatGabung = totBayi;
+    summary.zones = summary.zones.map((z) => {
+      const e = mapExt.get(z.kodeZona);
+      return e ? { ...z, rencanaPulang: e.rp, bayiRawatGabung: e.bayi } : z;
+    });
+  }
+  return summary;
 }
 
 async function loadRanapBundle(): Promise<RanapBootstrapBundle> {
   const sb = requireClient();
-  const [bedsRes, epsRes, qRes, setRes, bayiRes] = await Promise.all([
+  const [bedsRes, epsRes, qRes, setRes, bayiRes, sensusRes] = await Promise.all([
     sb.from('ranap_beds').select('*').order('kode_bed', { ascending: true }),
     sb.from('ranap_episodes').select('*').order('tgl_masuk', { ascending: false }).limit(2000),
     sb.from('ranap_quality_logs').select('*').order('tanggal', { ascending: false }).limit(1000),
     sb.from('ranap_settings').select('*').eq('id', 'DEFAULT').maybeSingle(),
     sb.from('ranap_bayi_rawat_gabung').select('*').order('created_at', { ascending: false }).limit(1000),
+    sb.from('ranap_sensus_shift').select('*').order('tanggal', { ascending: false }).limit(2000),
   ]);
   if (bedsRes.error) {
     throw new Error(
@@ -344,6 +406,9 @@ async function loadRanapBundle(): Promise<RanapBootstrapBundle> {
     settingsRow?.custom_references && typeof settingsRow.custom_references === 'object'
       ? (settingsRow.custom_references as Record<string, unknown>)
       : {};
+  const sensusShifts: RanapSensusShift[] = sensusRes.error
+    ? (Array.isArray(customJson.sensusShifts) ? (customJson.sensusShifts as RanapSensusShift[]) : [])
+    : ((sensusRes.data || []) as Record<string, unknown>[]).map(mapSensusShift);
   const asuhanFatmawati = Array.isArray(customJson.asuhanFatmawati)
     ? (customJson.asuhanFatmawati as FatmawatiAsuhanRecord[])
     : [];
@@ -355,6 +420,7 @@ async function loadRanapBundle(): Promise<RanapBootstrapBundle> {
     beds: ((bedsRes.data || []) as Record<string, unknown>[]).map(mapBed),
     episodes,
     qualityLogs: ((qRes.data || []) as Record<string, unknown>[]).map(mapQualityLog),
+    sensusShifts,
     bayiRawatGabung,
     asuhanFatmawati,
     fatmawatiTargets,
@@ -1135,6 +1201,140 @@ export async function handleRanapSupabaseRequest<T>(
       .eq('id', 'DEFAULT');
     if (error) throw new Error(error.message);
     return { ranap: await loadRanapBundle(), message: 'Target bulanan 5 Kinerja Fatmawati tersimpan.' } as unknown as T;
+  }
+
+  // --- SENSUS HARIAN RAWAT INAP (SHRI) & MATRIKS 3 SHIFT ---
+  if (rawPath === '/api/ranap/sensus' && method === 'POST') {
+    const tanggal = String(body.tanggal || getTodayWibIso()).slice(0, 10);
+    const kodeZona = String(body.kodeZona || '').trim() as RanapZoneCode;
+    if (!RANAP_ZONE_MAP[kodeZona]) {
+      throw new Error('Kode zona tidak valid (Z01–Z05).');
+    }
+    if (!canWriteRanapZone(user, kodeZona)) {
+      throw new Error(`Akses ditolak: Anda hanya dapat mengisi sensus pada zona Anda (${RANAP_ZONE_MAP[kodeZona].nama}).`);
+    }
+    const validShifts: ShiftCode[] = ['SIF 1', 'SIF 2', 'SIF 3'];
+    const sif = validShifts.includes(body.sif as ShiftCode) ? (body.sif as ShiftCode) : 'SIF 1';
+    const toCount = (v: unknown) => {
+      const n = Number(v ?? 0);
+      return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+    };
+    const pasienAwal = toCount(body.pasienAwal);
+    const pasienMasuk = toCount(body.pasienMasuk);
+    const pindahMasuk = toCount(body.pindahMasuk);
+    const pulangHidup = toCount(body.pulangHidup);
+    const pulangAps = toCount(body.pulangAps);
+    const dirujuk = toCount(body.dirujuk);
+    const meninggalKurang48 = toCount(body.meninggalKurang48);
+    const meninggalLebih48 = toCount(body.meninggalLebih48);
+    const pindahKeluar = toCount(body.pindahKeluar);
+    const pasienSisaAkhir = Math.max(
+      0,
+      pasienAwal +
+        pasienMasuk +
+        pindahMasuk -
+        (pulangHidup + pulangAps + dirujuk + meninggalKurang48 + meninggalLebih48 + pindahKeluar)
+    );
+    const statusKonfirmasi: RanapSensusShift['statusKonfirmasi'] = String(body.statusKonfirmasi || '')
+      .toLowerCase()
+      .includes('nihil')
+      ? 'Nihil - Tidak Ada Mutasi'
+      : 'Terkonfirmasi - Ada Pasien/Mutasi';
+
+    const id = `SNS-${tanggal.replace(/-/g, '')}-${kodeZona}-${sif.replace(/\s+/g, '')}`;
+    const nowIso = new Date().toISOString();
+    const record: RanapSensusShift = {
+      id,
+      tanggal,
+      periodeBulan: tanggal.slice(0, 7),
+      periodeTriwulan: getQuarterFromIso(tanggal),
+      tahun: Number(tanggal.slice(0, 4)) || new Date().getFullYear(),
+      kodeZona,
+      namaZona: RANAP_ZONE_MAP[kodeZona].nama,
+      sif,
+      petugasPj: String(body.petugasPj || user.namaLengkap || 'Petugas').trim(),
+      pasienAwal,
+      pasienMasuk,
+      pindahMasuk,
+      pulangHidup,
+      pulangAps,
+      dirujuk,
+      meninggalKurang48,
+      meninggalLebih48,
+      pindahKeluar,
+      pasienSisaAkhir,
+      statusKonfirmasi,
+      catatanOperan: String(body.catatanOperan || '').trim(),
+      timestampKonfirmasi: nowIso,
+    };
+
+    const { error } = await sb.from('ranap_sensus_shift').upsert(
+      {
+        id: record.id,
+        tanggal: record.tanggal,
+        periode_bulan: record.periodeBulan,
+        periode_triwulan: record.periodeTriwulan,
+        tahun: record.tahun,
+        kode_zona: record.kodeZona,
+        nama_zona: record.namaZona,
+        sif: record.sif,
+        petugas_pj: record.petugasPj,
+        pasien_awal: record.pasienAwal,
+        pasien_masuk: record.pasienMasuk,
+        pindah_masuk: record.pindahMasuk,
+        pulang_hidup: record.pulangHidup,
+        pulang_aps: record.pulangAps,
+        dirujuk: record.dirujuk,
+        meninggal_kurang_48: record.meninggalKurang48,
+        meninggal_lebih_48: record.meninggalLebih48,
+        pindah_keluar: record.pindahKeluar,
+        pasien_sisa_akhir: record.pasienSisaAkhir,
+        status_konfirmasi: record.statusKonfirmasi,
+        catatan_operan: record.catatanOperan,
+        timestamp_konfirmasi: record.timestampKonfirmasi,
+        updated_at: nowIso,
+      },
+      { onConflict: 'tanggal,kode_zona,sif' }
+    );
+
+    if (error) {
+      // Fallback ke custom_references jika tabel ranap_sensus_shift belum dimigrasi
+      if (error.message.includes('ranap_sensus_shift')) {
+        const { data: prevSet } = await sb
+          .from('ranap_settings')
+          .select('custom_references')
+          .eq('id', 'DEFAULT')
+          .maybeSingle();
+        const prevCustom =
+          prevSet?.custom_references && typeof prevSet.custom_references === 'object'
+            ? (prevSet.custom_references as Record<string, unknown>)
+            : {};
+        const prevList = Array.isArray(prevCustom.sensusShifts)
+          ? [...(prevCustom.sensusShifts as RanapSensusShift[])]
+          : [];
+        const idx = prevList.findIndex(
+          (x) => x.tanggal === record.tanggal && x.kodeZona === record.kodeZona && x.sif === record.sif
+        );
+        if (idx >= 0) prevList[idx] = record;
+        else prevList.unshift(record);
+        const { error: fbErr } = await sb
+          .from('ranap_settings')
+          .update({
+            custom_references: { ...prevCustom, sensusShifts: prevList },
+            updated_at: nowIso,
+          })
+          .eq('id', 'DEFAULT');
+        if (fbErr) throw new Error(fbErr.message);
+      } else {
+        throw new Error(error.message);
+      }
+    }
+
+    return {
+      ranap: await loadRanapBundle(),
+      sensus: record,
+      message: `Sensus ${record.namaZona} · ${record.sif} (${record.tanggal}) berhasil dikonfirmasi (Sisa: ${record.pasienSisaAkhir}).`,
+    } as unknown as T;
   }
 
   return null;

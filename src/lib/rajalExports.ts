@@ -10,6 +10,14 @@ import type {
   RajalVisit,
 } from '../shared/types';
 import { formatDmy, formatIndoDateTime } from '../shared/dateUtils';
+import {
+  addOfficialPptxContentHeader,
+  addOfficialPptxCoverLogos,
+  addOfficialPptxFooter,
+  drawOfficialRsudKopPdf,
+  drawOfficialSignaturePdf,
+  getOfficialLogosDataUrls,
+} from './officialLetterhead';
 
 function fmtPct(v: number | null): string {
   return v === null ? '-' : `${v.toFixed(1)}%`;
@@ -29,14 +37,15 @@ function sanitizeCsvCell(raw: unknown): string {
   return `"${trimmed.replace(/"/g, '""')}"`;
 }
 
-export function exportRajalPdfA4(
+export async function exportRajalPdfA4(
   analytics: RajalAnalyticsResult,
   polis: RajalPoli[],
   logs: RajalSkpKendalaLog[],
   signatories: RajalReportSignatories,
   periodLabel: string
-): void {
+): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const logos = await getOfficialLogosDataUrls();
   const printedAt = formatIndoDateTime(new Date().toISOString());
   const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
   const selectedPoliObj =
@@ -45,43 +54,18 @@ export function exportRajalPdfA4(
       : polis.find((p) => p.kodePoli === analytics.selectedPoli);
   const scopeLabel = selectedPoliObj
     ? selectedPoliObj.namaPoli.toUpperCase()
-    : 'SELURUH 9 POLIKLINIK & ADMISSION RAWAT JALAN';
+    : 'INSTALASI RAWAT JALAN (9 POLIKLINIK & ADMISSION)';
 
-  // Letterhead
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(21, 128, 61);
-  doc.text('PEMERINTAH KABUPATEN KARAWANG · DINAS KESEHATAN', 105, 12, { align: 'center' });
-  doc.setFontSize(14);
-  doc.setTextColor(15, 30, 23);
-  doc.text('RSUD RENGASDENGKLOK', 105, 18.5, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  doc.text(
-    'Jl. Tugu Proklamasi Desa Amansari, Kec. Rengasdengklok, Karawang · Data Agregat Teranonimisasi (Zero-PII)',
-    105,
-    23.5,
-    { align: 'center' }
-  );
-  doc.setDrawColor(21, 128, 61);
-  doc.setLineWidth(0.7);
-  doc.line(14, 26.5, 196, 26.5);
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(11);
-  doc.setTextColor(15, 30, 23);
-  doc.text('LAPORAN KINERJA & MUTU INSTALASI RAWAT JALAN', 105, 33.5, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(71, 85, 105);
-  doc.text(`${scopeLabel}  |  Periode: ${periodLabel}  |  Dicetak: ${printedAt}`, 105, 38.5, {
-    align: 'center',
+  const kopEndY = drawOfficialRsudKopPdf(doc, logos, {
+    reportTitle: 'LAPORAN KINERJA & MUTU INSTALASI RAWAT JALAN',
+    unitName: scopeLabel,
+    periodLabel,
+    printedAt,
   });
 
   // Table 1: KPI Utama
   autoTable(doc, {
-    startY: 43,
+    startY: kopEndY,
     head: [['Indikator Utama Mutu Rawat Jalan', 'Capaian', 'Rincian (N/D)', 'Target Resmi', 'Status']],
     body: [
       [
@@ -255,20 +239,20 @@ export function exportRajalPdfA4(
   );
   doc.text(rtlLines, 14, y5 + 5);
 
-  const sigY = Math.min(252, y5 + 14 + rtlLines.length * 4.2);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.5);
-  doc.setTextColor(15, 30, 23);
-  doc.text(`Rengasdengklok, ${todayDmy}`, 152, sigY, { align: 'center' });
-  doc.text(signatories.jabatanMengetahui || 'Mengetahui,', 50, sigY + 5, { align: 'center' });
-  doc.text(signatories.jabatanPembuat || 'Pembuat Laporan,', 152, sigY + 5, { align: 'center' });
-  doc.setFont('helvetica', 'bold');
-  doc.text(signatories.namaMengetahui || '(........................................)', 50, sigY + 22, { align: 'center' });
-  doc.text(signatories.namaPembuat || '(........................................)', 152, sigY + 22, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.5);
-  if (signatories.nipMengetahui) doc.text(`NIP. ${signatories.nipMengetahui}`, 50, sigY + 26, { align: 'center' });
-  if (signatories.nipPembuat) doc.text(`NIP. ${signatories.nipPembuat}`, 152, sigY + 26, { align: 'center' });
+  const sigStartY = y5 + 8 + rtlLines.length * 4.2;
+  drawOfficialSignaturePdf(
+    doc,
+    sigStartY,
+    {
+      mengetahuiJabatan: signatories.jabatanMengetahui || 'Direktur RSUD Rengasdengklok',
+      mengetahuiNama: signatories.namaMengetahui || '(........................................)',
+      mengetahuiNip: signatories.nipMengetahui ? `NIP. ${signatories.nipMengetahui.replace(/^NIP\.?\s*/i, '')}` : '',
+      pembuatJabatan: signatories.jabatanPembuat || 'Kepala Instalasi Rawat Jalan',
+      pembuatNama: signatories.namaPembuat || '(........................................)',
+      pembuatNip: signatories.nipPembuat ? `NIP. ${signatories.nipPembuat.replace(/^NIP\.?\s*/i, '')}` : '',
+    },
+    todayDmy
+  );
 
   doc.save(`Laporan_Mutu_Rawat_Jalan_${safePdfFile(periodLabel)}.pdf`);
 }
@@ -285,10 +269,10 @@ export async function exportRajalPptx11Slides(
   pptx.author = 'RSUD Rengasdengklok';
   pptx.subject = 'Laporan Eksekutif Instalasi Rawat Jalan';
   pptx.title = `Laporan Rawat Jalan ${periodLabel}`;
+  const logos = await getOfficialLogosDataUrls();
 
   const EMERALD = '064E3B';
   const GREEN = '15803D';
-  const LIGHT_BG = 'F6FAF7';
   const TEXT = '0F1E17';
   const MUTED = '475569';
   const BORDER = 'DCE5DF';
@@ -302,90 +286,67 @@ export async function exportRajalPptx11Slides(
     : '9 Poliklinik & Admission Rawat Jalan';
 
   const addHeader = (slide: PptxGenJS.Slide, num: number, title: string, subtitle?: string) => {
-    slide.background = { color: LIGHT_BG };
-    slide.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: 10, h: 0.72, fill: { color: EMERALD } });
-    slide.addText(title, {
-      x: 0.45,
-      y: 0.14,
-      w: 7.9,
-      h: 0.42,
-      fontSize: 18,
-      bold: true,
-      color: 'FFFFFF',
-      fontFace: 'Arial',
-    });
-    slide.addText(`${num} / 11`, {
-      x: 8.6,
-      y: 0.2,
-      w: 0.95,
-      h: 0.3,
-      fontSize: 10,
-      bold: true,
-      color: 'A7F3D0',
-      align: 'right',
-      fontFace: 'Arial',
-    });
-    if (subtitle) {
-      slide.addText(subtitle, {
-        x: 0.45,
-        y: 0.84,
-        w: 9.1,
-        h: 0.28,
-        fontSize: 10,
-        color: MUTED,
-        fontFace: 'Arial',
-      });
-    }
-    slide.addText(`RSUD Rengasdengklok · Laporan Agregat Zero-PII · ${periodLabel}`, {
-      x: 0.45,
-      y: 5.28,
-      w: 9.1,
-      h: 0.25,
-      fontSize: 8,
-      color: MUTED,
-      fontFace: 'Arial',
-    });
+    addOfficialPptxContentHeader(
+      slide,
+      logos,
+      title,
+      subtitle || `Instalasi Rawat Jalan · ${scopeLabel} · Periode ${periodLabel}`
+    );
+    addOfficialPptxFooter(slide, 'Instalasi Rawat Jalan', periodLabel, num, 11);
   };
 
   // Slide 1: Cover
   const s1 = pptx.addSlide();
   s1.background = { color: EMERALD };
+  addOfficialPptxCoverLogos(s1, logos);
   s1.addShape(pptx.ShapeType.rect, { x: 0, y: 4.95, w: 10, h: 0.68, fill: { color: GREEN } });
   s1.addText('PEMERINTAH KABUPATEN KARAWANG · DINAS KESEHATAN', {
-    x: 0.7,
-    y: 1.0,
-    w: 8.6,
-    h: 0.35,
-    fontSize: 11,
+    x: 1.75,
+    y: 0.52,
+    w: 6.5,
+    h: 0.3,
+    fontSize: 10,
     bold: true,
     color: 'A7F3D0',
+    align: 'center',
+    fontFace: 'Arial',
+  });
+  s1.addText('RSUD RENGASDENGKLOK', {
+    x: 1.75,
+    y: 0.84,
+    w: 6.5,
+    h: 0.38,
+    fontSize: 15,
+    bold: true,
+    color: 'FFFFFF',
+    align: 'center',
     fontFace: 'Arial',
   });
   s1.addText('Laporan Eksekutif\nInstalasi Rawat Jalan', {
     x: 0.7,
-    y: 1.5,
+    y: 1.7,
     w: 8.6,
-    h: 1.7,
-    fontSize: 36,
+    h: 1.55,
+    fontSize: 34,
     bold: true,
     color: 'FFFFFF',
     fontFace: 'Arial',
   });
-  s1.addText(`RSUD Rengasdengklok · ${scopeLabel}`, {
+  s1.addText(`Cakupan: ${scopeLabel}`, {
     x: 0.7,
-    y: 3.35,
+    y: 3.45,
     w: 8.6,
     h: 0.4,
-    fontSize: 16,
+    fontSize: 15,
     color: 'ECFDF5',
     fontFace: 'Arial',
   });
-  s1.addText(`Periode: ${periodLabel}   |   Selaras Pedoman PMKP 2025 & Zero-PII`, {
+  s1.addText(`Periode: ${periodLabel}   ·   Selaras Pedoman PMKP 2025 & Data Agregat Tanpa Identitas Pasien`, {
     x: 0.7,
     y: 5.12,
     w: 8.6,
     h: 0.3,
-    fontSize: 11,
+    fontSize: 10.5,
     bold: true,
     color: 'FFFFFF',
     fontFace: 'Arial',

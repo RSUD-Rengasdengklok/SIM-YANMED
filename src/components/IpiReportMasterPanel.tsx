@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BedDouble,
@@ -25,9 +25,16 @@ import type {
   UserProfile,
 } from '../shared/types';
 import { IPI_UNIT_LABELS, IPI_UNIT_ORDER } from '../shared/ipi';
-import { buildIpiReportDataset } from '../shared/institutionalReport';
+import { formatDmy, formatIndoDateTime } from '../shared/dateUtils';
 import { apiFetch } from '../lib/api';
-import { InstitutionalReportStudio } from './InstitutionalReportStudio';
+import type { OfficialSignatoryPair } from '../lib/officialLetterhead';
+import {
+  OfficialA4KopSurat,
+  OfficialA4SignatureBlock,
+  OfficialPptxSlideFrame,
+  UnitReportWorkspaceShell,
+  type UnitReportHistoryRow,
+} from './OfficialReportLetterhead';
 
 const MONTH_OPTIONS = [
   { val: '01', label: 'Januari' },
@@ -112,27 +119,53 @@ export function IpiReportMasterPanel({
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
 
-  const ipiDataset = useMemo(
-    () =>
-      buildIpiReportDataset(
-        bundle,
-        lifeSupport,
-        analytics,
-        cakupan,
-        tipePeriode,
-        tahun,
-        bulan,
-        triwulan,
-        user
-      ),
-    [bundle, lifeSupport, analytics, cakupan, tipePeriode, tahun, bulan, triwulan, user]
-  );
+  // Report states (Radiologi-style unified workspace)
+  const [previewMode, setPreviewMode] = useState<'pdf' | 'pptx'>('pdf');
+  const [slideIndex, setSlideIndex] = useState(1);
+  const [downloading, setDownloading] = useState<'PDF' | 'PPTX' | 'XLSX' | null>(null);
+  const [analisisEdited, setAnalisisEdited] = useState(false);
+  const [analisisText, setAnalisisText] = useState(analytics.pdsaNarrative || '');
+  const [signatories, setSignatories] = useState<OfficialSignatoryPair>(() => {
+    const defaults: OfficialSignatoryPair = {
+      mengetahuiJabatan: 'Kepala Bidang Pelayanan Medis & Keperawatan',
+      mengetahuiNama: 'dr. Hj. Siti Rahmawati, MARS',
+      mengetahuiNip: '',
+      pembuatJabatan: user.jabatan || 'Kepala Instalasi Pelayanan Intensif & Perinatologi',
+      pembuatNama: user.namaLengkap || 'Koordinator IPI',
+      pembuatNip: '',
+    };
+    try {
+      const raw = localStorage.getItem('ipi_report_signatories_v1');
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw) as Partial<OfficialSignatoryPair>;
+      return { ...defaults, ...parsed };
+    } catch {
+      return defaults;
+    }
+  });
 
-  const logReportExport = async (format: 'PDF_A4' | 'PDF_16x9' | 'PPTX_16x9') => {
-    const labelMap: Record<'PDF_A4' | 'PDF_16x9' | 'PPTX_16x9', string> = {
+  useEffect(() => {
+    if (!analisisEdited) {
+      setAnalisisText(analytics.pdsaNarrative || '');
+    }
+  }, [analytics.pdsaNarrative, analisisEdited]);
+
+  const handleSignatoriesChange = (patch: Partial<OfficialSignatoryPair>) => {
+    setSignatories((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        localStorage.setItem('ipi_report_signatories_v1', JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  };
+
+  const logReportExport = async (format: 'PDF_A4' | 'PPTX_8SLIDE') => {
+    const labelMap: Record<'PDF_A4' | 'PPTX_8SLIDE', string> = {
       PDF_A4: 'PDF A4 Resmi',
-      PDF_16x9: 'Presentasi PDF 16:9',
-      PPTX_16x9: 'Presentasi PPTX 16:9',
+      PPTX_8SLIDE: 'Presentasi PPTX (8 Slide)',
     };
     try {
       const res = await apiFetch<IpiBootstrapBundle & { message?: string }>('/api/ipi/logs', {
@@ -144,16 +177,59 @@ export function IpiReportMasterPanel({
           kodeUnit: cakupan === 'ALL' || cakupan === 'NICU_PERINA' ? 'ALL' : cakupan,
           pembuat: user.namaLengkap,
           judulAtauKategori: `Ekspor ${labelMap[format]} · ${analytics.meta.cakupanLabel}`,
-          detailDeskripsi: `Periode ${analytics.meta.periodeLabel} · BOR ${analytics.summary.bor}% · VUR ${analytics.summary.vur}%`,
+          detailDeskripsi: `Periode ${analytics.meta.periodeLabel} · BOR ${analytics.summary.bor.toFixed(1)}% · VUR ${analytics.summary.vur.toFixed(1)}%`,
           tindakLanjutAtauFormat: format,
           statusTindakLanjut: 'Selesai',
         }),
       });
-      onUpdated(res, `Laporan ${labelMap[format]} tercatat di riwayat ekspor.`);
+      onUpdated(res, `Laporan ${labelMap[format]} berhasil diunduh & tercatat.`);
     } catch {
-      // File sudah diunduh dari studio; abaikan bila logging gagal
+      onToast(`Laporan ${labelMap[format]} berhasil diunduh.`, 'success');
     }
   };
+
+  const handleDownloadPdf = async () => {
+    setDownloading('PDF');
+    try {
+      const { exportIpiPdfA4 } = await import('../lib/ipiExports');
+      await exportIpiPdfA4(analytics, lifeSupport, signatories, analisisText);
+      await logReportExport('PDF_A4');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menyusun PDF IPI.', 'error');
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  const handleDownloadPptx = async () => {
+    setDownloading('PPTX');
+    try {
+      const { exportIpiPptx8Slides } = await import('../lib/ipiExports');
+      await exportIpiPptx8Slides(analytics, lifeSupport, signatories, analisisText);
+      await logReportExport('PPTX_8SLIDE');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'Gagal menyusun PPTX IPI.', 'error');
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  const reportHistoryRows = useMemo<UnitReportHistoryRow[]>(
+    () =>
+      (bundle.logs || [])
+        .filter((l) => l.tipeRecord === 'LAPORAN')
+        .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+        .slice(0, 15)
+        .map((l) => ({
+          id: l.idRecord,
+          timestamp: l.timestamp.slice(0, 16).replace('T', ' '),
+          format: l.tindakLanjutAtauFormat || 'PDF',
+          periodeLabel: `${l.periodeBulan}/${l.tahun}`,
+          ringkasan: l.detailDeskripsi || l.judulAtauKategori,
+          pembuat: l.pembuat || '-',
+        })),
+    [bundle.logs]
+  );
 
   // Master actions
   const handleToggleHcu = async () => {
@@ -368,14 +444,393 @@ export function IpiReportMasterPanel({
       </div>
     );
 
+    const sum = analytics.summary;
+    const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
+    const printedAt = formatIndoDateTime(new Date().toISOString());
+    const analisisLines = (analisisText || analytics.pdsaNarrative || '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const fmtPct = (v: number | null) => (v === null ? 'TDD' : `${v.toFixed(1)}%`);
+
+    const slideTitles = [
+      'Sampul Laporan Intensif & Perinatologi',
+      'Ringkasan Eksekutif & Kesiapan Alat Kritis',
+      'Performa Unit Intensif & Perinatologi',
+      'Capaian Indikator Mutu Unit (IMU)',
+      '6 Sasaran Keselamatan Pasien (SKP)',
+      'Top Diagnosis ICD-10 & Distribusi Jaminan',
+      'Profil Neonatal & Ringkasan Readmisi (Agregat)',
+      'Analisis Mutu, Rekomendasi PDSA & Pengesahan',
+    ];
+
+    const a4Preview = (
+      <div className="space-y-5 text-slate-900">
+        <OfficialA4KopSurat
+          reportTitle="Laporan Kinerja & Mutu Pelayanan Intensif & Perinatologi"
+          unitName={`Instalasi Pelayanan Intensif & Perinatologi · ${analytics.meta.cakupanLabel}`}
+          periodLabel={analytics.meta.periodeLabel}
+          printedAt={printedAt}
+          extraMeta={`Kapasitas ${sum.kapasitasBed} Bed · Data Agregat Tanpa Identitas Pasien`}
+        />
+
+        <div className="space-y-2">
+          <div className="text-[11px] font-extrabold text-[#064E3B] uppercase tracking-wide">
+            1. Ringkasan Efisiensi &amp; Kesiapan Alat Kritis
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {[
+              { l: 'BOR', v: `${sum.bor.toFixed(1)}%`, sub: `Status ${sum.borStatus} · ${sum.kapasitasBed} Bed` },
+              { l: 'ALOS / TOI', v: `${sum.alos.toFixed(1)} / ${sum.toi.toFixed(1)} hr`, sub: `BTO ${sum.bto.toFixed(1)}x · HP ${sum.hp}` },
+              { l: 'NDR / GDR', v: `${sum.ndr.toFixed(1)} / ${sum.gdr.toFixed(1)}‰`, sub: `Masuk ${sum.masuk} · Keluar ${sum.keluar}` },
+              { l: 'VUR Ventilator', v: `${sum.vur.toFixed(1)}%`, sub: `Vent ${lifeSupport.ventilator.used}/${lifeSupport.ventilator.total} · Ink ${lifeSupport.incubator.used}/${lifeSupport.incubator.total}` },
+            ].map((k) => (
+              <div key={k.l} className="rounded-xl bg-[#F6FAF7] border border-[#DCE5DF] p-2.5">
+                <div className="text-[10px] font-bold text-[#15803D]">{k.l}</div>
+                <div className="text-base font-extrabold font-mono tabular-nums text-[#0F1E17]">{k.v}</div>
+                <div className="text-[9px] text-slate-500">{k.sub}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-extrabold text-[#064E3B] uppercase tracking-wide">
+            2. Perbandingan Unit Intensif &amp; Perinatologi
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[10px] border-collapse border border-slate-200">
+              <thead>
+                <tr className="bg-[#064E3B] text-white">
+                  <th className="p-1.5 text-left">Unit</th>
+                  <th className="p-1.5 text-right">Bed</th>
+                  <th className="p-1.5 text-right">Masuk</th>
+                  <th className="p-1.5 text-right">Keluar</th>
+                  <th className="p-1.5 text-right">BOR</th>
+                  <th className="p-1.5 text-right">ALOS</th>
+                  <th className="p-1.5 text-right">TOI</th>
+                  <th className="p-1.5 text-right">VUR</th>
+                  <th className="p-1.5 text-right">NDR</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 font-mono tabular-nums">
+                {analytics.unitComparison.map((u) => (
+                  <tr key={u.kodeUnit}>
+                    <td className="p-1.5 font-sans font-semibold">{u.kodeUnit}</td>
+                    <td className="p-1.5 text-right">{u.kapasitasBed}</td>
+                    <td className="p-1.5 text-right">{u.masuk}</td>
+                    <td className="p-1.5 text-right">{u.keluar}</td>
+                    <td className="p-1.5 text-right font-bold">{u.bor.toFixed(1)}%</td>
+                    <td className="p-1.5 text-right">{u.alos.toFixed(1)}</td>
+                    <td className="p-1.5 text-right">{u.toi.toFixed(1)}</td>
+                    <td className="p-1.5 text-right">{u.vur.toFixed(1)}%</td>
+                    <td className="p-1.5 text-right">{u.ndr.toFixed(1)}‰</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-extrabold text-[#064E3B] uppercase tracking-wide">
+            3. Capaian Indikator Mutu Unit (IMU) &amp; 6 SKP
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[10px] border-collapse border border-slate-200">
+              <thead>
+                <tr className="bg-[#15803D] text-white">
+                  <th className="p-1.5 text-left">Kode</th>
+                  <th className="p-1.5 text-left">Indikator Mutu</th>
+                  <th className="p-1.5 text-right">N/D</th>
+                  <th className="p-1.5 text-right">Capaian</th>
+                  <th className="p-1.5 text-right">Target</th>
+                  <th className="p-1.5 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {analytics.imuList.map((m) => (
+                  <tr key={m.kode}>
+                    <td className="p-1.5 font-mono font-bold text-[#064E3B]">{m.kode}</td>
+                    <td className="p-1.5">{m.nama}</td>
+                    <td className="p-1.5 text-right font-mono tabular-nums">{m.numerator}/{m.denominator}</td>
+                    <td className="p-1.5 text-right font-mono font-bold tabular-nums">{fmtPct(m.capaian)}</td>
+                    <td className="p-1.5 text-right font-mono">{m.targetText}</td>
+                    <td className="p-1.5 text-right font-bold">{m.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-extrabold text-[#064E3B] uppercase tracking-wide">
+            4. Analisis Mutu &amp; Rekomendasi (PDSA)
+          </div>
+          <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1 text-xs text-slate-700 leading-relaxed">
+            {analisisLines.length > 0 ? (
+              analisisLines.map((line, i) => <p key={i}>• {line}</p>)
+            ) : (
+              <p className="text-slate-500">Belum ada narasi analisis.</p>
+            )}
+          </div>
+        </div>
+
+        <OfficialA4SignatureBlock signatories={signatories} todayDmy={todayDmy} />
+      </div>
+    );
+
+    const renderIpiSlide = () => {
+      switch (slideIndex) {
+        case 1:
+          return (
+            <div className="text-center space-y-3">
+              <div className="text-xs font-semibold uppercase tracking-widest text-emerald-200">
+                Laporan Kinerja &amp; Mutu Layanan
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-extrabold leading-tight">
+                Pelayanan Intensif &amp; Perinatologi
+              </h2>
+              <p className="text-sm text-emerald-100">
+                {analytics.meta.cakupanLabel} · Periode {analytics.meta.periodeLabel}
+              </p>
+              <p className="text-xs text-emerald-200 pt-2">
+                Disusun oleh: {signatories.pembuatNama} ({signatories.pembuatJabatan})
+              </p>
+            </div>
+          );
+        case 2:
+          return (
+            <div className="grid grid-cols-3 gap-2.5">
+              {[
+                ['BOR', `${sum.bor.toFixed(1)}%`, `Status ${sum.borStatus} · ${sum.kapasitasBed} Bed`],
+                ['ALOS / TOI', `${sum.alos.toFixed(1)} / ${sum.toi.toFixed(1)} hr`, `BTO ${sum.bto.toFixed(1)}x · HP ${sum.hp}`],
+                ['NDR / GDR', `${sum.ndr.toFixed(1)} / ${sum.gdr.toFixed(1)}‰`, `Masuk ${sum.masuk} · Keluar ${sum.keluar}`],
+                ['VUR', `${sum.vur.toFixed(1)}%`, `${sum.ventDays} hari ventilator`],
+                ['Ventilator / CPAP', `${lifeSupport.ventilator.used}/${lifeSupport.ventilator.total} · ${lifeSupport.cpap.used}/${lifeSupport.cpap.total}`, 'Terpakai / Total'],
+                ['Inkubator / Monitor', `${lifeSupport.incubator.used}/${lifeSupport.incubator.total} · ${lifeSupport.monitor.used}/${lifeSupport.monitor.total}`, 'Kesiapan Alat Kritis'],
+              ].map(([k, v, sub]) => (
+                <div key={k} className="rounded-xl bg-[#F3FAF5] border border-[#C6E4D0] p-3">
+                  <div className="text-[10px] font-bold text-[#15803D]">{k}</div>
+                  <div className="text-lg font-extrabold font-mono tabular-nums text-[#0F1E17]">{v}</div>
+                  <div className="text-[9px] text-[#55695E]">{sub}</div>
+                </div>
+              ))}
+            </div>
+          );
+        case 3:
+          return (
+            <table className="w-full text-[10px] border-collapse">
+              <thead>
+                <tr className="bg-[#064E3B] text-white">
+                  <th className="p-1.5 text-left">Unit</th>
+                  <th className="p-1.5 text-right">Bed</th>
+                  <th className="p-1.5 text-right">Masuk</th>
+                  <th className="p-1.5 text-right">Keluar</th>
+                  <th className="p-1.5 text-right">BOR</th>
+                  <th className="p-1.5 text-right">ALOS</th>
+                  <th className="p-1.5 text-right">TOI</th>
+                  <th className="p-1.5 text-right">VUR</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 font-mono tabular-nums">
+                {analytics.unitComparison.map((u) => (
+                  <tr key={u.kodeUnit}>
+                    <td className="p-1.5 font-sans font-semibold">{u.kodeUnit}</td>
+                    <td className="p-1.5 text-right">{u.kapasitasBed}</td>
+                    <td className="p-1.5 text-right">{u.masuk}</td>
+                    <td className="p-1.5 text-right">{u.keluar}</td>
+                    <td className="p-1.5 text-right font-bold">{u.bor.toFixed(1)}%</td>
+                    <td className="p-1.5 text-right">{u.alos.toFixed(1)}</td>
+                    <td className="p-1.5 text-right">{u.toi.toFixed(1)}</td>
+                    <td className="p-1.5 text-right">{u.vur.toFixed(1)}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        case 4:
+          return (
+            <table className="w-full text-[9.5px] border-collapse">
+              <thead>
+                <tr className="bg-[#15803D] text-white">
+                  <th className="p-1 text-left">Kode</th>
+                  <th className="p-1 text-left">Indikator Mutu Unit</th>
+                  <th className="p-1 text-right">N/D</th>
+                  <th className="p-1 text-right">Capaian</th>
+                  <th className="p-1 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {analytics.imuList.slice(0, 10).map((m) => (
+                  <tr key={m.kode}>
+                    <td className="p-1 font-mono font-bold text-[#064E3B]">{m.kode}</td>
+                    <td className="p-1">{m.nama}</td>
+                    <td className="p-1 text-right font-mono tabular-nums">{m.numerator}/{m.denominator}</td>
+                    <td className="p-1 text-right font-mono font-bold tabular-nums">{fmtPct(m.capaian)}</td>
+                    <td className="p-1 text-right font-bold">{m.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        case 5:
+          return (
+            <table className="w-full text-[10px] border-collapse">
+              <thead>
+                <tr className="bg-[#064E3B] text-white">
+                  <th className="p-1.5 text-left">SKP</th>
+                  <th className="p-1.5 text-left">Sasaran Keselamatan Pasien</th>
+                  <th className="p-1.5 text-right">N/D</th>
+                  <th className="p-1.5 text-right">Capaian</th>
+                  <th className="p-1.5 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {analytics.skpSummary.map((s) => (
+                  <tr key={s.key}>
+                    <td className="p-1.5 font-mono font-bold text-[#064E3B]">{s.key}</td>
+                    <td className="p-1.5">{s.nama}</td>
+                    <td className="p-1.5 text-right font-mono tabular-nums">{s.num}/{s.den}</td>
+                    <td className="p-1.5 text-right font-mono font-bold tabular-nums">{fmtPct(s.capaian)}</td>
+                    <td className="p-1.5 text-right font-bold">{s.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        case 6: {
+          const jamEntries = Object.entries(analytics.distributions.jaminan).sort((a, b) => b[1] - a[1]).slice(0, 6);
+          return (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[10px]">
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr className="bg-[#064E3B] text-white">
+                    <th className="p-1.5 text-left">Top ICD-10</th>
+                    <th className="p-1.5 text-right">Kasus</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {(analytics.top10Icd.length ? analytics.top10Icd.slice(0, 6) : [{ label: 'Belum ada data', jumlah: 0 }]).map((d, i) => (
+                    <tr key={i}><td className="p-1.5">{d.label}</td><td className="p-1.5 text-right font-mono font-bold">{d.jumlah}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+              <table className="w-full border-collapse">
+                <thead>
+                  <tr className="bg-[#15803D] text-white">
+                    <th className="p-1.5 text-left">Jaminan</th>
+                    <th className="p-1.5 text-right">Jumlah</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {(jamEntries.length ? jamEntries : [['Belum ada data', 0] as const]).map(([k, v], i) => (
+                    <tr key={i}><td className="p-1.5">{k}</td><td className="p-1.5 text-right font-mono font-bold">{v}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
+        case 7:
+          return (
+            <div className="space-y-3 text-[10px]">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr className="bg-[#064E3B] text-white">
+                      <th className="p-1.5 text-left">Berat Badan Lahir</th>
+                      <th className="p-1.5 text-right">Bayi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {analytics.neonatalAnalytics.bblKeys.map((k) => (
+                      <tr key={k}><td className="p-1.5">{k}</td><td className="p-1.5 text-right font-mono font-bold">{analytics.neonatalAnalytics.bblTotals[k] || 0}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr className="bg-[#15803D] text-white">
+                      <th className="p-1.5 text-left">APGAR</th>
+                      <th className="p-1.5 text-right">Mnt 1</th>
+                      <th className="p-1.5 text-right">Mnt 5</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 font-mono tabular-nums">
+                    {analytics.neonatalAnalytics.apgarKeys.map((k) => (
+                      <tr key={k}>
+                        <td className="p-1.5 font-sans">{k}</td>
+                        <td className="p-1.5 text-right font-bold">{analytics.neonatalAnalytics.apgar1Totals[k] || 0}</td>
+                        <td className="p-1.5 text-right font-bold">{analytics.neonatalAnalytics.apgar5Totals[k] || 0}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="rounded-xl bg-[#F3FAF5] border border-[#C6E4D0] p-2.5 text-xs font-semibold text-[#064E3B]">
+                Readmisi Periode Aktif (Agregat Bebas PII): {analytics.readmissionCases.length} kasus (ICU &lt;72 jam / PICU &lt;48 jam)
+              </div>
+            </div>
+          );
+        default:
+          return (
+            <div className="space-y-3 text-xs">
+              <div className="space-y-1.5">
+                {analisisLines.slice(0, 5).map((line, i) => (
+                  <p key={i} className="rounded-xl bg-[#F6FAF7] border border-[#DCE5DF] p-2 text-slate-700">
+                    • {line}
+                  </p>
+                ))}
+              </div>
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-center font-semibold text-slate-800">
+                Mengetahui: {signatories.mengetahuiNama} ({signatories.mengetahuiJabatan}) · Pembuat: {signatories.pembuatNama} ({signatories.pembuatJabatan})
+              </div>
+            </div>
+          );
+      }
+    };
+
     return (
-      <InstitutionalReportStudio
-        dataset={ipiDataset}
-        filterSlot={filterSlot}
-        onExportCompleted={(fmt) => {
-          void logReportExport(fmt);
+      <UnitReportWorkspaceShell
+        unitLabel={`Intensif & Perinatologi · ${analytics.meta.cakupanLabel}`}
+        periodLabel={analytics.meta.periodeLabel}
+        pptxSlideCount={8}
+        previewMode={previewMode}
+        onPreviewModeChange={setPreviewMode}
+        downloading={downloading}
+        onDownloadPdf={handleDownloadPdf}
+        onDownloadPptx={handleDownloadPptx}
+        filterBar={filterSlot}
+        analisisText={analisisText}
+        onAnalisisChange={(val) => {
+          setAnalisisEdited(true);
+          setAnalisisText(val);
         }}
-        onToast={onToast}
+        onResetAnalisis={() => {
+          setAnalisisEdited(false);
+          setAnalisisText(analytics.pdsaNarrative || '');
+          onToast('Narasi analisis dikembalikan ke hasil otomatis.', 'info');
+        }}
+        signatories={signatories}
+        onSignatoriesChange={handleSignatoriesChange}
+        a4Preview={a4Preview}
+        pptxPreview={
+          <OfficialPptxSlideFrame
+            slideIndex={slideIndex}
+            totalSlides={8}
+            slideTitle={slideTitles[slideIndex - 1] || slideTitles[0]}
+            unitName={`Intensif & Perinatologi · ${analytics.meta.cakupanLabel}`}
+            periodLabel={analytics.meta.periodeLabel}
+            isCover={slideIndex === 1}
+            onSlideChange={setSlideIndex}
+          >
+            {renderIpiSlide()}
+          </OfficialPptxSlideFrame>
+        }
+        historyRows={reportHistoryRows}
+        historyTitle="Riwayat Ekspor Laporan Resmi IPI & Perinatologi"
       />
     );
   }

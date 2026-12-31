@@ -376,10 +376,45 @@ export function buildRadiologyTarifLookup(examList?: ExamTarifLookupItem[]) {
 
 export function mergePerda2025ExamsIntoList<T extends { kode: string; nama: string; modalitas: string; isThorax: boolean; tarifRp?: number; kelompokTarif?: string; unitCode: string; statusAktif: boolean }>(
   existing: T[],
-  makeCode: (index: number) => string
-): { nextList: T[]; added: number; updated: number } {
+  makeCode: (index: number) => string,
+  replaceLegacy = false
+): {
+  nextList: T[];
+  mode: "upsert" | "replace";
+  added: number;
+  updated: number;
+  aliasBackfilled: number;
+  removed: number;
+} {
+  if (replaceLegacy) {
+    const keptOther = existing.filter((item) => item.unitCode !== "RAD").map((item) => ({ ...item }));
+    const removed = existing.length - keptOther.length;
+    const cleanRad: T[] = RADIOLOGY_PERDA_2025_EXAMS.map(
+      ([nama, modalitas, isThorax, tarifRp, kelompokTarif], idx) =>
+        ({
+          kode: `RAD-${String(idx + 1).padStart(3, "0")}`,
+          nama,
+          modalitas,
+          isThorax,
+          tarifRp,
+          kelompokTarif,
+          unitCode: "RAD",
+          statusAktif: true,
+        }) as T
+    );
+    return {
+      nextList: [...cleanRad, ...keptOther],
+      mode: "replace",
+      added: cleanRad.length,
+      updated: 0,
+      aliasBackfilled: 0,
+      removed,
+    };
+  }
+
   const nextList = existing.map((item) => ({ ...item }));
   const radIndexByName = new Map<string, number>();
+  const officialMap = new Map<string, RadiologyExamTuple>();
   nextList.forEach((item, idx) => {
     if (item.unitCode === "RAD") {
       radIndexByName.set(item.nama.trim().toLowerCase(), idx);
@@ -390,8 +425,10 @@ export function mergePerda2025ExamsIntoList<T extends { kode: string; nama: stri
   let updated = 0;
   let seq = nextList.filter((i) => i.unitCode === "RAD").length;
 
-  for (const [nama, modalitas, isThorax, tarifRp, kelompokTarif] of RADIOLOGY_PERDA_2025_EXAMS) {
+  for (const row of RADIOLOGY_PERDA_2025_EXAMS) {
+    const [nama, modalitas, isThorax, tarifRp, kelompokTarif] = row;
     const key = nama.trim().toLowerCase();
+    officialMap.set(key, row);
     const foundIdx = radIndexByName.get(key);
     if (foundIdx !== undefined) {
       const cur = nextList[foundIdx];
@@ -424,5 +461,31 @@ export function mergePerda2025ExamsIntoList<T extends { kode: string; nama: stri
     }
   }
 
-  return { nextList, added, updated };
+  // Backfill tarif & kelompok pada baris lama (nama alias) yang masih Rp 0 agar tidak kosong
+  let aliasBackfilled = 0;
+  for (let i = 0; i < nextList.length; i++) {
+    const cur = nextList[i];
+    if (cur.unitCode !== "RAD") continue;
+    if (Number(cur.tarifRp || 0) > 0) continue;
+    const jName = cur.nama.trim().toLowerCase();
+    const aliasTarget = LEGACY_EXAM_TARIF_ALIASES[jName];
+    const matched = aliasTarget ? officialMap.get(aliasTarget) : undefined;
+    if (matched) {
+      nextList[i] = {
+        ...cur,
+        tarifRp: matched[3],
+        kelompokTarif: cur.kelompokTarif || matched[4],
+      };
+      aliasBackfilled++;
+    }
+  }
+
+  return {
+    nextList,
+    mode: "upsert",
+    added,
+    updated: updated + aliasBackfilled,
+    aliasBackfilled,
+    removed: 0,
+  };
 }
