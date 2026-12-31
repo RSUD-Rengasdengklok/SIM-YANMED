@@ -4,6 +4,8 @@ import PptxGenJS from 'pptxgenjs';
 import {
   getPonekScopeLabel,
   PonekAnalyticsResult,
+  PonekKategoriScRekap,
+  PonekKinerjaVkRekap,
   PonekMutuEval,
   PonekReportSignatories,
 } from '../shared/ponek';
@@ -48,39 +50,104 @@ export function exportPonekCsv(filename: string, headers: string[], rows: Array<
   URL.revokeObjectURL(url);
 }
 
-export function exportPonekHistoryPdf(
+export async function exportPonekHistoryPdf(
   title: string,
   subtitle: string,
   headers: string[],
   rows: Array<Array<unknown>>,
   filename: string
-): void {
+): Promise<void> {
+  const logos = await getOfficialLogosDataUrls();
   const doc = new jsPDF({ orientation: headers.length > 7 ? 'landscape' : 'portrait', unit: 'mm', format: 'a4' });
-  const pageW = doc.internal.pageSize.getWidth();
-  doc.setFillColor(5, 150, 105);
-  doc.rect(0, 0, pageW, 18, 'F');
-  doc.setTextColor(255, 255, 255);
-  doc.setFontSize(11);
-  doc.setFont('helvetica', 'bold');
-  doc.text('RSUD RENGASDENGKLOK · SIM-PONEK & VK', 14, 8);
-  doc.setFontSize(8.5);
-  doc.setFont('helvetica', 'normal');
-  doc.text(title, 14, 14);
-  doc.setTextColor(71, 85, 105);
-  doc.setFontSize(8);
-  doc.text(subtitle, 14, 24);
+  const printedAt = formatIndoDateTime(new Date().toISOString());
+  const y = drawOfficialRsudKopPdf(doc, logos, {
+    reportTitle: title,
+    unitName: 'Instalasi PONEK & Kamar Bersalin (VK)',
+    periodLabel: subtitle,
+    printedAt,
+  });
 
   autoTable(doc, {
-    startY: 28,
+    startY: y,
     head: [headers],
     body: rows.map((r) => r.map((c) => String(c ?? '-'))),
     styles: { fontSize: 7.5, cellPadding: 2 },
-    headStyles: { fillColor: [5, 150, 105], textColor: 255, fontStyle: 'bold' },
+    headStyles: { fillColor: [6, 78, 59], textColor: 255, fontStyle: 'bold' },
     alternateRowStyles: { fillColor: [248, 250, 252] },
     margin: { left: 10, right: 10 },
   });
 
   doc.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`);
+}
+
+export async function exportPonekKinerjaPdf(
+  kinerja: PonekKinerjaVkRekap,
+  sc: PonekKategoriScRekap,
+  periodeLabel: string
+): Promise<void> {
+  const logos = await getOfficialLogosDataUrls();
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const printedAt = formatIndoDateTime(new Date().toISOString());
+  const y = drawOfficialRsudKopPdf(doc, logos, {
+    reportTitle: 'Rekap Kinerja VK PONEK (7 Butir Kegiatan) & SC Kategori I–III',
+    unitName: 'Instalasi PONEK & Kamar Bersalin (VK)',
+    periodLabel: periodeLabel,
+    printedAt,
+    extraMeta: 'Data Agregat Tanpa Identitas Pasien',
+  });
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(6, 78, 59);
+  doc.text('A. Rekap Kinerja VK PONEK (7 Butir Kegiatan)', 14, y + 2);
+
+  autoTable(doc, {
+    startY: y + 5,
+    head: [['No', 'Uraian Kegiatan Kinerja VK PONEK', 'IGD PONEK', 'Kamar Bersalin (VK)', 'Total']],
+    body: [
+      ...kinerja.items.map((it) => [String(it.no), it.label, String(it.ponek), String(it.vk), String(it.total)]),
+      ['', 'TOTAL KEGIATAN KINERJA VK PONEK', String(kinerja.totalPonek), String(kinerja.totalVk), String(kinerja.grandTotal)],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [6, 78, 59], textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 8 },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 10 },
+      2: { halign: 'right', cellWidth: 24 },
+      3: { halign: 'right', cellWidth: 32 },
+      4: { halign: 'right', cellWidth: 18, fontStyle: 'bold' },
+    },
+    margin: { left: 14, right: 14 },
+  });
+
+  const lastY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 65;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(153, 27, 27);
+  doc.text('B. Rekapitulasi SC Kategori I / II / III (Terdeduplikasi)', 14, lastY + 8);
+
+  autoTable(doc, {
+    startY: lastY + 11,
+    head: [['Kategori SC', 'IGD PONEK', 'VK (Langsung)', 'Total', 'Keterangan Mutu']],
+    body: [
+      ['Kategori I', String(sc.ponekKat1), String(sc.vkKat1), String(sc.kat1), 'Emergensi (Code Green) — Masuk denominator INM <= 30 mnt'],
+      ['Kategori II', String(sc.ponekKat2), String(sc.vkKat2), String(sc.kat2), 'Mendesak (Urgent) — Di luar denominator INM <= 30 mnt'],
+      ['Kategori III', String(sc.ponekKat3), String(sc.vkKat3), String(sc.kat3), 'Dini / Terencana (Elektif) — Di luar denominator INM <= 30 mnt'],
+      ['TOTAL SC', String(sc.ponekKat1 + sc.ponekKat2 + sc.ponekKat3), String(sc.vkKat1 + sc.vkKat2 + sc.vkKat3), String(sc.total), 'Terdeduplikasi otomatis (kasus PONEK -> VK)'],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [153, 27, 27], textColor: 255, fontSize: 8 },
+    bodyStyles: { fontSize: 7.8 },
+    columnStyles: {
+      1: { halign: 'right', cellWidth: 22 },
+      2: { halign: 'right', cellWidth: 24 },
+      3: { halign: 'right', cellWidth: 16, fontStyle: 'bold' },
+    },
+    margin: { left: 14, right: 14 },
+  });
+
+  const safePeriod = periodeLabel.replace(/[^a-zA-Z0-9]+/g, '_');
+  doc.save(`Laporan_Kinerja_VK_PONEK_${safePeriod}.pdf`);
 }
 
 export async function exportPonekOfficialPdf(
@@ -148,24 +215,68 @@ export async function exportPonekOfficialPdf(
     margin: { left: 14, right: 14 },
   });
 
-  // Page 2: 6 SKP, Top Rujukan, RTL & Tanda Tangan Resmi
+  // Page 2: Kinerja VK PONEK, SC Kategori I-III, 6 SKP, Top Rujukan, RTL & Tanda Tangan Resmi
   doc.addPage();
+  const kv = analytics.rekapKinerjaVkPonek;
+  const sc = analytics.rekapKategoriSc;
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
+  doc.setFontSize(9.5);
   doc.setTextColor(6, 78, 59);
-  doc.text('6 SASARAN KESELAMATAN PASIEN (SKP), JEJARING RUJUKAN & RTL PDSA', 14, 16);
+  doc.text('B. REKAP KINERJA VK PONEK (7 BUTIR KEGIATAN)', 14, 15);
 
   autoTable(doc, {
-    startY: 20,
-    head: [['Kode SKP', 'Sasaran Keselamatan Pasien', 'Num/Denum', 'Capaian', 'Status']],
-    body: analytics.skp6.map((s) => [s.kode, s.nama, `${s.res.num}/${s.res.denum}`, fmtMutu(s.res), fmtStatus(s.res)]),
+    startY: 18,
+    head: [['No', 'Uraian Kegiatan Kinerja VK PONEK', 'IGD PONEK', 'VK', 'Total']],
+    body: [
+      ...kv.items.map((it) => [String(it.no), it.label, String(it.ponek), String(it.vk), String(it.total)]),
+      ['', 'TOTAL KEGIATAN', String(kv.totalPonek), String(kv.totalVk), String(kv.grandTotal)],
+    ],
     theme: 'grid',
-    headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 8 },
-    bodyStyles: { fontSize: 7.8 },
+    headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 7.6 },
+    bodyStyles: { fontSize: 7.4 },
+    columnStyles: { 0: { halign: 'center', cellWidth: 10 }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right', fontStyle: 'bold' } },
     margin: { left: 14, right: 14 },
   });
 
-  const lastY2 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 75;
+  const lastYKv = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 65;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(153, 27, 27);
+  doc.text('C. REKAPITULASI SC KATEGORI I / II / III (TERDEDUPLIKASI)', 14, lastYKv + 6);
+
+  autoTable(doc, {
+    startY: lastYKv + 9,
+    head: [['Kategori SC', 'IGD PONEK', 'VK (Langsung)', 'Total', 'Keterangan']],
+    body: [
+      ['Kategori I', String(sc.ponekKat1), String(sc.vkKat1), String(sc.kat1), 'Emergensi — Masuk INM <= 30 mnt'],
+      ['Kategori II', String(sc.ponekKat2), String(sc.vkKat2), String(sc.kat2), 'Mendesak — Di luar INM <= 30 mnt'],
+      ['Kategori III', String(sc.ponekKat3), String(sc.vkKat3), String(sc.kat3), 'Terencana — Di luar INM <= 30 mnt'],
+      ['TOTAL SC', String(sc.ponekKat1 + sc.ponekKat2 + sc.ponekKat3), String(sc.vkKat1 + sc.vkKat2 + sc.vkKat3), String(sc.total), 'Terdeduplikasi (PONEK -> VK)'],
+    ],
+    theme: 'grid',
+    headStyles: { fillColor: [153, 27, 27], textColor: 255, fontSize: 7.6 },
+    bodyStyles: { fontSize: 7.4 },
+    columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right', fontStyle: 'bold' } },
+    margin: { left: 14, right: 14 },
+  });
+
+  const lastYSc = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? lastYKv + 40;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(6, 78, 59);
+  doc.text('D. 6 SASARAN KESELAMATAN PASIEN (SKP), JEJARING RUJUKAN & RTL PDSA', 14, lastYSc + 7);
+
+  autoTable(doc, {
+    startY: lastYSc + 10,
+    head: [['Kode SKP', 'Sasaran Keselamatan Pasien', 'Num/Denum', 'Capaian', 'Status']],
+    body: analytics.skp6.map((s) => [s.kode, s.nama, `${s.res.num}/${s.res.denum}`, fmtMutu(s.res), fmtStatus(s.res)]),
+    theme: 'grid',
+    headStyles: { fillColor: primaryRgb, textColor: 255, fontSize: 7.6 },
+    bodyStyles: { fontSize: 7.4 },
+    margin: { left: 14, right: 14 },
+  });
+
+  const lastY2 = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 150;
   autoTable(doc, {
     startY: lastY2 + 5,
     head: [['Top Jejaring Rujukan', 'Jumlah Kasus']],
@@ -229,7 +340,7 @@ export async function exportPonekPptx12Slides(
   const vkBlue = '1D4ED8';
   const scopeLabel = getPonekScopeLabel(analytics.meta.cakupan);
   const i8 = analytics.indikator8;
-  const TOTAL_SLIDES = 11;
+  const TOTAL_SLIDES = 12;
 
   const toRow = (cells: string[]): PptxGenJS.TableRow => cells.map((text) => ({ text }));
 
@@ -389,20 +500,56 @@ export async function exportPonekPptx12Slides(
   );
   addOfficialPptxFooter(s6, scopeLabel, analytics.meta.labelPeriode, 6, TOTAL_SLIDES);
 
-  // Slide 7: 06. INM SC Emergensi <= 30 Menit
+  // Slide 7: 06. Rekap SC Kategori (I/II/III) & Kinerja VK PONEK (7 Butir)
+  const s7Kv = pptx.addSlide();
+  const kvPpt = analytics.rekapKinerjaVkPonek;
+  const scPpt = analytics.rekapKategoriSc;
+  addOfficialPptxContentHeader(s7Kv, logos, '06. Rekap SC Kategori (I/II/III) & Kinerja VK PONEK (7 Butir)', `${scopeLabel} · ${analytics.meta.labelPeriode}`);
+  s7Kv.addTable(
+    [
+      [
+        { text: 'No', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } },
+        { text: 'Uraian Kegiatan Kinerja VK PONEK', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } },
+        { text: 'PONEK', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } },
+        { text: 'VK', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } },
+        { text: 'Total', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } },
+      ],
+      ...kvPpt.items.map((it) => toRow([String(it.no), it.label, String(it.ponek), String(it.vk), String(it.total)])),
+      toRow(['', 'TOTAL KEGIATAN', String(kvPpt.totalPonek), String(kvPpt.totalVk), String(kvPpt.grandTotal)]),
+    ],
+    { x: 0.5, y: 1.05, w: 9.0, fontSize: 9, border: { pt: 0.5, color: 'CBD5E1' }, fill: { color: 'FFFFFF' } }
+  );
+  s7Kv.addTable(
+    [
+      [
+        { text: 'Kategori SC', options: { bold: true, fill: { color: '991B1B' }, color: 'FFFFFF' } },
+        { text: 'IGD PONEK', options: { bold: true, fill: { color: '991B1B' }, color: 'FFFFFF' } },
+        { text: 'VK (Langsung)', options: { bold: true, fill: { color: '991B1B' }, color: 'FFFFFF' } },
+        { text: 'Total', options: { bold: true, fill: { color: '991B1B' }, color: 'FFFFFF' } },
+        { text: 'Keterangan', options: { bold: true, fill: { color: '991B1B' }, color: 'FFFFFF' } },
+      ],
+      toRow(['Kategori I', String(scPpt.ponekKat1), String(scPpt.vkKat1), String(scPpt.kat1), 'Emergensi — Masuk INM <= 30 mnt']),
+      toRow(['Kategori II', String(scPpt.ponekKat2), String(scPpt.vkKat2), String(scPpt.kat2), 'Mendesak — Di luar INM <= 30 mnt']),
+      toRow(['Kategori III', String(scPpt.ponekKat3), String(scPpt.vkKat3), String(scPpt.kat3), 'Terencana — Di luar INM <= 30 mnt']),
+    ],
+    { x: 0.5, y: 3.45, w: 9.0, fontSize: 9, border: { pt: 0.5, color: 'CBD5E1' }, fill: { color: 'FFFFFF' } }
+  );
+  addOfficialPptxFooter(s7Kv, scopeLabel, analytics.meta.labelPeriode, 7, TOTAL_SLIDES);
+
+  // Slide 8: 07. INM SC Emergensi <= 30 Menit
   const s7 = pptx.addSlide();
-  addOfficialPptxContentHeader(s7, logos, '06. Capaian INM Waktu Tanggap SC Emergensi <= 30 Menit', `${scopeLabel} · ${analytics.meta.labelPeriode}`);
+  addOfficialPptxContentHeader(s7, logos, '07. Capaian INM Waktu Tanggap SC Emergensi <= 30 Menit', `${scopeLabel} · ${analytics.meta.labelPeriode}`);
   s7.addText(fmtMutu(i8.m1_scCito), { x: 0.5, y: 1.2, w: 4, h: 1.15, fontSize: 46, bold: true, color: accentHex });
   s7.addText(
-    `Status: ${fmtStatus(i8.m1_scCito)}\nTercapai <= 30 mnt: ${i8.m1_scCito.num} dari ${i8.m1_scCito.denum} kasus SC Cito Kat I\nTarget Nasional (INM-04): >= 80%`,
+    `Status: ${fmtStatus(i8.m1_scCito)}\nTercapai <= 30 mnt: ${i8.m1_scCito.num} dari ${i8.m1_scCito.denum} kasus SC Kategori I\nTarget Nasional (INM-04): >= 80%`,
     { x: 0.5, y: 2.45, w: 9.0, h: 1.2, fontSize: 13.5, color: '334155' }
   );
-  s7.addText('Catatan: Apabila tidak terdapat kasus SC Cito Kat I pada periode ini, status otomatis tercatat sebagai TDD (Tidak Dapat Dinilai).', { x: 0.5, y: 4.05, w: 9.0, h: 0.5, fontSize: 9.5, italic: true, color: '64748B' });
-  addOfficialPptxFooter(s7, scopeLabel, analytics.meta.labelPeriode, 7, TOTAL_SLIDES);
+  s7.addText('Catatan: Hanya Kategori I yang masuk denominator INM <= 30 menit. Bila nihil kasus, status otomatis tercatat sebagai TDD.', { x: 0.5, y: 4.05, w: 9.0, h: 0.5, fontSize: 9.5, italic: true, color: '64748B' });
+  addOfficialPptxFooter(s7, scopeLabel, analytics.meta.labelPeriode, 8, TOTAL_SLIDES);
 
-  // Slide 8: 07. IMU PEB/Eklamsia & Response Time <= 5 Menit
+  // Slide 9: 08. IMU PEB/Eklamsia & Response Time <= 5 Menit
   const s8 = pptx.addSlide();
-  addOfficialPptxContentHeader(s8, logos, '07. IMU PEB/Eklamsia & Response Time <= 5 Menit', `${scopeLabel} · ${analytics.meta.labelPeriode}`);
+  addOfficialPptxContentHeader(s8, logos, '08. IMU PEB/Eklamsia & Response Time <= 5 Menit', `${scopeLabel} · ${analytics.meta.labelPeriode}`);
   s8.addTable(
     [
       [{ text: 'Indikator', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }, { text: 'Num/Denum', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }, { text: 'Target', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }, { text: 'Capaian', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }, { text: 'Status', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }],
@@ -411,11 +558,11 @@ export async function exportPonekPptx12Slides(
     ],
     { x: 0.5, y: 1.35, w: 9.0, fontSize: 11.5, border: { pt: 0.5, color: 'CBD5E1' }, fill: { color: 'FFFFFF' } }
   );
-  addOfficialPptxFooter(s8, scopeLabel, analytics.meta.labelPeriode, 8, TOTAL_SLIDES);
+  addOfficialPptxFooter(s8, scopeLabel, analytics.meta.labelPeriode, 9, TOTAL_SLIDES);
 
-  // Slide 9: 08. SPM Persalinan
+  // Slide 10: 09. SPM Persalinan
   const s9 = pptx.addSlide();
-  addOfficialPptxContentHeader(s9, logos, '08. SPM Persalinan (Kematian Ibu, Asuhan VK, IMD & KB)', `${scopeLabel} · ${analytics.meta.labelPeriode}`);
+  addOfficialPptxContentHeader(s9, logos, '09. SPM Persalinan (Kematian Ibu, Asuhan VK, IMD & KB)', `${scopeLabel} · ${analytics.meta.labelPeriode}`);
   s9.addTable(
     [
       [{ text: 'Indikator SPM / IMU', options: { bold: true, fill: { color: vkBlue }, color: 'FFFFFF' } }, { text: 'Num/Denum', options: { bold: true, fill: { color: vkBlue }, color: 'FFFFFF' } }, { text: 'Target', options: { bold: true, fill: { color: vkBlue }, color: 'FFFFFF' } }, { text: 'Capaian', options: { bold: true, fill: { color: vkBlue }, color: 'FFFFFF' } }, { text: 'Status', options: { bold: true, fill: { color: vkBlue }, color: 'FFFFFF' } }],
@@ -430,11 +577,11 @@ export async function exportPonekPptx12Slides(
     ],
     { x: 0.5, y: 1.05, w: 9.0, fontSize: 9.5, border: { pt: 0.5, color: 'CBD5E1' }, fill: { color: 'FFFFFF' } }
   );
-  addOfficialPptxFooter(s9, scopeLabel, analytics.meta.labelPeriode, 9, TOTAL_SLIDES);
+  addOfficialPptxFooter(s9, scopeLabel, analytics.meta.labelPeriode, 10, TOTAL_SLIDES);
 
-  // Slide 10: 09. Kesiapan Kit PONEK & 6 SKP
+  // Slide 11: 10. Kesiapan Kit PONEK & 6 SKP
   const s10 = pptx.addSlide();
-  addOfficialPptxContentHeader(s10, logos, '09. Kesiapan Kit Emergency PONEK & 6 SKP', `${scopeLabel} · ${analytics.meta.labelPeriode}`);
+  addOfficialPptxContentHeader(s10, logos, '10. Kesiapan Kit Emergency PONEK & 6 SKP', `${scopeLabel} · ${analytics.meta.labelPeriode}`);
   s10.addTable(
     [
       [{ text: 'Kit / Peralatan Emergency', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }, { text: 'Siap', options: { bold: true, fill: { color: primaryHex }, color: 'FFFFFF' } }],
@@ -449,11 +596,11 @@ export async function exportPonekPptx12Slides(
     ],
     { x: 5.05, y: 1.08, w: 4.45, fontSize: 9.2, border: { pt: 0.5, color: 'CBD5E1' }, fill: { color: 'FFFFFF' } }
   );
-  addOfficialPptxFooter(s10, scopeLabel, analytics.meta.labelPeriode, 10, TOTAL_SLIDES);
+  addOfficialPptxFooter(s10, scopeLabel, analytics.meta.labelPeriode, 11, TOTAL_SLIDES);
 
-  // Slide 11: 10. Kendala, Code Green Drill & RTL PDSA
+  // Slide 12: 11. Kendala, Code Green Drill & RTL PDSA
   const s12 = pptx.addSlide();
-  addOfficialPptxContentHeader(s12, logos, '10. Kendala Layanan, Code Green Drill & RTL PDSA', `${scopeLabel} · ${analytics.meta.labelPeriode}`);
+  addOfficialPptxContentHeader(s12, logos, '11. Kendala Layanan, Code Green Drill & RTL PDSA', `${scopeLabel} · ${analytics.meta.labelPeriode}`);
   s12.addShape(pptx.ShapeType.rect, { x: 0.5, y: 1.05, w: 9.0, h: 2.05, fill: { color: 'F6FAF7' }, line: { color: 'CBD5E1', pt: 0.75 } });
   s12.addText('Ringkasan Evaluasi & RTL PDSA', { x: 0.65, y: 1.18, w: 8.7, h: 0.32, fontSize: 11.5, bold: true, color: primaryHex });
   s12.addText(rtlText || 'Tidak ada catatan evaluasi tambahan.', { x: 0.65, y: 1.54, w: 8.7, h: 1.4, fontSize: 10, color: '334155', valign: 'top' });
@@ -468,8 +615,8 @@ export async function exportPonekPptx12Slides(
       { x: 0.5, y: 3.25, w: 9.0, fontSize: 9.2, border: { pt: 0.5, color: 'CBD5E1' }, fill: { color: 'FFFFFF' } }
     );
   }
-  addOfficialPptxFooter(s12, scopeLabel, analytics.meta.labelPeriode, 11, TOTAL_SLIDES);
+  addOfficialPptxFooter(s12, scopeLabel, analytics.meta.labelPeriode, 12, TOTAL_SLIDES);
 
   const safePeriod = analytics.meta.labelPeriode.replace(/[^a-zA-Z0-9]+/g, '_');
-  await pptx.writeFile({ fileName: `Presentasi_SIM_PONEK_VK_${analytics.meta.cakupan}_${safePeriod}_11Slide.pptx` });
+  await pptx.writeFile({ fileName: `Presentasi_SIM_PONEK_VK_${analytics.meta.cakupan}_${safePeriod}_12Slide.pptx` });
 }

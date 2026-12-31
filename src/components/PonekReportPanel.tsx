@@ -41,11 +41,12 @@ const SLIDE_TITLES = [
   '03. Utilitas Kamar Bersalin (VK)',
   '04. Register Kelahiran & Luaran Bayi',
   '05. Jejaring Rujukan & Top Diagnosis ICD-10',
-  '06. Capaian INM Waktu Tanggap SC Emergensi <= 30 Menit',
-  '07. IMU PEB/Eklamsia & Response Time <= 5 Menit',
-  '08. SPM Persalinan (Kematian Ibu, Asuhan VK, IMD & KB)',
-  '09. Kesiapan Kit Emergency PONEK & 6 SKP',
-  '10. Kendala Layanan, Code Green Drill & RTL PDSA',
+  '06. Rekap SC Kategori (I/II/III) & Kinerja VK PONEK (7 Butir)',
+  '07. Capaian INM Waktu Tanggap SC Emergensi <= 30 Menit',
+  '08. IMU PEB/Eklamsia & Response Time <= 5 Menit',
+  '09. SPM Persalinan (Kematian Ibu, Asuhan VK, IMD & KB)',
+  '10. Kesiapan Kit Emergency PONEK & 6 SKP',
+  '11. Kendala Layanan, Code Green Drill & RTL PDSA',
 ];
 
 function fmtMutu(ev: PonekMutuEval): string {
@@ -144,8 +145,8 @@ export function PonekReportPanel({ state, user, onRefresh, onToast }: PonekRepor
 
   const scopeLabel = getPonekScopeLabel(cakupan);
 
-  const handleLogExport = async (format: 'PDF_A4' | 'PPTX_11SLIDE') => {
-    const fmtLabel = format === 'PDF_A4' ? 'PDF A4 Resmi' : 'Presentasi PPTX (11 Slide)';
+  const handleLogExport = async (format: 'PDF_A4' | 'PPTX_12SLIDE') => {
+    const fmtLabel = format === 'PDF_A4' ? 'PDF A4 Resmi' : 'Presentasi PPTX (12 Slide)';
     const s = analytics.summary;
     try {
       await apiFetch('/api/ponek/sdm-kendala', {
@@ -189,8 +190,8 @@ export function PonekReportPanel({ state, user, onRefresh, onToast }: PonekRepor
     try {
       const { exportPonekPptx12Slides } = await import('../lib/ponekExports');
       await exportPonekPptx12Slides(analytics, toPonekSigners(), rtlText);
-      await handleLogExport('PPTX_11SLIDE');
-      onToast('Presentasi PPTX PONEK & VK (11 Slide) berhasil diunduh.', 'success');
+      await handleLogExport('PPTX_12SLIDE');
+      onToast('Presentasi PPTX PONEK & VK (12 Slide) berhasil diunduh.', 'success');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Gagal menyusun PPTX PONEK.', 'error');
     } finally {
@@ -217,6 +218,8 @@ export function PonekReportPanel({ state, user, onRefresh, onToast }: PonekRepor
 
   const i8 = analytics.indikator8;
   const lb = analytics.summary.luaranBayi;
+  const kv = analytics.rekapKinerjaVkPonek;
+  const sc = analytics.rekapKategoriSc;
   const todayDmy = formatDmy(new Date().toISOString().slice(0, 10));
   const printedAt = formatIndoDateTime(new Date().toISOString());
   const rtlLines = (rtlText || '').split('\n').map((l) => l.trim()).filter(Boolean);
@@ -373,7 +376,68 @@ export function PonekReportPanel({ state, user, onRefresh, onToast }: PonekRepor
 
       <div className="space-y-1.5">
         <div className="text-[11px] font-extrabold text-[#064E3B] uppercase tracking-wide">
-          3. Audit 6 SKP &amp; Evaluasi RTL / PDSA
+          B. Rekap Kinerja VK PONEK (7 Butir Kegiatan)
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[10px] border-collapse border border-slate-200">
+            <thead>
+              <tr className="bg-[#064E3B] text-white">
+                <th className="p-1.5 text-center w-8">No</th>
+                <th className="p-1.5 text-left">Uraian Kegiatan Kinerja VK PONEK</th>
+                <th className="p-1.5 text-right">IGD PONEK</th>
+                <th className="p-1.5 text-right">VK</th>
+                <th className="p-1.5 text-right">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {kv.items.map((it) => (
+                <tr key={it.code}>
+                  <td className="p-1 text-center font-mono">{it.no}</td>
+                  <td className="p-1">{it.label}</td>
+                  <td className="p-1 text-right font-mono tabular-nums">{it.ponek}</td>
+                  <td className="p-1 text-right font-mono tabular-nums">{it.vk}</td>
+                  <td className="p-1 text-right font-mono font-bold tabular-nums">{it.total}</td>
+                </tr>
+              ))}
+              <tr className="bg-slate-50 font-bold">
+                <td className="p-1" colSpan={2}>TOTAL KEGIATAN</td>
+                <td className="p-1 text-right font-mono tabular-nums">{kv.totalPonek}</td>
+                <td className="p-1 text-right font-mono tabular-nums">{kv.totalVk}</td>
+                <td className="p-1 text-right font-mono tabular-nums text-[#064E3B]">{kv.grandTotal}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-extrabold text-rose-800 uppercase tracking-wide">
+          C. Rekapitulasi SC Kategori I / II / III (Terdeduplikasi)
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-[10px] border-collapse border border-slate-200">
+            <thead>
+              <tr className="bg-rose-800 text-white">
+                <th className="p-1.5 text-left">Kategori SC</th>
+                <th className="p-1.5 text-right">IGD PONEK</th>
+                <th className="p-1.5 text-right">VK (Langsung)</th>
+                <th className="p-1.5 text-right">Total</th>
+                <th className="p-1.5 text-left">Keterangan</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              <tr><td className="p-1 font-bold text-rose-800">Kategori I</td><td className="p-1 text-right font-mono">{sc.ponekKat1}</td><td className="p-1 text-right font-mono">{sc.vkKat1}</td><td className="p-1 text-right font-mono font-bold">{sc.kat1}</td><td className="p-1">Emergensi — Masuk INM ≤ 30 mnt</td></tr>
+              <tr><td className="p-1 font-bold text-amber-800">Kategori II</td><td className="p-1 text-right font-mono">{sc.ponekKat2}</td><td className="p-1 text-right font-mono">{sc.vkKat2}</td><td className="p-1 text-right font-mono font-bold">{sc.kat2}</td><td className="p-1">Mendesak — Di luar INM ≤ 30 mnt</td></tr>
+              <tr><td className="p-1 font-bold text-sky-800">Kategori III</td><td className="p-1 text-right font-mono">{sc.ponekKat3}</td><td className="p-1 text-right font-mono">{sc.vkKat3}</td><td className="p-1 text-right font-mono font-bold">{sc.kat3}</td><td className="p-1">Terencana — Di luar INM ≤ 30 mnt</td></tr>
+              <tr className="bg-slate-50 font-bold"><td className="p-1">TOTAL SC</td><td className="p-1 text-right font-mono">{sc.ponekKat1 + sc.ponekKat2 + sc.ponekKat3}</td><td className="p-1 text-right font-mono">{sc.vkKat1 + sc.vkKat2 + sc.vkKat3}</td><td className="p-1 text-right font-mono">{sc.total}</td><td className="p-1 font-normal">Terdeduplikasi (PONEK → VK)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-extrabold text-[#064E3B] uppercase tracking-wide">
+          D. Audit 6 SKP &amp; Evaluasi RTL / PDSA
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[10px]">
           {analytics.skp6.map((s) => (
@@ -511,6 +575,49 @@ export function PonekReportPanel({ state, user, onRefresh, onToast }: PonekRepor
         );
       case 7:
         return (
+          <div className="space-y-2.5 text-[9.5px]">
+            <table className="w-full border-collapse">
+              <thead>
+                <tr className="bg-[#064E3B] text-white">
+                  <th className="p-1 text-center w-6">No</th>
+                  <th className="p-1 text-left">Uraian Kegiatan Kinerja VK PONEK</th>
+                  <th className="p-1 text-right">PONEK</th>
+                  <th className="p-1 text-right">VK</th>
+                  <th className="p-1 text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {kv.items.map((it) => (
+                  <tr key={it.code}>
+                    <td className="p-1 text-center font-mono">{it.no}</td>
+                    <td className="p-1">{it.label}</td>
+                    <td className="p-1 text-right font-mono">{it.ponek}</td>
+                    <td className="p-1 text-right font-mono">{it.vk}</td>
+                    <td className="p-1 text-right font-mono font-bold">{it.total}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <table className="w-full border-collapse">
+              <thead>
+                <tr className="bg-rose-800 text-white">
+                  <th className="p-1 text-left">Kategori SC</th>
+                  <th className="p-1 text-right">PONEK</th>
+                  <th className="p-1 text-right">VK</th>
+                  <th className="p-1 text-right">Total</th>
+                  <th className="p-1 text-left">Keterangan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                <tr><td className="p-1 font-bold text-rose-800">Kategori I</td><td className="p-1 text-right font-mono">{sc.ponekKat1}</td><td className="p-1 text-right font-mono">{sc.vkKat1}</td><td className="p-1 text-right font-mono font-bold">{sc.kat1}</td><td className="p-1">Emergensi (INM ≤ 30 mnt)</td></tr>
+                <tr><td className="p-1 font-bold text-amber-800">Kategori II</td><td className="p-1 text-right font-mono">{sc.ponekKat2}</td><td className="p-1 text-right font-mono">{sc.vkKat2}</td><td className="p-1 text-right font-mono font-bold">{sc.kat2}</td><td className="p-1">Mendesak</td></tr>
+                <tr><td className="p-1 font-bold text-sky-800">Kategori III</td><td className="p-1 text-right font-mono">{sc.ponekKat3}</td><td className="p-1 text-right font-mono">{sc.vkKat3}</td><td className="p-1 text-right font-mono font-bold">{sc.kat3}</td><td className="p-1">Terencana</td></tr>
+              </tbody>
+            </table>
+          </div>
+        );
+      case 8:
+        return (
           <div className="space-y-3">
             <div className="text-4xl font-extrabold font-mono text-[#064E3B]">{fmtMutu(i8.m1_scCito)}</div>
             <div className="text-xs text-slate-700 space-y-1">
@@ -520,7 +627,7 @@ export function PonekReportPanel({ state, user, onRefresh, onToast }: PonekRepor
             </div>
           </div>
         );
-      case 8:
+      case 9:
         return (
           <table className="w-full text-[11px] border-collapse">
             <thead><tr className="bg-[#064E3B] text-white"><th className="p-2 text-left">Indikator</th><th className="p-2 text-right">N/D</th><th className="p-2 text-right">Capaian</th><th className="p-2 text-right">Status</th></tr></thead>
@@ -530,7 +637,7 @@ export function PonekReportPanel({ state, user, onRefresh, onToast }: PonekRepor
             </tbody>
           </table>
         );
-      case 9:
+      case 10:
         return (
           <table className="w-full text-[9.5px] border-collapse">
             <thead><tr className="bg-blue-700 text-white"><th className="p-1.5 text-left">Indikator SPM / IMU</th><th className="p-1.5 text-right">N/D</th><th className="p-1.5 text-right">Capaian</th><th className="p-1.5 text-right">Status</th></tr></thead>
@@ -553,7 +660,7 @@ export function PonekReportPanel({ state, user, onRefresh, onToast }: PonekRepor
             </tbody>
           </table>
         );
-      case 10:
+      case 11:
         return (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[10px]">
             <table className="w-full border-collapse">
@@ -591,7 +698,7 @@ export function PonekReportPanel({ state, user, onRefresh, onToast }: PonekRepor
     <UnitReportWorkspaceShell
       unitLabel={`PONEK & VK · ${scopeLabel}`}
       periodLabel={analytics.meta.labelPeriode}
-      pptxSlideCount={11}
+      pptxSlideCount={12}
       previewMode={previewMode}
       onPreviewModeChange={setPreviewMode}
       downloading={downloading}
@@ -616,7 +723,7 @@ export function PonekReportPanel({ state, user, onRefresh, onToast }: PonekRepor
       pptxPreview={
         <OfficialPptxSlideFrame
           slideIndex={slideIndex}
-          totalSlides={11}
+          totalSlides={12}
           slideTitle={SLIDE_TITLES[slideIndex - 1] || SLIDE_TITLES[0]}
           unitName={`PONEK & VK · ${scopeLabel}`}
           periodLabel={analytics.meta.labelPeriode}

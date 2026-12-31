@@ -2,20 +2,21 @@ import React, { useEffect, useState } from 'react';
 import { ArrowRight, X } from 'lucide-react';
 import {
   calcPonekMinutesDiff,
-  classifyBbl,
   getPonekWibNowHhmm,
   getPonekWibToday,
+  KINERJA_VK_PONEK_ITEMS,
+  normalizeKategoriSc,
   PONEK_ASAL_RUJUKAN_OPTIONS,
   PONEK_DISPOSISI_OPTIONS,
   PONEK_JENIS_PERSALINAN_OPTIONS,
   PONEK_KATEGORI_KASUS_OPTIONS,
   PONEK_KB_OPTIONS,
-  PONEK_KONDISI_BAYI_OPTIONS,
   PONEK_KONDISI_IBU_OPTIONS,
   PONEK_PERDARAHAN_OPTIONS,
   PONEK_SHIFTS,
   PONEK_TRIASE_OPTIONS,
   PonekBed,
+  PonekKategoriSc,
   PonekReferenceData,
   PonekShiftName,
   PonekTrxRecord,
@@ -23,6 +24,13 @@ import {
   VkStatus,
   VkTrxRecord,
 } from '../shared/ponek';
+
+const KATEGORI_SC_OPTIONS: Array<{ value: PonekKategoriSc; label: string }> = [
+  { value: 'Tidak Ada', label: 'Tidak Ada (Non-SC)' },
+  { value: 'Kategori I', label: 'Kategori I — Emergensi (≤ 30 mnt / Code Green)' },
+  { value: 'Kategori II', label: 'Kategori II — Mendesak (Urgent)' },
+  { value: 'Kategori III', label: 'Kategori III — Dini / Terencana (Elektif)' },
+];
 
 interface PonekPatientModalProps {
   open: boolean;
@@ -67,7 +75,9 @@ export function PonekPatientModal({ open, initial, bedsPonek, refs, saving, onCl
       penangananPebSesuaiSpo: initial?.penangananPebSesuaiSpo || 'Ya - MgSO4 & Protokol Lengkap',
       kasusPerdarahanMaternal: initial?.kasusPerdarahanMaternal || 'Tidak',
       kasusSepsisMaternal: initial?.kasusSepsisMaternal || 'Tidak',
-      indikasiScCitoKat1: initial?.indikasiScCitoKat1 || 'Tidak',
+      indikasiScCitoKat1: normalizeKategoriSc(initial) === 'Kategori I' ? 'Ya' : 'Tidak',
+      kategoriSc: normalizeKategoriSc(initial),
+      kategoriKinerjaVk: initial?.kategoriKinerjaVk || '',
       jamKeputusanScT1: initial?.jamKeputusanScT1 || '',
       jamInsisiIbsT2: initial?.jamInsisiIbsT2 || '',
       disposisiAkhir: initial?.disposisiAkhir || 'Observasi PONEK',
@@ -78,8 +88,8 @@ export function PonekPatientModal({ open, initial, bedsPonek, refs, saving, onCl
   if (!open) return null;
 
   const rtPreview = calcPonekMinutesDiff(form.jamDatang, form.jamDilayani);
-  const scPreview =
-    form.indikasiScCitoKat1 === 'Ya' ? calcPonekMinutesDiff(form.jamKeputusanScT1, form.jamInsisiIbsT2) : null;
+  const isScKat1 = form.kategoriSc === 'Kategori I';
+  const scPreview = isScKat1 ? calcPonekMinutesDiff(form.jamKeputusanScT1, form.jamInsisiIbsT2) : null;
 
   const set = (k: string, v: string) => setForm((prev) => ({ ...prev, [k]: v }));
 
@@ -114,9 +124,9 @@ export function PonekPatientModal({ open, initial, bedsPonek, refs, saving, onCl
               </select>
             </label>
             <label className="space-y-1">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">Bed PONEK</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-300">Bed PONEK (Opsional)</span>
               <select value={form.kodeBedPonek || ''} onChange={(e) => set('kodeBedPonek', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
-                <option value="">-- Tanpa Bed --</option>
+                <option value="">-- Tanpa Bed / Observasi Singkat --</option>
                 {bedsPonek.map((b) => (
                   <option key={b.idBed} value={b.idBed}>{b.idBed} ({b.statusBed})</option>
                 ))}
@@ -238,7 +248,7 @@ export function PonekPatientModal({ open, initial, bedsPonek, refs, saving, onCl
             </label>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 border-t border-slate-200 dark:border-[#1E3328]">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200 dark:border-[#1E3328]">
             <label className="space-y-1">
               <span className="font-semibold text-slate-700 dark:text-slate-300">PEB / Eklamsia</span>
               <select value={form.kasusPebEklamsia || 'Tidak'} onChange={(e) => set('kasusPebEklamsia', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
@@ -250,13 +260,6 @@ export function PonekPatientModal({ open, initial, bedsPonek, refs, saving, onCl
               <span className="font-semibold text-slate-700 dark:text-slate-300">Perdarahan Maternal</span>
               <select value={form.kasusPerdarahanMaternal || 'Tidak'} onChange={(e) => set('kasusPerdarahanMaternal', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
                 {PONEK_PERDARAHAN_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
-              </select>
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">Indikasi SC Cito Kat I</span>
-              <select value={form.indikasiScCitoKat1 || 'Tidak'} onChange={(e) => set('indikasiScCitoKat1', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
-                <option value="Tidak">Tidak</option>
-                <option value="Ya">Ya (Code Green)</option>
               </select>
             </label>
           </div>
@@ -271,24 +274,62 @@ export function PonekPatientModal({ open, initial, bedsPonek, refs, saving, onCl
             </label>
           )}
 
-          {form.indikasiScCitoKat1 === 'Ya' && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Jam Keputusan SC (T1)</span>
-                <input type="time" value={form.jamKeputusanScT1 || ''} onChange={(e) => set('jamKeputusanScT1', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A] font-mono" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Jam Insisi IBS (T2)</span>
-                <input type="time" value={form.jamInsisiIbsT2 || ''} onChange={(e) => set('jamInsisiIbsT2', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A] font-mono" />
-              </label>
-              <div className="h-9 flex items-center px-3 rounded-lg bg-slate-50 dark:bg-[#13201A] border border-slate-200 dark:border-[#243B30] font-mono tabular-nums">
-                Durasi:{' '}
-                <strong className={`ml-1 ${scPreview !== null && scPreview <= 30 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
-                  {scPreview === null ? '-' : `${scPreview} mnt`}
-                </strong>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#13201A] border border-slate-200 dark:border-[#243B30]">
+            <label className="space-y-1">
+              <span className="font-semibold text-rose-700 dark:text-rose-300">Kategori SC (Jika Ada Rencana / Tindakan SC)</span>
+              <select
+                value={form.kategoriSc || 'Tidak Ada'}
+                onChange={(e) => {
+                  const val = e.target.value as PonekKategoriSc;
+                  setForm((p) => ({
+                    ...p,
+                    kategoriSc: val,
+                    indikasiScCitoKat1: val === 'Kategori I' ? 'Ya' : 'Tidak',
+                  }));
+                }}
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#0F1A15]"
+              >
+                {KATEGORI_SC_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-slate-700 dark:text-slate-300">Kategori Kinerja VK PONEK (Opsional)</span>
+              <select
+                value={form.kategoriKinerjaVk || ''}
+                onChange={(e) => set('kategoriKinerjaVk', e.target.value)}
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#0F1A15]"
+              >
+                <option value="">-- Otomatis dari Diagnosis/Tindakan --</option>
+                {KINERJA_VK_PONEK_ITEMS.map((it) => (
+                  <option key={it.code} value={it.code}>{it.no}. {it.label}</option>
+                ))}
+              </select>
+            </label>
+            {isScKat1 ? (
+              <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-3 gap-3 items-end pt-1">
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">Jam Keputusan SC (T1)</span>
+                  <input type="time" value={form.jamKeputusanScT1 || ''} onChange={(e) => set('jamKeputusanScT1', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#0F1A15] font-mono" />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">Jam Insisi IBS (T2)</span>
+                  <input type="time" value={form.jamInsisiIbsT2 || ''} onChange={(e) => set('jamInsisiIbsT2', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#0F1A15] font-mono" />
+                </label>
+                <div className="h-9 flex items-center px-3 rounded-lg bg-white dark:bg-[#0F1A15] border border-slate-200 dark:border-[#243B30] font-mono tabular-nums">
+                  Durasi:{' '}
+                  <strong className={`ml-1 ${scPreview !== null && scPreview <= 30 ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}`}>
+                    {scPreview === null ? '-' : `${scPreview} mnt`}
+                  </strong>
+                </div>
               </div>
-            </div>
-          )}
+            ) : (
+              <p className="md:col-span-2 text-[11px] text-slate-500 dark:text-slate-400">
+                Hanya <strong>Kategori I (Emergensi)</strong> yang membuka input jam T1–T2 dan dihitung pada indikator INM Waktu Tanggap SC ≤ 30 menit.
+              </p>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <label className="space-y-1">
@@ -376,17 +417,17 @@ export function TransferVkModal({ open, source, readyBedsVk, saving, onClose, on
           </div>
 
           <label className="block space-y-1">
-            <span className="font-semibold text-slate-700 dark:text-slate-300">Pilih Bed VK Tujuan (Status Siap)</span>
-            {readyBedsVk.length === 0 ? (
-              <p className="text-rose-600 dark:text-rose-400 font-semibold py-2">
-                Tidak ada bed VK berstatus Siap Pakai saat ini. Ubah salah satu bed menjadi Siap terlebih dahulu.
+            <span className="font-semibold text-slate-700 dark:text-slate-300">Pilih Bed VK Tujuan (Opsional)</span>
+            <select value={targetBed} onChange={(e) => setTargetBed(e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
+              <option value="">-- Tanpa Pilih Bed (Langsung ke VK) --</option>
+              {readyBedsVk.map((b) => (
+                <option key={b.idBed} value={b.idBed}>{b.idBed} — {b.labelBed}</option>
+              ))}
+            </select>
+            {readyBedsVk.length === 0 && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-400 pt-1">
+                Tidak ada bed VK berstatus Siap Pakai saat ini. Transfer tetap dapat dilanjutkan tanpa memilih bed.
               </p>
-            ) : (
-              <select value={targetBed} onChange={(e) => setTargetBed(e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
-                {readyBedsVk.map((b) => (
-                  <option key={b.idBed} value={b.idBed}>{b.idBed} — {b.labelBed}</option>
-                ))}
-              </select>
             )}
           </label>
 
@@ -401,7 +442,7 @@ export function TransferVkModal({ open, source, readyBedsVk, saving, onClose, on
             </button>
             <button
               type="button"
-              disabled={saving || !targetBed}
+              disabled={saving}
               onClick={() => onConfirm(source.idPonek, targetBed, catatan)}
               className="px-4 py-2 rounded-lg font-semibold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 cursor-pointer"
             >
@@ -468,15 +509,16 @@ export function VkPatientModal({ open, initial, bedsVk, refs, saving, onClose, o
       kondisiLahirBayi: initial?.kondisiLahirBayi || '',
       pelaksanaanImd1Jam: initial?.pelaksanaanImd1Jam || 'N/A',
       tujuanRawatIbu: initial?.tujuanRawatIbu || 'Zona Fatmawati',
-      tujuanRawatBayi: initial?.tujuanRawatBayi || 'Rawat Gabung Fatmawati',
+      tujuanRawatBayi: initial?.tujuanRawatBayi || '',
       catatanPersalinan: initial?.catatanPersalinan || '',
+      kategoriSc: normalizeKategoriSc(initial),
+      kategoriKinerjaVk: initial?.kategoriKinerjaVk || '',
     });
   }, [open, initial, refs]);
 
   if (!open) return null;
 
   const set = (k: string, v: string) => setForm((prev) => ({ ...prev, [k]: v }));
-  const bblCat = classifyBbl(form.beratLahirGram);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[2px] flex items-center justify-center p-3">
@@ -484,7 +526,7 @@ export function VkPatientModal({ open, initial, bedsVk, refs, saving, onClose, o
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-blue-700 text-white rounded-t-2xl">
           <div>
             <h3 className="text-sm font-bold">{form.idVk ? `Edit Persalinan VK (${form.idVk})` : 'Input Persalinan Kamar Bersalin (VK)'}</h3>
-            <p className="text-[11px] text-blue-100">Mencakup intranatal care, asuhan VK, dan register bayi baru lahir (termasuk gemelli)</p>
+            <p className="text-[11px] text-blue-100">Asuhan Partograf, MAK III, Kala IV 2 Jam, IMD 1 Jam, Kategori SC (I/II/III), KB Pasca Nifas &amp; Kinerja VK PONEK</p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer" aria-label="Tutup">
             <X className="w-4 h-4" />
@@ -504,9 +546,9 @@ export function VkPatientModal({ open, initial, bedsVk, refs, saving, onClose, o
               <input type="date" required value={form.tglMasukVk || ''} onChange={(e) => set('tglMasukVk', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A] font-mono" />
             </label>
             <label className="space-y-1">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">Bed VK</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-300">Bed VK (Opsional)</span>
               <select value={form.kodeBedVk || ''} onChange={(e) => set('kodeBedVk', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
-                <option value="">-- Tanpa Bed --</option>
+                <option value="">-- Tanpa Pilih Bed --</option>
                 {bedsVk.map((b) => <option key={b.idBed} value={b.idBed}>{b.idBed} ({b.kategoriKomplikasi})</option>)}
               </select>
             </label>
@@ -573,7 +615,7 @@ export function VkPatientModal({ open, initial, bedsVk, refs, saving, onClose, o
             </label>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 pt-2 border-t border-slate-200 dark:border-[#1E3328]">
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-3 pt-2 border-t border-slate-200 dark:border-[#1E3328]">
             <label className="space-y-1">
               <span className="font-semibold text-slate-700 dark:text-slate-300">Partograf</span>
               <select value={form.pemantauanPartograf || 'Lengkap'} onChange={(e) => set('pemantauanPartograf', e.target.value)} className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
@@ -599,6 +641,15 @@ export function VkPatientModal({ open, initial, bedsVk, refs, saving, onClose, o
               </select>
             </label>
             <label className="space-y-1">
+              <span className="font-semibold text-slate-700 dark:text-slate-300">IMD 1 Jam</span>
+              <select value={form.pelaksanaanImd1Jam || 'N/A'} onChange={(e) => set('pelaksanaanImd1Jam', e.target.value)} className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
+                <option value="N/A">N/A</option>
+                <option value="Ya">Ya</option>
+                <option value="Tidak">Tidak</option>
+                <option value="Eksklusi">Eksklusi</option>
+              </select>
+            </label>
+            <label className="space-y-1">
               <span className="font-semibold text-slate-700 dark:text-slate-300">PEB VK</span>
               <select value={form.penangananPebEklamsiaVk || 'N/A'} onChange={(e) => set('penangananPebEklamsiaVk', e.target.value)} className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
                 <option value="N/A">N/A</option>
@@ -607,56 +658,43 @@ export function VkPatientModal({ open, initial, bedsVk, refs, saving, onClose, o
               </select>
             </label>
             <label className="space-y-1">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">KB Pasca Salin</span>
+              <span className="font-semibold text-slate-700 dark:text-slate-300">KB Pasca Nifas</span>
               <select value={form.pelayananKbPascaSalin || 'Tidak'} onChange={(e) => set('pelayananKbPascaSalin', e.target.value)} className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
                 {PONEK_KB_OPTIONS.map((o) => <option key={o} value={o}>{o}</option>)}
               </select>
             </label>
           </div>
 
-          <div className="pt-2 border-t border-slate-200 dark:border-[#1E3328] space-y-3">
-            <p className="font-bold text-blue-700 dark:text-blue-400">Register Bayi Baru Lahir</p>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Jml Bayi (Gemelli)</span>
-                <input type="number" min={0} max={4} value={form.jumlahBayiLahir || '0'} onChange={(e) => set('jumlahBayiLahir', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A] font-mono" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Berat Lahir (gram)</span>
-                <input type="number" value={form.beratLahirGram || ''} onChange={(e) => set('beratLahirGram', e.target.value)} placeholder="3100" className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A] font-mono" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Klasifikasi BBL</span>
-                <div className="h-9 flex items-center px-2.5 rounded-lg bg-slate-50 dark:bg-[#13201A] border border-slate-200 dark:border-[#243B30] font-semibold text-slate-700 dark:text-slate-200">
-                  {bblCat || '-'}
-                </div>
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">APGAR 1/5</span>
-                <input value={form.apgar15 || ''} onChange={(e) => set('apgar15', e.target.value)} placeholder="8/9" className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A] font-mono" />
-              </label>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Kondisi Lahir Bayi</span>
-                <select value={form.kondisiLahirBayi || ''} onChange={(e) => set('kondisiLahirBayi', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
-                  {PONEK_KONDISI_BAYI_OPTIONS.map((o) => <option key={o || 'empty'} value={o}>{o || '-- Belum Lahir --'}</option>)}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">IMD 1 Jam</span>
-                <select value={form.pelaksanaanImd1Jam || 'N/A'} onChange={(e) => set('pelaksanaanImd1Jam', e.target.value)} className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
-                  <option value="N/A">N/A</option>
-                  <option value="Ya">Ya</option>
-                  <option value="Tidak">Tidak</option>
-                  <option value="Eksklusi">Eksklusi</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Tujuan Rawat Bayi</span>
-                <input value={form.tujuanRawatBayi || ''} onChange={(e) => set('tujuanRawatBayi', e.target.value)} placeholder="Rawat Gabung / Perinatologi" className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]" />
-              </label>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#13201A] border border-slate-200 dark:border-[#243B30]">
+            <label className="space-y-1">
+              <span className="font-semibold text-rose-700 dark:text-rose-300">Kategori SC (Jika Persalinan SC)</span>
+              <select
+                value={form.kategoriSc || 'Tidak Ada'}
+                onChange={(e) => set('kategoriSc', e.target.value)}
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#0F1A15]"
+              >
+                {KATEGORI_SC_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-semibold text-slate-700 dark:text-slate-300">Kategori Kinerja VK PONEK (Opsional)</span>
+              <select
+                value={form.kategoriKinerjaVk || ''}
+                onChange={(e) => set('kategoriKinerjaVk', e.target.value)}
+                className="w-full h-9 px-2.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#0F1A15]"
+              >
+                <option value="">-- Otomatis dari Diagnosis/Tindakan --</option>
+                {KINERJA_VK_PONEK_ITEMS.map((it) => (
+                  <option key={it.code} value={it.code}>{it.no}. {it.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="rounded-xl bg-blue-50/70 dark:bg-blue-950/25 border border-blue-200/80 dark:border-blue-900/50 px-3.5 py-2.5 text-[11px] text-blue-900 dark:text-blue-200">
+            <strong>Catatan Register Bayi Baru Lahir:</strong> Input Register Bayi Baru Lahir dikelola oleh unit <strong>Perinatologi</strong> sehingga tidak perlu diisi di menu Kamar Bersalin (VK). Data bayi historis pada kunjungan lama tetap tersimpan aman.
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-slate-200 dark:border-[#1E3328]">

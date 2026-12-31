@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Bar,
   BarChart,
@@ -17,11 +17,23 @@ import {
 } from 'recharts';
 import {
   PONEK_MONTH_NAMES,
+  PONEK_MONTH_SHORT,
   PonekAnalyticsResult,
+  PonekAnnualBreakdown,
   PonekMutuEval,
   PonekPeriodeTipe,
   PonekScopeMode,
 } from '../shared/ponek';
+
+const BREAKDOWN_TABS: Array<{ key: keyof PonekAnnualBreakdown; label: string }> = [
+  { key: 'shift', label: 'Shift' },
+  { key: 'triase', label: 'Triase PONEK' },
+  { key: 'persalinan', label: 'Persalinan VK' },
+  { key: 'kategoriSC', label: 'Kategori SC (I-III)' },
+  { key: 'kinerjaVK', label: 'Kinerja VK PONEK' },
+  { key: 'asalRujukan', label: 'Asal Rujukan' },
+  { key: 'jaminan', label: 'Jaminan' },
+];
 
 interface PonekDashboardPanelProps {
   analytics: PonekAnalyticsResult;
@@ -70,6 +82,9 @@ export function PonekDashboardPanel({
   onTriwulanChange,
 }: PonekDashboardPanelProps) {
   const i8 = analytics.indikator8;
+  const sc = analytics.rekapKategoriSc;
+  const [breakdownKey, setBreakdownKey] = useState<keyof PonekAnnualBreakdown>('kategoriSC');
+  const activeMatrixRows = analytics.annualBreakdown?.[breakdownKey] || [];
 
   const mutuCards = useMemo(
     () => [
@@ -261,8 +276,8 @@ export function PonekDashboardPanel({
           <p className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-blue-700 dark:text-blue-400">
             {analytics.summary.totalVk}
           </p>
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Observasi &amp; pertolongan persalinan
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            SC Kat I: <strong>{sc.kat1}</strong> · Kat II/III: <strong>{sc.kat2 + sc.kat3}</strong> · KB: <strong>{i8.m8_kb.num}</strong>
           </p>
         </div>
         <div className="rounded-xl bg-white dark:bg-[#111C17] border border-blue-200/80 dark:border-blue-900/60 p-4">
@@ -435,6 +450,77 @@ export function PonekDashboardPanel({
               </ResponsiveContainer>
             )}
           </div>
+        </div>
+      </div>
+
+      {/* Matriks Breakdown 12 Bulan */}
+      <div className="rounded-xl bg-white dark:bg-[#111C17] border border-slate-200 dark:border-[#1E3328] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+              Matriks Breakdown 12 Bulan ({tahun})
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Distribusi tahunan lintas shift, triase, jenis persalinan, SC Kategori I–III &amp; 7 butir Kinerja VK PONEK
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {BREAKDOWN_TABS.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setBreakdownKey(t.key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                  breakdownKey === t.key
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-100 dark:bg-[#162720] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-[#1E3328] text-left text-slate-500 dark:text-slate-400">
+                <th className="py-2 pr-3 min-w-[200px]">Kategori / Uraian</th>
+                {PONEK_MONTH_SHORT.map((m) => (
+                  <th key={m} className="py-2 px-1.5 text-right font-mono">{m}</th>
+                ))}
+                <th className="py-2 pl-3 text-right font-bold text-slate-700 dark:text-slate-200">Total</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-[#1A2D24]">
+              {activeMatrixRows.map((row) => (
+                <tr key={row.label}>
+                  <td className="py-2 pr-3 font-medium text-slate-800 dark:text-slate-200">{row.label}</td>
+                  {row.months.map((val, i) => (
+                    <td
+                      key={`${row.label}-${i}`}
+                      className={`py-2 px-1.5 text-right font-mono tabular-nums ${
+                        val > 0 ? 'text-slate-900 dark:text-white font-semibold' : 'text-slate-300 dark:text-slate-600'
+                      }`}
+                    >
+                      {val}
+                    </td>
+                  ))}
+                  <td className="py-2 pl-3 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                    {row.total}
+                  </td>
+                </tr>
+              ))}
+              {activeMatrixRows.length === 0 && (
+                <tr>
+                  <td colSpan={14} className="py-6 text-center text-slate-400">
+                    Belum ada data pada dimensi ini untuk tahun {tahun}.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
     </div>

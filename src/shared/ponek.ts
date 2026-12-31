@@ -42,6 +42,78 @@ export type PonekKinerjaKey =
   | 'tindakan_gawat_maternal'
   | 'kb_pasca_nifas';
 
+export type PonekKategoriSc = 'Tidak Ada' | 'Kategori I' | 'Kategori II' | 'Kategori III';
+
+export type PonekKinerjaVkCode =
+  | 'OBSERVASI_HAMIL'
+  | 'MELAHIRKAN_NORMAL'
+  | 'MELAHIRKAN_PENYULIT'
+  | 'NIFAS_NORMAL'
+  | 'NIFAS_PENYULIT'
+  | 'KEGAWATDARURATAN_MATERNAL'
+  | 'KB_PASCA_NIFAS';
+
+export interface PonekKinerjaVkDef {
+  no: number;
+  code: PonekKinerjaVkCode;
+  label: string;
+}
+
+export const KINERJA_VK_PONEK_ITEMS: PonekKinerjaVkDef[] = [
+  { no: 1, code: 'OBSERVASI_HAMIL', label: 'Melakukan observasi pasien hamil' },
+  { no: 2, code: 'MELAHIRKAN_NORMAL', label: 'Melakukan observasi pasien melahirkan normal' },
+  { no: 3, code: 'MELAHIRKAN_PENYULIT', label: 'Melakukan observasi pasien melahirkan dengan penyulit' },
+  { no: 4, code: 'NIFAS_NORMAL', label: 'Melakukan observasi pasien nifas normal' },
+  { no: 5, code: 'NIFAS_PENYULIT', label: 'Melakukan observasi pasien nifas dengan penyulit' },
+  { no: 6, code: 'KEGAWATDARURATAN_MATERNAL', label: 'Melakukan tindakan penanganan kegawatdaruratan maternal' },
+  { no: 7, code: 'KB_PASCA_NIFAS', label: 'Melakukan pelayanan KB pasca nifas' },
+];
+
+export interface PonekKategoriScRekap {
+  kat1: number;
+  kat2: number;
+  kat3: number;
+  total: number;
+  ponekKat1: number;
+  ponekKat2: number;
+  ponekKat3: number;
+  vkKat1: number;
+  vkKat2: number;
+  vkKat3: number;
+}
+
+export interface PonekKinerjaVkRow {
+  no: number;
+  code: PonekKinerjaVkCode;
+  label: string;
+  ponek: number;
+  vk: number;
+  total: number;
+}
+
+export interface PonekKinerjaVkRekap {
+  items: PonekKinerjaVkRow[];
+  totalPonek: number;
+  totalVk: number;
+  grandTotal: number;
+}
+
+export interface PonekAnnualMatrixRow {
+  label: string;
+  months: number[];
+  total: number;
+}
+
+export interface PonekAnnualBreakdown {
+  shift: PonekAnnualMatrixRow[];
+  triase: PonekAnnualMatrixRow[];
+  persalinan: PonekAnnualMatrixRow[];
+  kategoriSC: PonekAnnualMatrixRow[];
+  kinerjaVK: PonekAnnualMatrixRow[];
+  asalRujukan: PonekAnnualMatrixRow[];
+  jaminan: PonekAnnualMatrixRow[];
+}
+
 export interface PonekAsuhanChecklistDef {
   key: string;
   label: string;
@@ -180,6 +252,8 @@ export interface PonekTrxRecord {
   kasusPerdarahanMaternal: string;
   kasusSepsisMaternal: 'Ya' | 'Tidak';
   indikasiScCitoKat1: 'Ya' | 'Tidak';
+  kategoriSc?: PonekKategoriSc;
+  kategoriKinerjaVk?: string;
   jamKeputusanScT1: string;
   jamInsisiIbsT2: string;
   durasiTanggapScMenit: number | null;
@@ -239,6 +313,8 @@ export interface VkTrxRecord {
   tujuanRawatIbu: string;
   tujuanRawatBayi: string;
   catatanPersalinan: string;
+  kategoriSc?: PonekKategoriSc;
+  kategoriKinerjaVk?: string;
 }
 
 export interface PonekAlatSkpLog {
@@ -381,6 +457,9 @@ export interface PonekAnalyticsResult {
   skp6: Array<{ kode: string; nama: string; res: PonekMutuEval }>;
   kendalaRtl: PonekSdmKendalaRecord[];
   sdmSertifikasi: PonekSdmKendalaRecord[];
+  rekapKategoriSc: PonekKategoriScRekap;
+  rekapKinerjaVkPonek: PonekKinerjaVkRekap;
+  annualBreakdown: PonekAnnualBreakdown;
 }
 
 export interface PonekLogInmScRow {
@@ -859,6 +938,202 @@ export function getVkActiveStatuses(): VkStatus[] {
   return ['KALA_I', 'KALA_II_III', 'KALA_IV_2JAM'];
 }
 
+export function normalizeKategoriSc(
+  row?: Partial<Pick<PonekTrxRecord, 'kategoriSc' | 'indikasiScCitoKat1'>> &
+    Partial<Pick<VkTrxRecord, 'kategoriSc' | 'jenisTindakanPersalinan'>> | null
+): PonekKategoriSc {
+  if (!row) return 'Tidak Ada';
+  const raw = String(row.kategoriSc || '').trim();
+  if (raw === 'Kategori I' || raw === 'Kategori II' || raw === 'Kategori III' || raw === 'Tidak Ada') {
+    return raw;
+  }
+  if (raw.includes('III') || raw === '3') return 'Kategori III';
+  if (raw.includes('II') || raw === '2') return 'Kategori II';
+  if (raw.includes('I') || raw === '1') return 'Kategori I';
+  if ('indikasiScCitoKat1' in row && row.indikasiScCitoKat1 === 'Ya') return 'Kategori I';
+  if ('jenisTindakanPersalinan' in row && String(row.jenisTindakanPersalinan || '').includes('SC')) {
+    return 'Kategori II';
+  }
+  return 'Tidak Ada';
+}
+
+export function classifyKinerjaVkPonek(
+  row: Partial<PonekTrxRecord> | Partial<VkTrxRecord>,
+  source: 'PONEK' | 'VK'
+): PonekKinerjaVkCode {
+  const manual = String(row.kategoriKinerjaVk || '').trim();
+  if (manual) {
+    const found = KINERJA_VK_PONEK_ITEMS.find((it) => it.code === manual || it.label === manual);
+    if (found) return found.code;
+  }
+  const pRow = row as Partial<PonekTrxRecord>;
+  const vRow = row as Partial<VkTrxRecord>;
+  const diag = String((source === 'VK' ? vRow.diagnosisPersalinan : pRow.diagnosisPonek) || '').toLowerCase();
+  const note = String((source === 'VK' ? vRow.catatanPersalinan : pRow.catatanStabilisasi) || '').toLowerCase();
+  const txt = `${diag} ${note}`;
+  const icd = String(row.kodeIcd10 || '').toUpperCase();
+  const hasNifas =
+    txt.includes('nifas') ||
+    txt.includes('puerper') ||
+    txt.includes('postpartum') ||
+    txt.includes('post partum') ||
+    icd.startsWith('O85') ||
+    icd.startsWith('O72');
+  const isPeb =
+    source === 'VK'
+      ? Boolean(vRow.penangananPebEklamsiaVk && vRow.penangananPebEklamsiaVk !== 'N/A')
+      : pRow.kasusPebEklamsia === 'Ya';
+  const isHpp =
+    source === 'VK'
+      ? vRow.kejadianPerdarahanHpp === 'Ya'
+      : Boolean(pRow.kasusPerdarahanMaternal && pRow.kasusPerdarahanMaternal !== 'Tidak');
+  const isSepsis = (source === 'VK' ? vRow.kejadianSepsisIbu : pRow.kasusSepsisMaternal) === 'Ya';
+  const hasComplication = isPeb || isHpp || isSepsis;
+  const katSc = normalizeKategoriSc(row);
+
+  if (source === 'PONEK') {
+    const triase = String(pRow.triasePonek || '').toUpperCase();
+    if (hasNifas) return hasComplication ? 'NIFAS_PENYULIT' : 'NIFAS_NORMAL';
+    if (hasComplication || katSc === 'Kategori I' || icd.startsWith('O00') || icd.startsWith('O03') || triase.includes('MERAH')) {
+      return 'KEGAWATDARURATAN_MATERNAL';
+    }
+    if (txt.includes('inpartu') || txt.includes('kala ') || icd.startsWith('O80')) {
+      return katSc !== 'Tidak Ada' || icd.startsWith('O63') || icd.startsWith('O64') || icd.startsWith('O68')
+        ? 'MELAHIRKAN_PENYULIT'
+        : 'MELAHIRKAN_NORMAL';
+    }
+    return 'OBSERVASI_HAMIL';
+  }
+
+  const jns = String(vRow.jenisTindakanPersalinan || '').toLowerCase();
+  if (hasNifas) return hasComplication ? 'NIFAS_PENYULIT' : 'NIFAS_NORMAL';
+  if (
+    jns.includes('penyulit') ||
+    jns.includes('induksi') ||
+    jns.includes('vakum') ||
+    jns.includes('forceps') ||
+    jns.includes('sc') ||
+    katSc !== 'Tidak Ada' ||
+    hasComplication
+  ) {
+    return 'MELAHIRKAN_PENYULIT';
+  }
+  if (jns.includes('spontan') || jns.includes('normal')) {
+    return 'MELAHIRKAN_NORMAL';
+  }
+  return 'OBSERVASI_HAMIL';
+}
+
+export function buildRekapKategoriSc(
+  ponekRows: PonekTrxRecord[] = [],
+  vkRows: VkTrxRecord[] = []
+): PonekKategoriScRekap {
+  let pKat1 = 0;
+  let pKat2 = 0;
+  let pKat3 = 0;
+  let vKat1 = 0;
+  let vKat2 = 0;
+  let vKat3 = 0;
+  const ponekWithSc: Record<string, boolean> = {};
+
+  for (const p of ponekRows) {
+    const k = normalizeKategoriSc(p);
+    if (k === 'Kategori I') {
+      pKat1 += 1;
+      ponekWithSc[p.idPonek] = true;
+    } else if (k === 'Kategori II') {
+      pKat2 += 1;
+      ponekWithSc[p.idPonek] = true;
+    } else if (k === 'Kategori III') {
+      pKat3 += 1;
+      ponekWithSc[p.idPonek] = true;
+    }
+  }
+  for (const v of vkRows) {
+    if (v.idPonekAsal && ponekWithSc[v.idPonekAsal]) continue;
+    const k = normalizeKategoriSc(v);
+    if (k === 'Kategori I') vKat1 += 1;
+    else if (k === 'Kategori II') vKat2 += 1;
+    else if (k === 'Kategori III') vKat3 += 1;
+  }
+  const kat1 = pKat1 + vKat1;
+  const kat2 = pKat2 + vKat2;
+  const kat3 = pKat3 + vKat3;
+  return {
+    kat1,
+    kat2,
+    kat3,
+    total: kat1 + kat2 + kat3,
+    ponekKat1: pKat1,
+    ponekKat2: pKat2,
+    ponekKat3: pKat3,
+    vkKat1: vKat1,
+    vkKat2: vKat2,
+    vkKat3: vKat3,
+  };
+}
+
+export function buildRekapKinerjaVkPonek(
+  ponekRows: PonekTrxRecord[] = [],
+  vkRows: VkTrxRecord[] = []
+): PonekKinerjaVkRekap {
+  const map: Record<PonekKinerjaVkCode, PonekKinerjaVkRow> = {} as Record<PonekKinerjaVkCode, PonekKinerjaVkRow>;
+  for (const it of KINERJA_VK_PONEK_ITEMS) {
+    map[it.code] = { no: it.no, code: it.code, label: it.label, ponek: 0, vk: 0, total: 0 };
+  }
+  for (const p of ponekRows) {
+    const code = classifyKinerjaVkPonek(p, 'PONEK');
+    if (map[code]) map[code].ponek += 1;
+  }
+  for (const v of vkRows) {
+    const code = classifyKinerjaVkPonek(v, 'VK');
+    if (map[code]) map[code].vk += 1;
+    const kb = String(v.pelayananKbPascaSalin || '').trim();
+    if (code !== 'KB_PASCA_NIFAS' && kb && kb !== 'Tidak' && kb !== '-' && kb !== 'N/A') {
+      map.KB_PASCA_NIFAS.vk += 1;
+    }
+  }
+  let totalPonek = 0;
+  let totalVk = 0;
+  let grandTotal = 0;
+  const items = KINERJA_VK_PONEK_ITEMS.map((it) => {
+    const row = map[it.code];
+    row.total = row.ponek + row.vk;
+    totalPonek += row.ponek;
+    totalVk += row.vk;
+    grandTotal += row.total;
+    return row;
+  });
+  return { items, totalPonek, totalVk, grandTotal };
+}
+
+function buildAnnual12MonthMatrix<T>(
+  rows: T[],
+  labels: string[],
+  getMonthIdx: (item: T) => number,
+  getLabel: (item: T) => string
+): PonekAnnualMatrixRow[] {
+  const map: Record<string, number[]> = {};
+  for (const lbl of labels) {
+    map[lbl] = Array(12).fill(0);
+  }
+  for (const r of rows) {
+    const mIdx = getMonthIdx(r);
+    if (mIdx < 0 || mIdx > 11) continue;
+    const lbl = getLabel(r) || 'Lainnya';
+    if (!map[lbl]) map[lbl] = Array(12).fill(0);
+    map[lbl][mIdx] += 1;
+  }
+  const orderedLabels = [...labels, ...Object.keys(map).filter((k) => !labels.includes(k))];
+  return orderedLabels
+    .map((label) => {
+      const months = map[label] || Array(12).fill(0);
+      const total = months.reduce((a, b) => a + b, 0);
+      return { label, months, total };
+    })
+    .filter((r) => labels.includes(r.label) || r.total > 0);
+}
+
 export function recomputePonekDerived(rec: Partial<PonekTrxRecord>): {
   usiaThn: number;
   kategoriUsia: string;
@@ -866,15 +1141,17 @@ export function recomputePonekDerived(rec: Partial<PonekTrxRecord>): {
   statusResponse5Mnt: string;
   durasiTanggapScMenit: number | null;
   statusSc30Mnt: string;
+  kategoriSc: PonekKategoriSc;
 } {
   const pInfo = getPonekPeriodeInfo(rec.tglDatang);
   const ageInfo = calcPonekAgeYears(rec.tanggalLahir, pInfo.tanggal);
   const rtMin = calcPonekMinutesDiff(rec.jamDatang, rec.jamDilayani);
   const statusResponse5Mnt = rtMin === null ? '' : rtMin <= 5 ? 'Sesuai <= 5 mnt' : 'Melebihi > 5 mnt';
 
+  const kategoriSc = normalizeKategoriSc(rec);
   let durasiTanggapScMenit: number | null = null;
   let statusSc30Mnt = '';
-  if (rec.indikasiScCitoKat1 === 'Ya' && rec.jamKeputusanScT1 && rec.jamInsisiIbsT2) {
+  if (kategoriSc === 'Kategori I' && rec.jamKeputusanScT1 && rec.jamInsisiIbsT2) {
     const scDiff = calcPonekMinutesDiff(rec.jamKeputusanScT1, rec.jamInsisiIbsT2);
     if (scDiff !== null) {
       durasiTanggapScMenit = scDiff;
@@ -889,6 +1166,7 @@ export function recomputePonekDerived(rec: Partial<PonekTrxRecord>): {
     statusResponse5Mnt,
     durasiTanggapScMenit,
     statusSc30Mnt,
+    kategoriSc,
   };
 }
 
@@ -922,7 +1200,7 @@ export function computePonekAnalytics(
   const sdmAll = state.sdmKendala;
 
   // 1. INM/IMU 1: Waktu Tanggap SC Emergensi Kat I <= 30 mnt (Target >= 80%)
-  const scCases = ponek.filter((r) => r.indikasiScCitoKat1 === 'Ya');
+  const scCases = ponek.filter((r) => normalizeKategoriSc(r) === 'Kategori I');
   const scOk = scCases.filter((r) => r.durasiTanggapScMenit !== null && Number(r.durasiTanggapScMenit) <= 30).length;
   const m1_scCito = evalPonekMutu(scOk, scCases.length, 80, false);
 
@@ -1124,6 +1402,97 @@ export function computePonekAnalytics(
   ];
 
   const kendalaRtl = sdmAll.filter((r) => (r.tipeRecord === 'KENDALA_RTL' || r.tipeRecord === 'CODE_GREEN_DRILL') && matchPeriod(r));
+  const rekapKategoriSc = buildRekapKategoriSc(ponek, vk);
+  const rekapKinerjaVkPonek = buildRekapKinerjaVkPonek(ponek, vk);
+
+  const ponekYear = state.ponekTrx.filter((r) => Number(r.tahun) === tahun);
+  const vkYear = state.vkTrx.filter((r) => Number(r.tahun) === tahun);
+  const pbToIdx = (pb: string) => {
+    const m = Number(String(pb || '').slice(5, 7));
+    return m >= 1 && m <= 12 ? m - 1 : -1;
+  };
+  const ponekScYearIds = new Set(
+    ponekYear.filter((p) => normalizeKategoriSc(p) !== 'Tidak Ada').map((p) => p.idPonek)
+  );
+  const scYearItems = [
+    ...ponekYear
+      .map((p) => ({ pb: p.periodeBulan, k: normalizeKategoriSc(p) }))
+      .filter((x) => x.k !== 'Tidak Ada'),
+    ...vkYear
+      .filter((v) => !(v.idPonekAsal && ponekScYearIds.has(v.idPonekAsal)))
+      .map((v) => ({ pb: v.periodeBulan, k: normalizeKategoriSc(v) }))
+      .filter((x) => x.k !== 'Tidak Ada'),
+  ];
+  const kinerjaYearItems = [
+    ...ponekYear.map((p) => ({ pb: p.periodeBulan, code: classifyKinerjaVkPonek(p, 'PONEK') })),
+    ...vkYear.flatMap((v) => {
+      const code = classifyKinerjaVkPonek(v, 'VK');
+      const items = [{ pb: v.periodeBulan, code }];
+      const kb = String(v.pelayananKbPascaSalin || '').trim();
+      if (code !== 'KB_PASCA_NIFAS' && kb && kb !== 'Tidak' && kb !== '-' && kb !== 'N/A') {
+        items.push({ pb: v.periodeBulan, code: 'KB_PASCA_NIFAS' as PonekKinerjaVkCode });
+      }
+      return items;
+    }),
+  ];
+  const demoYear =
+    cakupan === 'VK_BERSALIN'
+      ? vkYear
+      : cakupan === 'IGD_PONEK'
+        ? ponekYear
+        : [...ponekYear, ...vkYear.filter((v) => !v.idPonekAsal)];
+
+  const annualBreakdown: PonekAnnualBreakdown = {
+    shift: buildAnnual12MonthMatrix(
+      [
+        ...ponekYear.map((p) => ({ pb: p.periodeBulan, s: p.sif })),
+        ...vkYear.filter((v) => !v.idPonekAsal).map((v) => ({ pb: v.periodeBulan, s: v.sifPersalinan })),
+      ],
+      [...PONEK_SHIFTS],
+      (x) => pbToIdx(x.pb),
+      (x) => x.s || 'SIF 1 Pagi'
+    ),
+    triase: buildAnnual12MonthMatrix(
+      ponekYear,
+      ['MERAH - Resusitasi', 'KUNING - Emergensi', 'HIJAU - Non-Urgent'],
+      (x) => pbToIdx(x.periodeBulan),
+      (x) => {
+        if (String(x.triasePonek).includes('MERAH')) return 'MERAH - Resusitasi';
+        if (String(x.triasePonek).includes('KUNING')) return 'KUNING - Emergensi';
+        return 'HIJAU - Non-Urgent';
+      }
+    ),
+    persalinan: buildAnnual12MonthMatrix(
+      vkYear,
+      ['Partus Spontan / Normal', 'Partus dengan Penyulit / Induksi', 'Vakum / Forceps', 'Sectio Caesarea (SC) Emergensi', 'Sectio Caesarea (SC) Elektif', 'Observasi Inpartu / Belum Bersalin'],
+      (x) => pbToIdx(x.periodeBulan),
+      (x) => x.jenisTindakanPersalinan || 'Lainnya'
+    ),
+    kategoriSC: buildAnnual12MonthMatrix(
+      scYearItems,
+      ['Kategori I', 'Kategori II', 'Kategori III'],
+      (x) => pbToIdx(x.pb),
+      (x) => x.k
+    ),
+    kinerjaVK: buildAnnual12MonthMatrix(
+      kinerjaYearItems,
+      KINERJA_VK_PONEK_ITEMS.map((it) => it.label),
+      (x) => pbToIdx(x.pb),
+      (x) => KINERJA_VK_PONEK_ITEMS.find((it) => it.code === x.code)?.label || KINERJA_VK_PONEK_ITEMS[0].label
+    ),
+    asalRujukan: buildAnnual12MonthMatrix(
+      demoYear,
+      [...PONEK_ASAL_RUJUKAN_OPTIONS],
+      (x) => pbToIdx(x.periodeBulan),
+      (x) => x.asalRujukan || 'Datang Sendiri'
+    ),
+    jaminan: buildAnnual12MonthMatrix(
+      demoYear,
+      ['BPJS Kesehatan', 'Umum / Pribadi', 'Asuransi Lain / Korporasi', 'SKTM / Jampersal'],
+      (x) => pbToIdx(x.periodeBulan),
+      (x) => x.jenisJaminan || 'BPJS Kesehatan'
+    ),
+  };
 
   return {
     meta: {
@@ -1165,6 +1534,9 @@ export function computePonekAnalytics(
     skp6,
     kendalaRtl,
     sdmSertifikasi: sdmSert,
+    rekapKategoriSc,
+    rekapKinerjaVkPonek,
+    annualBreakdown,
   };
 }
 
@@ -1177,7 +1549,7 @@ export function buildPonekLogInmSc(state: PonekStateBundle, tahun: number, bulan
   const prefix = `${tahun}-${String(bulanNum).padStart(2, '0')}`;
   const byDate: Record<string, PonekTrxRecord[]> = {};
   for (const p of state.ponekTrx) {
-    if (p.periodeBulan === prefix && p.indikasiScCitoKat1 === 'Ya') {
+    if (p.periodeBulan === prefix && normalizeKategoriSc(p) === 'Kategori I') {
       const d = p.tglDatang.slice(0, 10);
       if (!byDate[d]) byDate[d] = [];
       byDate[d].push(p);
@@ -1246,7 +1618,10 @@ export function buildPonekMultiRekap(
       if (filters.dpjp && filters.dpjp !== 'ALL' && p.dpjpObgyn !== filters.dpjp) return false;
       if (filters.kasusEmergensi === 'PEB' && p.kasusPebEklamsia !== 'Ya') return false;
       if (filters.kasusEmergensi === 'HPP' && (!p.kasusPerdarahanMaternal || p.kasusPerdarahanMaternal === 'Tidak')) return false;
-      if (filters.kasusEmergensi === 'SC_CITO' && p.indikasiScCitoKat1 !== 'Ya') return false;
+      if (filters.kasusEmergensi === 'SC_CITO' && normalizeKategoriSc(p) !== 'Kategori I') return false;
+      if (filters.kasusEmergensi === 'SC_KAT1' && normalizeKategoriSc(p) !== 'Kategori I') return false;
+      if (filters.kasusEmergensi === 'SC_KAT2' && normalizeKategoriSc(p) !== 'Kategori II') return false;
+      if (filters.kasusEmergensi === 'SC_KAT3' && normalizeKategoriSc(p) !== 'Kategori III') return false;
       if (kw) {
         const hay = `${p.idPonek} ${p.noRm} ${p.namaPasien} ${p.namaFaskesPerujuk} ${p.diagnosisPonek} ${p.kodeIcd10}`.toLowerCase();
         if (!hay.includes(kw)) return false;
@@ -1267,6 +1642,9 @@ export function buildPonekMultiRekap(
       if (filters.jenisPersalinan && filters.jenisPersalinan !== 'ALL' && !v.jenisTindakanPersalinan.includes(filters.jenisPersalinan)) return false;
       if (filters.kasusEmergensi === 'PEB' && v.penangananPebEklamsiaVk === 'N/A') return false;
       if (filters.kasusEmergensi === 'HPP' && v.kejadianPerdarahanHpp !== 'Ya') return false;
+      if (filters.kasusEmergensi === 'SC_KAT1' && normalizeKategoriSc(v) !== 'Kategori I') return false;
+      if (filters.kasusEmergensi === 'SC_KAT2' && normalizeKategoriSc(v) !== 'Kategori II') return false;
+      if (filters.kasusEmergensi === 'SC_KAT3' && normalizeKategoriSc(v) !== 'Kategori III') return false;
       if (kw) {
         const hay = `${v.idVk} ${v.noRmIbu} ${v.namaIbu} ${v.namaFaskesPerujuk} ${v.diagnosisPersalinan} ${v.kodeIcd10}`.toLowerCase();
         if (!hay.includes(kw)) return false;
@@ -1294,7 +1672,7 @@ export function buildPonekMultiRekap(
     if (p.kodeIcd10.startsWith('O03') || p.diagnosisPonek.toLowerCase().includes('abortus')) rekapKegawatdaruratan.abortus += 1;
     if (p.kodeIcd10.startsWith('O00') || p.diagnosisPonek.toLowerCase().includes('ektopik')) rekapKegawatdaruratan.ket += 1;
     if (p.kodeIcd10.startsWith('O64') || p.diagnosisPonek.toLowerCase().includes('macet')) rekapKegawatdaruratan.partusMacet += 1;
-    if (p.indikasiScCitoKat1 === 'Ya') rekapKegawatdaruratan.scCito += 1;
+    if (normalizeKategoriSc(p) === 'Kategori I') rekapKegawatdaruratan.scCito += 1;
   }
   for (const v of historyVkDanBayi) {
     if (v.kejadianPerdarahanHpp === 'Ya') rekapKegawatdaruratan.perdarahan += 1;
@@ -1323,7 +1701,7 @@ export function buildPonekMultiRekap(
   for (const p of historyPonek) {
     addTim(p.dpjpObgyn, 'DPJP Sp.OG', 'ponek');
     addTim(p.dokterJagaIgd, 'Dokter Jaga', 'ponek');
-    if (p.indikasiScCitoKat1 === 'Ya') addTim(p.dpjpObgyn, 'DPJP Sp.OG', 'scCito');
+    if (normalizeKategoriSc(p) === 'Kategori I') addTim(p.dpjpObgyn, 'DPJP Sp.OG', 'scCito');
   }
   for (const v of historyVkDanBayi) {
     addTim(v.dpjpObgyn, 'DPJP Sp.OG', 'vk');
@@ -1335,6 +1713,9 @@ export function buildPonekMultiRekap(
   const pEnd = getPonekPeriodeInfo(filters.tglAkhir || getPonekWibToday());
   const logHarianInmSc = buildPonekLogInmSc(state, pEnd.tahun, pEnd.bulanNum);
 
+  const rekapKategoriSc = buildRekapKategoriSc(historyPonek, historyVkDanBayi);
+  const rekapKinerjaVkPonek = buildRekapKinerjaVkPonek(historyPonek, historyVkDanBayi);
+
   return {
     historyPonek,
     historyVkDanBayi,
@@ -1343,6 +1724,8 @@ export function buildPonekMultiRekap(
     rekapKinerjaTim,
     sertifikasiPonek,
     logHarianInmSc,
+    rekapKategoriSc,
+    rekapKinerjaVkPonek,
   };
 }
 
@@ -1387,7 +1770,7 @@ export function computePonekPmkpSyncMetrics(state: PonekStateBundle, year: numbe
   const ponek = state.ponekTrx.filter((p) => p.periodeBulan === prefix);
   const vk = state.vkTrx.filter((v) => v.periodeBulan === prefix);
 
-  const scCases = ponek.filter((p) => p.indikasiScCitoKat1 === 'Ya');
+  const scCases = ponek.filter((p) => normalizeKategoriSc(p) === 'Kategori I');
   const scOk = scCases.filter((p) => p.durasiTanggapScMenit !== null && Number(p.durasiTanggapScMenit) <= 30).length;
 
   const pebPonek = ponek.filter((p) => p.kasusPebEklamsia === 'Ya');
@@ -1427,7 +1810,7 @@ export function computePonekPublicTvPayload(state: PonekStateBundle, tanggal?: s
     if (p.triasePonek.includes('MERAH')) merah += 1;
     else if (p.triasePonek.includes('KUNING')) kuning += 1;
     else hijau += 1;
-    if (p.indikasiScCitoKat1 === 'Ya') scCitoToday += 1;
+    if (normalizeKategoriSc(p) === 'Kategori I') scCitoToday += 1;
     if (p.responseTimeMenit !== null && Number.isFinite(Number(p.responseTimeMenit))) {
       rtSum += Number(p.responseTimeMenit);
       rtCnt += 1;

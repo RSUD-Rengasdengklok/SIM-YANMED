@@ -31,6 +31,7 @@ import {
   computePonekAnalytics,
   computePonekAsuhanKinerja,
   getPonekWibToday,
+  normalizeKategoriSc,
   PONEK_ASAL_RUJUKAN_OPTIONS,
   PONEK_ASUHAN_LABELS,
   PONEK_JENIS_PERSALINAN_OPTIONS,
@@ -60,7 +61,7 @@ import { MODULE_SUB_TABS } from '../shared/moduleNav';
 import { EmptySubTabsState, SubTabKeepAlive } from './OpenSubTabsBar';
 
 type PonekTab = 'dashboard' | 'board' | 'asuhan' | 'history' | 'compliance' | 'report';
-type RekapSubTab = 'ponek' | 'vk' | 'asuhan' | 'emergensi' | 'rujukan' | 'tim' | 'inmSc';
+type RekapSubTab = 'ponek' | 'vk' | 'asuhan' | 'emergensi' | 'rujukan' | 'tim' | 'inmSc' | 'kinerja';
 
 interface PonekViewProps {
   user: UserProfile;
@@ -433,27 +434,30 @@ export function PonekView({
       return {
         title: 'Riwayat IGD Kebidanan / PONEK',
         slug: 'history-igd-ponek',
-        headers: ['ID', 'Tanggal', 'Shift', 'No RM', 'Nama Pasien', 'Triase', 'Diagnosis', 'RT (mnt)', 'PEB', 'SC Cito', 'Status'],
-        rows: multiRekap.historyPonek.map((p) => [
-          p.idPonek,
-          p.tglDatang,
-          p.sif,
-          p.noRm,
-          p.namaPasien,
-          p.triasePonek,
-          `${p.kodeIcd10} ${p.diagnosisPonek}`,
-          p.responseTimeMenit ?? '-',
-          p.kasusPebEklamsia,
-          p.indikasiScCitoKat1 === 'Ya' ? `${p.durasiTanggapScMenit ?? '-'} mnt` : 'Tidak',
-          p.statusKunjungan,
-        ]),
+        headers: ['ID', 'Tanggal', 'Shift', 'No RM', 'Nama Pasien', 'Triase', 'Diagnosis', 'RT (mnt)', 'PEB', 'Kategori SC', 'Status'],
+        rows: multiRekap.historyPonek.map((p) => {
+          const kat = normalizeKategoriSc(p);
+          return [
+            p.idPonek,
+            p.tglDatang,
+            p.sif,
+            p.noRm,
+            p.namaPasien,
+            p.triasePonek,
+            `${p.kodeIcd10} ${p.diagnosisPonek}`,
+            p.responseTimeMenit ?? '-',
+            p.kasusPebEklamsia,
+            kat === 'Kategori I' ? `Kategori I (${p.durasiTanggapScMenit ?? '-'} mnt)` : kat,
+            p.statusKunjungan,
+          ];
+        }),
       };
     }
     if (rekapTab === 'vk') {
       return {
-        title: 'Riwayat Persalinan VK & Register Bayi',
+        title: 'Riwayat Persalinan VK',
         slug: 'history-persalinan-vk',
-        headers: ['ID VK', 'Tanggal', 'No RM Ibu', 'Nama Ibu', 'Jenis Tindakan', 'DPJP', 'Bidan', 'Bayi/JK', 'BBL (g)', 'APGAR', 'Status Bayi', 'IMD'],
+        headers: ['ID VK', 'Tanggal', 'No RM Ibu', 'Nama Ibu', 'Jenis Tindakan', 'DPJP', 'Bidan', 'Kategori SC', 'KB Pasca Nifas', 'IMD'],
         rows: multiRekap.historyVkDanBayi.map((v) => [
           v.idVk,
           v.tglMasukVk,
@@ -462,10 +466,8 @@ export function PonekView({
           v.jenisTindakanPersalinan,
           v.dpjpObgyn,
           v.bidanPenolongUtama,
-          `${v.jumlahBayiLahir} / ${v.jenisKelaminBayi || '-'}`,
-          v.beratLahirGram || '-',
-          v.apgar15 || '-',
-          v.kondisiLahirBayi,
+          normalizeKategoriSc(v),
+          v.pelayananKbPascaSalin || 'Tidak',
           v.pelaksanaanImd1Jam,
         ]),
       };
@@ -589,6 +591,23 @@ export function PonekView({
         ],
       };
     }
+    if (rekapTab === 'kinerja') {
+      const kv = multiRekap.rekapKinerjaVkPonek;
+      const sc = multiRekap.rekapKategoriSc;
+      return {
+        title: 'Rekap Kinerja VK PONEK (7 Butir Kegiatan) & Kategori SC (I-III)',
+        slug: 'rekap-kinerja-vk-ponek',
+        headers: ['No', 'Uraian Kegiatan Kinerja VK PONEK / Kategori SC', 'IGD PONEK', 'Kamar Bersalin (VK)', 'Total'],
+        rows: [
+          ...kv.items.map((it) => [it.no, it.label, it.ponek, it.vk, it.total]),
+          ['-', 'TOTAL KINERJA VK PONEK', kv.totalPonek, kv.totalVk, kv.grandTotal],
+          ['SC-1', 'SC Kategori I (Emergensi <= 30 mnt)', sc.ponekKat1, sc.vkKat1, sc.kat1],
+          ['SC-2', 'SC Kategori II (Mendesak / Urgent)', sc.ponekKat2, sc.vkKat2, sc.kat2],
+          ['SC-3', 'SC Kategori III (Dini / Terencana)', sc.ponekKat3, sc.vkKat3, sc.kat3],
+          ['-', 'TOTAL KASUS SC (TERDEDUPLIKASI)', sc.ponekKat1 + sc.ponekKat2 + sc.ponekKat3, sc.vkKat1 + sc.vkKat2 + sc.vkKat3, sc.total],
+        ],
+      };
+    }
     return {
       title: 'Log Harian Validasi INM SC Emergensi Kat I',
       slug: 'log-harian-inm-sc-cito',
@@ -616,7 +635,7 @@ export function PonekView({
   const handleExportPdf = async () => {
     const exp = getActiveRekapExport();
     const { exportPonekHistoryPdf } = await import('../lib/ponekExports');
-    exportPonekHistoryPdf(
+    await exportPonekHistoryPdf(
       exp.title,
       `Periode: ${fStart} s.d. ${fEnd} · Total Baris: ${exp.rows.length}`,
       exp.headers,
@@ -624,6 +643,17 @@ export function PonekView({
       `${exp.slug}-${fStart}-${fEnd}`
     );
     onToast(`PDF ${exp.title} berhasil diunduh.`, 'success');
+  };
+
+  const handleExportKinerjaPdf = async () => {
+    if (!multiRekap) return;
+    const { exportPonekKinerjaPdf } = await import('../lib/ponekExports');
+    await exportPonekKinerjaPdf(
+      multiRekap.rekapKinerjaVkPonek,
+      multiRekap.rekapKategoriSc,
+      `${fStart} s.d. ${fEnd}`
+    );
+    onToast('PDF Rekap Kinerja VK PONEK & Kategori SC (2 Logo Resmi) berhasil diunduh.', 'success');
   };
 
   if (loading && !state) {
@@ -652,7 +682,7 @@ export function PonekView({
             PONEK &amp; Kamar Bersalin (VK)
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Modul mandiri layanan maternal-neonatal: <span className="font-semibold text-emerald-700 dark:text-emerald-400">1 bed IGD PONEK (PNK-01)</span> &amp; <span className="font-semibold text-blue-700 dark:text-blue-400">4 bed Kamar Bersalin (VK-01 s.d. VK-04)</span> dengan 8 indikator mutu TDD, Asuhan Kebidanan, dan 7 poin Kinerja VK &amp; PONEK.
+            Modul mandiri layanan maternal-neonatal: <span className="font-semibold text-emerald-700 dark:text-emerald-400">1 bed IGD PONEK (PNK-01)</span> &amp; <span className="font-semibold text-blue-700 dark:text-blue-400">4 bed Kamar Bersalin (VK-01 s.d. VK-04)</span> (pilihan bed opsional), 8 indikator mutu TDD, Kategori SC (I–III), Asuhan Kebidanan &amp; 7 butir Kinerja VK PONEK.
           </p>
         </div>
 
@@ -1222,12 +1252,14 @@ export function PonekView({
                 </select>
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-slate-600 dark:text-slate-400">Kasus Emergensi</span>
+                <span className="font-semibold text-slate-600 dark:text-slate-400">Kasus Emergensi / SC</span>
                 <select value={fEmergensi} onChange={(e) => setFEmergensi(e.target.value)} className="w-full h-9 px-2 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A]">
                   <option value="ALL">Semua Kasus</option>
                   <option value="PEB">PEB / Eklamsia</option>
                   <option value="HPP">Perdarahan / HPP</option>
-                  <option value="SC_CITO">SC Cito Kat I</option>
+                  <option value="SC_KAT1">SC Kategori I (Emergensi ≤ 30m)</option>
+                  <option value="SC_KAT2">SC Kategori II (Mendesak)</option>
+                  <option value="SC_KAT3">SC Kategori III (Elektif)</option>
                 </select>
               </label>
               <label className="space-y-1">
@@ -1244,12 +1276,13 @@ export function PonekView({
                 {(
                   [
                     { key: 'ponek', label: `History PONEK (${multiRekap.historyPonek.length})` },
-                    { key: 'vk', label: `Persalinan VK & Bayi (${multiRekap.historyVkDanBayi.length})` },
+                    { key: 'vk', label: `Persalinan VK (${multiRekap.historyVkDanBayi.length})` },
                     { key: 'asuhan', label: `Asuhan Kebidanan (${filteredAsuhanHistory.length})` },
                     { key: 'emergensi', label: 'Kegawatdaruratan' },
                     { key: 'rujukan', label: 'Jejaring Rujukan' },
                     { key: 'tim', label: 'Kinerja Tim & Sertifikasi' },
-                    { key: 'inmSc', label: 'Log Harian INM SC Cito' },
+                    { key: 'inmSc', label: 'Log Harian INM SC Kat I' },
+                    { key: 'kinerja', label: '7. Kinerja VK PONEK' },
                   ] as Array<{ key: RekapSubTab; label: string }>
                 ).map((s) => (
                   <button
@@ -1268,9 +1301,12 @@ export function PonekView({
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={handleExportCsv} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-[#243B30] bg-white dark:bg-[#13201A] text-xs font-semibold cursor-pointer">
                   <Download className="w-3.5 h-3.5" /> CSV
+                </button>
+                <button type="button" onClick={handleExportKinerjaPdf} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 text-xs font-semibold cursor-pointer">
+                  <FileDown className="w-3.5 h-3.5" /> PDF Kinerja VK PONEK
                 </button>
                 <button type="button" onClick={handleExportPdf} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer">
                   <FileDown className="w-3.5 h-3.5" /> PDF
@@ -1310,7 +1346,16 @@ export function PonekView({
                       <td className="py-2 px-2 max-w-[240px] truncate">{p.kodeIcd10} — {p.diagnosisPonek}</td>
                       <td className="py-2 px-2 font-mono tabular-nums">{p.responseTimeMenit ?? '-'} mnt</td>
                       <td className="py-2 px-2 text-[11px]">
-                        PEB: <strong>{p.kasusPebEklamsia}</strong> · SC: <strong>{p.indikasiScCitoKat1 === 'Ya' ? `${p.durasiTanggapScMenit ?? '-'} mnt` : 'Tidak'}</strong>
+                        PEB: <strong>{p.kasusPebEklamsia}</strong> · SC:{' '}
+                        {(() => {
+                          const kat = normalizeKategoriSc(p);
+                          if (kat === 'Kategori I') {
+                            return <strong className="text-rose-700 dark:text-rose-400">Kat I ({p.durasiTanggapScMenit ?? '-'} mnt)</strong>;
+                          }
+                          if (kat === 'Kategori II') return <strong className="text-amber-700 dark:text-amber-400">Kat II</strong>;
+                          if (kat === 'Kategori III') return <strong className="text-sky-700 dark:text-sky-400">Kat III</strong>;
+                          return <span>Non-SC</span>;
+                        })()}
                       </td>
                       <td className="py-2 px-2 text-[11px] font-semibold">{p.statusKunjungan}</td>
                       <td className="py-2 pl-2 text-right whitespace-nowrap">
@@ -1348,8 +1393,8 @@ export function PonekView({
                     <th className="py-2 pr-2">ID / Tgl</th>
                     <th className="py-2 px-2">Ibu</th>
                     <th className="py-2 px-2">Tindakan &amp; DPJP</th>
-                    <th className="py-2 px-2">Bayi / BBL</th>
-                    <th className="py-2 px-2">APGAR / IMD</th>
+                    <th className="py-2 px-2">Kategori SC</th>
+                    <th className="py-2 px-2">KB / IMD</th>
                     <th className="py-2 px-2">Status</th>
                     <th className="py-2 pl-2 text-right">Aksi</th>
                   </tr>
@@ -1369,12 +1414,17 @@ export function PonekView({
                         <div className="font-medium">{v.jenisTindakanPersalinan}</div>
                         <div className="text-[11px] text-slate-500">{v.dpjpObgyn} · Bidan: {v.bidanPenolongUtama}</div>
                       </td>
-                      <td className="py-2 px-2 text-[11px] tabular-nums">
-                        <div>{v.jumlahBayiLahir} {v.jenisKelaminBayi || ''} · {v.beratLahirGram ? `${v.beratLahirGram} g` : '-'}</div>
-                        <div className="text-slate-500">{v.kondisiLahirBayi}</div>
+                      <td className="py-2 px-2 text-[11px] font-semibold">
+                        {(() => {
+                          const kat = normalizeKategoriSc(v);
+                          if (kat === 'Kategori I') return <span className="text-rose-700 dark:text-rose-400">Kategori I</span>;
+                          if (kat === 'Kategori II') return <span className="text-amber-700 dark:text-amber-400">Kategori II</span>;
+                          if (kat === 'Kategori III') return <span className="text-sky-700 dark:text-sky-400">Kategori III</span>;
+                          return <span className="text-slate-400 font-normal">Non-SC</span>;
+                        })()}
                       </td>
                       <td className="py-2 px-2 text-[11px]">
-                        APGAR {v.apgar15 || '-'} · IMD: <strong>{v.pelaksanaanImd1Jam}</strong>
+                        KB: <strong>{v.pelayananKbPascaSalin || 'Tidak'}</strong> · IMD: <strong>{v.pelaksanaanImd1Jam}</strong>
                       </td>
                       <td className="py-2 px-2 text-[11px] font-semibold">{vkStatusLabel(v.statusVk)}</td>
                       <td className="py-2 pl-2 text-right whitespace-nowrap">
@@ -1698,6 +1748,101 @@ export function PonekView({
                   )}
                 </tbody>
               </table>
+            )}
+
+            {rekapTab === 'kinerja' && (
+              <div className="space-y-6">
+                <div>
+                  <div className="mb-2">
+                    <h4 className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
+                      Rekap Kinerja VK PONEK (7 Butir Kegiatan)
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Otomatis dari transaksi IGD PONEK &amp; Kamar Bersalin (VK). Butir 7 ikut terhitung bila KB Pasca Nifas diisi.
+                    </p>
+                  </div>
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-[#1E3328] text-left text-slate-500 dark:text-slate-400">
+                        <th className="py-2 pr-2 w-10 text-center">No</th>
+                        <th className="py-2 px-3">Uraian Kegiatan Kinerja VK PONEK</th>
+                        <th className="py-2 px-3 text-right">IGD PONEK</th>
+                        <th className="py-2 px-3 text-right">Kamar Bersalin (VK)</th>
+                        <th className="py-2 pl-3 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1A2D24]">
+                      {multiRekap.rekapKinerjaVkPonek.items.map((it) => (
+                        <tr key={it.code}>
+                          <td className="py-2 pr-2 text-center font-mono tabular-nums text-slate-500">{it.no}</td>
+                          <td className="py-2 px-3 font-medium text-slate-800 dark:text-slate-200">{it.label}</td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums">{it.ponek}</td>
+                          <td className="py-2 px-3 text-right font-mono tabular-nums text-blue-700 dark:text-blue-300">{it.vk}</td>
+                          <td className="py-2 pl-3 text-right font-mono tabular-nums font-bold">{it.total}</td>
+                        </tr>
+                      ))}
+                      <tr className="bg-slate-50 dark:bg-[#13201A] font-extrabold">
+                        <td className="py-2 pr-2 text-center" colSpan={2}>TOTAL KEGIATAN KINERJA VK PONEK</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">{multiRekap.rekapKinerjaVkPonek.totalPonek}</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-blue-700 dark:text-blue-300">{multiRekap.rekapKinerjaVkPonek.totalVk}</td>
+                        <td className="py-2 pl-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">{multiRekap.rekapKinerjaVkPonek.grandTotal}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="pt-4 border-t border-slate-200 dark:border-[#1E3328]">
+                  <div className="mb-2">
+                    <h4 className="text-sm font-extrabold text-rose-700 dark:text-rose-400">
+                      Rekapitulasi SC Kategori I / II / III (Terdeduplikasi)
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Kasus yang tercatat di IGD PONEK lalu ditransfer ke VK tidak dihitung ganda. Hanya Kategori I yang masuk denominator INM ≤ 30 menit.
+                    </p>
+                  </div>
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-[#1E3328] text-left text-slate-500 dark:text-slate-400">
+                        <th className="py-2 pr-3">Kategori SC</th>
+                        <th className="py-2 px-3 text-right">IGD PONEK</th>
+                        <th className="py-2 px-3 text-right">VK (Langsung)</th>
+                        <th className="py-2 px-3 text-right">Total</th>
+                        <th className="py-2 pl-3">Keterangan Mutu</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-[#1A2D24]">
+                      <tr>
+                        <td className="py-2 pr-3 font-bold text-rose-700 dark:text-rose-400">Kategori I</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">{multiRekap.rekapKategoriSc.ponekKat1}</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">{multiRekap.rekapKategoriSc.vkKat1}</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums font-bold">{multiRekap.rekapKategoriSc.kat1}</td>
+                        <td className="py-2 pl-3 text-slate-600 dark:text-slate-300">Emergensi (Code Green) — Masuk denominator INM Waktu Tanggap SC ≤ 30 menit</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 pr-3 font-bold text-amber-700 dark:text-amber-400">Kategori II</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">{multiRekap.rekapKategoriSc.ponekKat2}</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">{multiRekap.rekapKategoriSc.vkKat2}</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums font-bold">{multiRekap.rekapKategoriSc.kat2}</td>
+                        <td className="py-2 pl-3 text-slate-600 dark:text-slate-300">Mendesak (Urgent) — Tidak dihitung di denominator INM ≤ 30 menit</td>
+                      </tr>
+                      <tr>
+                        <td className="py-2 pr-3 font-bold text-sky-700 dark:text-sky-400">Kategori III</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">{multiRekap.rekapKategoriSc.ponekKat3}</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">{multiRekap.rekapKategoriSc.vkKat3}</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums font-bold">{multiRekap.rekapKategoriSc.kat3}</td>
+                        <td className="py-2 pl-3 text-slate-600 dark:text-slate-300">Dini / Terencana (Elektif) — Tidak dihitung di denominator INM ≤ 30 menit</td>
+                      </tr>
+                      <tr className="bg-slate-50 dark:bg-[#13201A] font-extrabold">
+                        <td className="py-2 pr-3">TOTAL KASUS SC</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">{multiRekap.rekapKategoriSc.ponekKat1 + multiRekap.rekapKategoriSc.ponekKat2 + multiRekap.rekapKategoriSc.ponekKat3}</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">{multiRekap.rekapKategoriSc.vkKat1 + multiRekap.rekapKategoriSc.vkKat2 + multiRekap.rekapKategoriSc.vkKat3}</td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">{multiRekap.rekapKategoriSc.total}</td>
+                        <td className="py-2 pl-3 text-slate-500 font-normal">Terdeduplikasi otomatis (PONEK → VK)</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             )}
           </div>
         </div>

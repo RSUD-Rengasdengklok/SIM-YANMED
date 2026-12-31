@@ -262,10 +262,12 @@ export async function handlePonekSupabaseRequest<T>(
       usiaThn: Number(body.usiaThn || 0),
       jamDatang: String(body.jamDatang || ''),
       jamDilayani: String(body.jamDilayani || ''),
+      kategoriSc: (body.kategoriSc ? String(body.kategoriSc) : undefined) as PonekTrxRecord['kategoriSc'],
       indikasiScCitoKat1: body.indikasiScCitoKat1 === 'Ya' ? 'Ya' : 'Tidak',
       jamKeputusanScT1: String(body.jamKeputusanScT1 || ''),
       jamInsisiIbsT2: String(body.jamInsisiIbsT2 || ''),
     });
+    const isKat1 = derived.kategoriSc === 'Kategori I';
     const kasusPeb: 'Ya' | 'Tidak' = body.kasusPebEklamsia === 'Ya' ? 'Ya' : 'Tidak';
     const rec: PonekTrxRecord = {
       idPonek,
@@ -304,9 +306,11 @@ export async function handlePonekSupabaseRequest<T>(
       penangananPebSesuaiSpo: kasusPeb === 'Ya' ? String(body.penangananPebSesuaiSpo || 'Ya - MgSO4 & Protokol Lengkap') : 'N/A',
       kasusPerdarahanMaternal: String(body.kasusPerdarahanMaternal || 'Tidak'),
       kasusSepsisMaternal: body.kasusSepsisMaternal === 'Ya' ? 'Ya' : 'Tidak',
-      indikasiScCitoKat1: body.indikasiScCitoKat1 === 'Ya' ? 'Ya' : 'Tidak',
-      jamKeputusanScT1: String(body.jamKeputusanScT1 || ''),
-      jamInsisiIbsT2: String(body.jamInsisiIbsT2 || ''),
+      indikasiScCitoKat1: isKat1 ? 'Ya' : 'Tidak',
+      kategoriSc: derived.kategoriSc,
+      kategoriKinerjaVk: String(body.kategoriKinerjaVk || '').trim(),
+      jamKeputusanScT1: isKat1 ? String(body.jamKeputusanScT1 || '') : '',
+      jamInsisiIbsT2: isKat1 ? String(body.jamInsisiIbsT2 || '') : '',
       durasiTanggapScMenit: derived.durasiTanggapScMenit,
       statusSc30Mnt: derived.statusSc30Mnt,
       disposisiAkhir: String(body.disposisiAkhir || 'Observasi PONEK'),
@@ -341,9 +345,11 @@ export async function handlePonekSupabaseRequest<T>(
     const catatanTransfer = String(body.catatanTransfer || '').trim();
     const src = state.ponekTrx.find((p) => p.idPonek === idPonek);
     if (!src) throw new Error(`Pasien PONEK ${idPonek} tidak ditemukan.`);
-    const targetBed = state.beds.find((b) => b.idBed === targetIdBedVk && b.subUnit === 'VK_BERSALIN');
-    if (!targetBed) throw new Error('Bed VK tujuan tidak ditemukan.');
-    if (targetBed.statusBed !== 'READY') throw new Error(`Bed ${targetIdBedVk} sedang ${targetBed.statusBed}. Pilih bed Siap.`);
+    if (targetIdBedVk) {
+      const targetBed = state.beds.find((b) => b.idBed === targetIdBedVk && b.subUnit === 'VK_BERSALIN');
+      if (!targetBed) throw new Error('Bed VK tujuan tidak ditemukan.');
+      if (targetBed.statusBed !== 'READY') throw new Error(`Bed ${targetIdBedVk} sedang ${targetBed.statusBed}. Pilih bed Siap atau biarkan kosong.`);
+    }
 
     const pInfo = getPonekPeriodeInfo(today);
     const idVk = generatePonekSeqId(state.vkTrx.map((v) => v.idVk), 'VK', pInfo.tahun);
@@ -396,16 +402,18 @@ export async function handlePonekSupabaseRequest<T>(
       tujuanRawatIbu: '',
       tujuanRawatBayi: '',
       catatanPersalinan: `[Transfer 1-Klik dari ${src.idPonek}] ${catatanTransfer || src.catatanStabilisasi}`,
+      kategoriSc: src.kategoriSc || (src.indikasiScCitoKat1 === 'Ya' ? 'Kategori I' : 'Tidak Ada'),
+      kategoriKinerjaVk: src.kategoriKinerjaVk || '',
     };
     state.vkTrx.unshift(vkRec);
     src.statusKunjungan = 'SELESAI_TRANSFER_VK';
     src.disposisiAkhir = 'Transfer ke Kamar Bersalin (VK)';
     src.idVkTerkait = idVk;
     if (src.kodeBedPonek) setBedStatus(state, src.kodeBedPonek, 'CLEANING', '');
-    setBedStatus(state, targetIdBedVk, 'OCCUPIED', idVk, 'Transfer dari PONEK');
+    if (targetIdBedVk) setBedStatus(state, targetIdBedVk, 'OCCUPIED', idVk, 'Transfer dari PONEK');
     await trySyncPonekIntoIgdSupabase(src, syncPonekRecordToIgd);
     await persistState(state);
-    return { success: true, idVk, record: vkRec, message: `${src.namaPasien} berhasil ditransfer ke ${targetIdBedVk} (${idVk}) & bed ${src.kodeBedPonek || 'PONEK'} otomatis bebas di IGD.` } as unknown as T;
+    return { success: true, idVk, record: vkRec, message: `${src.namaPasien} berhasil ditransfer ke ${targetIdBedVk || 'VK (Tanpa Bed)'} (${idVk}) & bed ${src.kodeBedPonek || 'PONEK'} otomatis bebas di IGD.` } as unknown as T;
   }
 
   if (rawPath === '/api/ponek/vk' && method === 'POST') {
@@ -465,6 +473,8 @@ export async function handlePonekSupabaseRequest<T>(
       tujuanRawatIbu: String(body.tujuanRawatIbu || ''),
       tujuanRawatBayi: String(body.tujuanRawatBayi || ''),
       catatanPersalinan: String(body.catatanPersalinan || ''),
+      kategoriSc: (body.kategoriSc ? String(body.kategoriSc) : 'Tidak Ada') as VkTrxRecord['kategoriSc'],
+      kategoriKinerjaVk: String(body.kategoriKinerjaVk || '').trim(),
     };
     if (existingIdx >= 0) {
       state.vkTrx[existingIdx] = rec;
