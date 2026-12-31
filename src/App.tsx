@@ -642,6 +642,7 @@ export default function App() {
             setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'ipi:updated') {
             setIpiRefreshTick((n) => n + 1);
+            setRanapRefreshTick((n) => n + 1);
             setPmkpRefreshTick((n) => n + 1);
           } else if (msg.event === 'rajal:updated') {
             setRajalRefreshTick((n) => n + 1);

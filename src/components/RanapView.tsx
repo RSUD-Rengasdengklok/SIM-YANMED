@@ -61,6 +61,7 @@ import {
   RanapDischargeModal,
   RanapQualityModal,
   RanapTransferModal,
+  type ReadyIntensiveBedOption,
 } from './RanapEpisodeModals';
 import { RanapAnalyticsPanel } from './RanapAnalyticsPanel';
 import { RanapReportPanel } from './RanapReportPanel';
@@ -244,12 +245,20 @@ export function RanapView({
     setPatientZone(assignedZone || 'ALL');
   }, [assignedZone]);
 
+  const [intensiveBeds, setIntensiveBeds] = useState<ReadyIntensiveBedOption[]>([]);
+
   const loadRanap = useCallback(
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const res = await apiFetch<{ ranap: RanapBootstrapBundle }>('/api/ranap/bootstrap');
-        setRanap(res.ranap);
+        const [ranapRes, intRes] = await Promise.all([
+          apiFetch<{ ranap: RanapBootstrapBundle }>('/api/ranap/bootstrap'),
+          apiFetch<{ intensiveBeds: ReadyIntensiveBedOption[] }>('/api/ranap/intensive-beds').catch(() => ({
+            intensiveBeds: [] as ReadyIntensiveBedOption[],
+          })),
+        ]);
+        setRanap(ranapRes.ranap);
+        setIntensiveBeds(Array.isArray(intRes.intensiveBeds) ? intRes.intensiveBeds : []);
       } catch (err) {
         onToast(
           err instanceof Error ? err.message : 'Gagal memuat data Instalasi Rawat Inap.',
@@ -278,6 +287,10 @@ export function RanapView({
       } else {
         loadRanap(true);
       }
+      // Refresh ready intensive bed list so IPI occupancy stays synced immediately
+      apiFetch<{ intensiveBeds: ReadyIntensiveBedOption[] }>('/api/ranap/intensive-beds')
+        .then((r) => setIntensiveBeds(Array.isArray(r.intensiveBeds) ? r.intensiveBeds : []))
+        .catch(() => {});
       if (message) onToast(message, 'success');
     },
     [loadRanap, onToast]
@@ -1776,6 +1789,7 @@ export function RanapView({
           setEditingEpisode(null);
         }}
         beds={ranap.beds}
+        intensiveBeds={intensiveBeds}
         initialBed={admissionBed}
         editEpisode={editingEpisode}
         assignedZone={assignedZone}
@@ -1796,6 +1810,7 @@ export function RanapView({
       <RanapTransferModal
         episode={transferEpisode}
         beds={ranap.beds}
+        intensiveBeds={intensiveBeds}
         activeBabiesCount={
           transferEpisode ? (activeBabiesByEpisodeId.get(transferEpisode.id)?.length || 0) : 0
         }
